@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { decideRuns, expectedRuns, mergeSchedules, nextRun, pickSchedules, pickVercelSchedules, validTimeZone } from "./vercel-schedules";
+import { decideRuns, expectedRuns, mergeSchedules, nextRun, pickSchedules, pickVercelSchedules, validTimeZone, validZoneCount } from "./vercel-schedules";
 
 const ms = (value: string) => Date.parse(value);
 const runs = (cron: string, start: string, end: string) => expectedRuns(cron, ms(start), ms(end))?.map((n) => new Date(n).toISOString());
@@ -96,5 +96,44 @@ describe("request-count buckets", () => {
     expect(decide([], due + 60_000)[0].kind).toBe("missed");
     expect(decideRuns([due, due + 60_000], [bucket(10 * 60_000), bucket(11 * 60_000)], "/job", 60_000, due + 120_000).map((x) => x.kind)).toEqual(["ok", "ok"]);
     expect(decideRuns([due, due + 60_000], [bucket(10 * 60_000)], "/job", 60_000, due + 120_000).map((x) => x.kind)).toEqual(["ok", "missed"]);
+  });
+});
+
+describe("time zone check cache", () => {
+  it("keeps only valid short zones: 600 distinct invalid long strings leave the cache size unchanged", () => {
+    expect(validTimeZone("America/Chicago")).toBe(true);
+    const before = validZoneCount();
+    for (let n = 0; n < 600; n++) expect(validTimeZone(`Not/A_Zone_${n}_${"x".repeat(70)}`)).toBe(false);
+    for (let n = 0; n < 600; n++) expect(validTimeZone(`Not/A_Zone_${n}`)).toBe(false);
+    expect(validZoneCount()).toBe(before);
+  });
+  it("does not cache a valid name longer than 64 characters", () => {
+    const before = validZoneCount();
+    expect(validTimeZone("x".repeat(70))).toBe(false);
+    expect(validZoneCount()).toBe(before);
+  });
+});
+
+describe("UTC skip at the edges of the calendar", () => {
+  // The plain minute-by-minute scan, as the answer key.
+  const scan = (expression: string, after: number, through: number) => {
+    const [minute, hour, day, month] = expression.split(" ").map((p) => Number(p));
+    const out: number[] = [];
+    for (let at = Math.floor(after / 60_000) * 60_000 + 60_000; at <= through; at += 60_000) {
+      const d = new Date(at);
+      if (d.getUTCMinutes() === minute && d.getUTCHours() === hour && d.getUTCDate() === day && d.getUTCMonth() + 1 === month) out.push(at);
+    }
+    return out;
+  };
+  it("a year-50 start gives the same runs as the plain scan", () => {
+    const start = new Date(0);
+    start.setUTCFullYear(50, 10, 20);
+    start.setUTCHours(0, 0, 0, 0);
+    const from = start.getTime();
+    const through = from + 90 * 86_400_000;
+    const expected = scan("30 4 15 1", from, through);
+    expect(expected).toHaveLength(1);
+    expect(expectedRuns("30 4 15 1 *", from, through)).toEqual(expected);
+    expect(new Date(expected[0]).getUTCFullYear()).toBe(51);
   });
 });

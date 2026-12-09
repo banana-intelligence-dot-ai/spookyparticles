@@ -73,8 +73,15 @@ function field(raw: string, low: number, high: number): Set<number> | null {
 }
 
 const formatters = new Map<string, Intl.DateTimeFormat>();
+// Building an Intl.DateTimeFormat costs about 0.15 ms, and every schedule read asks this once or more, so a valid zone is remembered.
+// The input can come from an API caller, so only real zones with short names are kept (a few hundred exist); anything else is rechecked each time.
+const validZones = new Set<string>();
+export const validZoneCount = () => validZones.size;
 export function validTimeZone(timeZone: string): boolean {
-  try { new Intl.DateTimeFormat("en-US", { timeZone }).format(); return true; } catch { return false; }
+  if (validZones.has(timeZone)) return true;
+  try { new Intl.DateTimeFormat("en-US", { timeZone }).format(); } catch { return false; }
+  if (timeZone.length <= 64 && validZones.size < 500) validZones.add(timeZone);
+  return true;
 }
 function wallParts(ms: number, timeZone: string): { minute: number; hour: number; day: number; month: number; weekday: number } {
   let formatter = formatters.get(timeZone);
@@ -91,6 +98,14 @@ export function validSchedule(expression: string): boolean {
   return parts.length === 5 && [field(parts[0], 0, 59), field(parts[1], 0, 23), field(parts[2], 1, 31), field(parts[3], 1, 12), field(parts[4], 0, 7)].every(Boolean);
 }
 
+/** The start of the next month (months 1), day (days 1) or hour (hours 1) after `at`, in UTC. */
+function boundary(at: Date, months: number, days: number, hours: number): number {
+  const next = new Date(0);
+  next.setUTCFullYear(at.getUTCFullYear(), at.getUTCMonth() + months, months ? 1 : at.getUTCDate() + days);
+  next.setUTCHours(months || days ? 0 : at.getUTCHours() + hours, 0, 0, 0);
+  return next.getTime();
+}
+
 export function expectedRuns(expression: string, afterMs: number, throughMs: number, limit = Number.POSITIVE_INFINITY, timeZone = "UTC"): number[] | null {
   const parts = expression.trim().split(/\s+/);
   if (!validTimeZone(timeZone) || parts.length !== 5 || !Number.isFinite(afterMs) || !Number.isFinite(throughMs) || throughMs - afterMs > 5 * 366 * 86_400_000) return null;
@@ -105,6 +120,14 @@ export function expectedRuns(expression: string, afterMs: number, throughMs: num
     const domMatch = day.has(d.day);
     const dowMatch = weekday.has(dow) || (dow === 0 && weekday.has(7));
     const dayMatch = parts[2] === "*" ? dowMatch : parts[4] === "*" ? domMatch : domMatch || dowMatch;
+    if (timeZone === "UTC") {
+      // UTC has no offsets or DST, so a month, day or hour that cannot match is skipped whole instead of minute by minute.
+      // The loop adds one minute after `continue`, so each jump stops one minute short of the next boundary.
+      // setUTCFullYear, not Date.UTC: Date.UTC reads years 0 to 99 as 1900 to 1999.
+      if (!month.has(d.month)) { ms = boundary(utc, 1, 0, 0) - 60_000; continue; }
+      if (!dayMatch) { ms = boundary(utc, 0, 1, 0) - 60_000; continue; }
+      if (!hour.has(d.hour)) { ms = boundary(utc, 0, 0, 1) - 60_000; continue; }
+    }
     if (minute.has(d.minute) && hour.has(d.hour) && month.has(d.month) && dayMatch) {
       out.push(ms);
       if (out.length >= limit) break;

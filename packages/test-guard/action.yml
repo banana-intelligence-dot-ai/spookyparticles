@@ -1,0 +1,12 @@
+name: Spooky Particles test guard
+description: Fail a pull request that weakens the tests that judge it. Deleted tests, fewer test cases, new skips, lowered coverage thresholds, removed or soft-failed CI test steps. No network calls, nothing sent anywhere.
+author: Spooky Particles
+branding:
+  icon: shield
+  color: green
+runs:
+  using: composite
+  steps:
+    - name: Check the test surface
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/guard.mjs"

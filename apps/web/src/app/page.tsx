@@ -33,6 +33,7 @@ const AGENT_PROMPT = "Fetch and follow the instructions at https://spookyparticl
 export const metadata: Metadata = {
   title: { absolute: COPY.title },
   description: COPY.description,
+  alternates: { types: { "application/rss+xml": "/fixes.xml" } },
   openGraph: { siteName: "spooky particles", type: "website", url: "./", title: COPY.title, description: COPY.description },
   twitter: { card: "summary_large_image", title: COPY.title, description: COPY.description },
 };

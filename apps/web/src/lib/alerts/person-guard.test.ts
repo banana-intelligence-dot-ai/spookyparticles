@@ -22,22 +22,35 @@ function sourceFiles(dir: string): File[] {
   });
 }
 
+// The scans resolve a specifier for every import of every file in src. Resolution reads the disk, so each answer is kept:
+// the same specifier from the same folder always resolves to the same file.
+const resolved = new Map<string, string | null>();
 function modulePath(file: File, specifier: string): string | null {
   if (!specifier.startsWith("@/") && !specifier.startsWith(".")) return specifier;
-  return ts.resolveModuleName(specifier, file.path, {
+  const key = `${dirname(file.path)}\0${specifier}`;
+  if (resolved.has(key)) return resolved.get(key)!;
+  const answer = ts.resolveModuleName(specifier, file.path, {
     moduleResolution: ts.ModuleResolutionKind.Bundler,
     allowJs: true,
     baseUrl: root,
     paths: { "@/*": ["./*"] },
   }, ts.sys).resolvedModule?.resolvedFileName ?? null;
+  resolved.set(key, answer);
+  return answer;
 }
 
+const realPaths = new Map<string, string>();
 function realModulePath(module: string): string {
-  if (ts.sys.fileExists(module)) return module;
-  for (const suffix of [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs", "/index.cjs", "/index.mts", "/index.cts"]) {
-    if (ts.sys.fileExists(module + suffix)) return module + suffix;
+  const known = realPaths.get(module);
+  if (known !== undefined) return known;
+  let found = module;
+  if (!ts.sys.fileExists(module)) {
+    for (const suffix of [".ts", ".tsx", ".js", ".jsx", ".mjs", ".cjs", ".mts", ".cts", "/index.ts", "/index.tsx", "/index.js", "/index.jsx", "/index.mjs", "/index.cjs", "/index.mts", "/index.cts"]) {
+      if (ts.sys.fileExists(module + suffix)) { found = module + suffix; break; }
+    }
   }
-  return module;
+  realPaths.set(module, found);
+  return found;
 }
 
 function imports(file: File, module: string, exportedName?: string): string[] {
@@ -211,6 +224,10 @@ const violations = (files: File[], rule: (file: File) => string[]) => files.flat
 
 describe("person delivery boundary", () => {
   const files = sourceFiles(root);
+  // The whole-src scans walk every syntax node of every file. A file can only trip a rule if its text names the thing the rule looks for
+  // (an import specifier must spell the module; the fetch rules look for an identifier called fetch), so other files skip the walk.
+  // A file with a \u or \x escape could spell a specifier or identifier without the plain text, so it is always parsed.
+  const mentioning = (pattern: RegExp, list: File[]) => list.filter((file) => pattern.test(file.source.text) || /\\[ux]/.test(file.source.text));
 
   it("scans every supported source extension and excludes test files", () => {
     const dir = mkdtempSync(join(tmpdir(), "person-guard-"));
@@ -246,8 +263,8 @@ describe("person delivery boundary", () => {
   });
 
   it("allows only person.ts to import deliverToAll", () => {
-    expect(violations(files.filter((file) => file.path !== join(alerts, "person.ts")), (file) => imports(file, join(alerts, "channels"), "deliverToAll"))).toEqual([]);
-    expect(violations(files, (file) => imports(file, join(alerts, "channels"), "deliverTo"))).toEqual([]);
+    expect(violations(mentioning(/channels/i, files.filter((file) => file.path !== join(alerts, "person.ts"))), (file) => imports(file, join(alerts, "channels"), "deliverToAll"))).toEqual([]);
+    expect(violations(mentioning(/channels/i, files), (file) => imports(file, join(alerts, "channels"), "deliverTo"))).toEqual([]);
   });
   it.each([
     'import { deliverToAll as send } from "./channels";',
@@ -266,7 +283,7 @@ describe("person delivery boundary", () => {
   });
 
   it("allows only channels.ts to import transport", () => {
-    expect(violations(files.filter((file) => file.path !== join(alerts, "channels.ts")), (file) => imports(file, join(alerts, "transport")))).toEqual([]);
+    expect(violations(mentioning(/transport/i, files.filter((file) => file.path !== join(alerts, "channels.ts"))), (file) => imports(file, join(alerts, "transport")))).toEqual([]);
   });
   it.each([
     'import { deliverTo as send } from "./transport";',
@@ -290,7 +307,13 @@ describe("person delivery boundary", () => {
   });
 
   it("keeps email client imports in transport.ts and email.ts across src", () => {
-    expect(violations(files.filter((file) => ![join(alerts, "transport.ts"), join(alerts, "email.ts")].includes(file.path)), emailClientImports)).toEqual([]);
+    const outside = files.filter((file) => ![join(alerts, "transport.ts"), join(alerts, "email.ts")].includes(file.path));
+    expect(violations(mentioning(/email|resend/i, outside), emailClientImports)).toEqual([]);
+  });
+  it("keeps a file with an escaped forbidden import in the scan, and the guard catches it", () => {
+    const rogue = sourceFile(join(root, "lib/rogue.ts"), 'import { Client } from "\\u0072esend";');
+    expect(mentioning(/email|resend/i, [rogue])).toEqual([rogue]);
+    expect(violations(mentioning(/email|resend/i, [rogue]), emailClientImports)).not.toEqual([]);
   });
   it("detects a Resend import in another lib module", () => {
     const module = sourceFile(join(root, "lib/rogue.ts"), 'import { Resend } from "resend";');
@@ -298,7 +321,7 @@ describe("person delivery boundary", () => {
   });
   // Generic fetch calls are allowed outside alerts; this guard also recognizes channel-target URL flows across src.
   it("keeps direct delivery fetches in transport.ts across src", () => {
-    expect(violations(files.filter((file) => file.path !== join(alerts, "transport.ts")), directSends)).toEqual([]);
+    expect(violations(mentioning(/fetch/, files.filter((file) => file.path !== join(alerts, "transport.ts"))), directSends)).toEqual([]);
   });
   it.each([
     'fetch("https://ntfy.sh/topic", { method: "POST" });',

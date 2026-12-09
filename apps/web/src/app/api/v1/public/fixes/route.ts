@@ -7,8 +7,17 @@
 import { anonymousApi, anonymousJson } from "@/lib/demo/http";
 import { publicFeed } from "@/lib/public-fixes";
 
+/** The only parameters the homepage list sends. Any other query string would miss the edge cache. */
+const ALLOWED = ["limit", "before", "beforeId"];
+
 export const GET = anonymousApi(async (req) => {
   const url = new URL(req.url);
+  if ([...url.searchParams.keys()].some((k) => !ALLOWED.includes(k))) {
+    const clean = new URLSearchParams();
+    for (const [k, v] of url.searchParams) if (ALLOWED.includes(k)) clean.append(k, v);
+    const qs = clean.toString();
+    return Response.redirect(`${url.origin}${url.pathname}${qs ? `?${qs}` : ""}`, 308);
+  }
   const beforeValue = url.searchParams.get("before");
   const beforeMs = beforeValue === null ? Number.NaN : Date.parse(beforeValue);
   const limitValue = url.searchParams.get("limit");

@@ -1,0 +1,33 @@
+name: Test guard
+# Log-only from 2026-12-09 for one week: the job is continue-on-error, so a finding shows red
+# on the PR and never blocks it. False alarms get logged, then this turns into a required check.
+# In this repo guard.mjs is read from the base branch, so a PR cannot edit the code that judges it.
+# The workflow file itself comes from the PR, so a PR can change or delete this job. The guard flags
+# any PR that changes this file or a step that uses test-guard. That is a signal, not a lock: a PR
+# that deletes the job runs nothing, and branch protection is not available on this plan.
+on:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: test-guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+jobs:
+  guard:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: .guard-base
+          sparse-checkout: packages/test-guard
+          persist-credentials: false
+      - name: Guard (skipped until the base branch has it)
+        if: hashFiles('.guard-base/packages/test-guard/action.yml') != ''
+        uses: ./.guard-base/packages/test-guard

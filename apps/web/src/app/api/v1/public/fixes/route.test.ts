@@ -50,3 +50,13 @@ it("counts anonymously without reading Authorization or sending Vercel Analytics
     props: { door: "discovery", agent: "claude", who: "anonymous" },
   });
 });
+
+it("keeps the homepage list's params and redirects any other query string with a 308", async () => {
+  const ok = await GET(new Request("https://spookyparticles.com/api/v1/public/fixes?limit=50&before=2026-12-09T10%3A00%3A00.000Z&beforeId=abc"), undefined);
+  expect(ok.status).toBe(200);
+  const res = await GET(new Request("https://spookyparticles.com/api/v1/public/fixes?x=1&limit=5"), undefined);
+  expect(res.status).toBe(308);
+  expect(res.headers.get("location")).toBe("https://spookyparticles.com/api/v1/public/fixes?limit=5");
+  const bare = await GET(new Request("https://spookyparticles.com/api/v1/public/fixes?utm=1"), undefined);
+  expect(bare.headers.get("location")).toBe("https://spookyparticles.com/api/v1/public/fixes");
+});

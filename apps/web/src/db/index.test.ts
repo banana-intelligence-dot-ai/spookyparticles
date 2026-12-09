@@ -14,15 +14,18 @@ vi.mock("@neondatabase/serverless", () => ({
 vi.mock("@vercel/functions/db-connections", () => ({ attachDatabasePool: mocks.attach }));
 vi.mock("drizzle-orm/neon-serverless", () => ({ drizzle: mocks.drizzle }));
 
+// The module graph (schema, auth helpers) loads once here, at collection, not inside the test body.
+// getDb reads DATABASE_URL and builds its pool only when called, so this import connects to nothing.
+// One test only: the module and its cached pool are shared by every test in this file, so a second test here would reuse that pool.
+const { getDb } = await import("./index");
+
 afterEach(() => {
   vi.unstubAllEnvs();
-  vi.resetModules();
   vi.clearAllMocks();
 });
 
 it("creates and attaches one lazy pool for repeated getDb calls", async () => {
   vi.stubEnv("DATABASE_URL", "postgres://u:p@localhost/db");
-  const { getDb } = await import("./index");
   expect(mocks.pool).not.toHaveBeenCalled();
   expect(mocks.attach).not.toHaveBeenCalled();
 

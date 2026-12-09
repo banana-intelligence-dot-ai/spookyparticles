@@ -20,6 +20,10 @@ vi.mock("@/lib/require-actor", () => ({ requireActor: async () => ({ userId: who
 vi.mock("./pager", () => ({ pageGithub: vi.fn() }));
 vi.mock("@/lib/audit", () => ({ appendAudit: vi.fn() }));
 
+// The route and screen graphs load once here, at collection, not inside a test body where the 5 s test timeout runs.
+const { POST } = await import("@/app/api/v1/findings/[id]/route");
+const { SpendScreen } = await import("@/app/app/findings/spend-view");
+
 const NOW = Date.UTC(2026, 11, 10, 6, 0, 0); // last full day is 9 Dec
 const line = (d: number, dollars: number, project: string | null = "prj_a", service = "Workflow steps", extra: ChargeLine = {}): ChargeLine => ({
   ChargePeriodStart: `2026-12-${String(d).padStart(2, "0")}T00:00:00Z`, EffectiveCost: dollars, BillingCurrency: "USD", ServiceName: service, ...(project ? { Tags: { ProjectId: project } } : {}), ...extra,
@@ -47,10 +51,10 @@ beforeEach(() => {
 
 describe("round 3, item 1: spend findings show on the dashboard", () => {
   const render = (props: { spend: typeof SPEND | null; findings: Finding[]; connections: "many" | "none" }) =>
-    import("@/app/app/findings/spend-view").then(({ SpendScreen }) => renderToStaticMarkup(createElement(SpendScreen, {
+    renderToStaticMarkup(createElement(SpendScreen, {
       connections: props.connections === "many" ? FIXTURES.find((x) => x.key === "many")!.list : [],
       spend: props.spend, findings: props.findings, now: NOW, error: null, onMark: async () => null, onScope: async () => null,
-    })));
+    }));
 
   it("renders a spend finding's project, numbers and top line in the findings list, not only the heading", async () => {
     await runSpendPace("user-1", "team_1", jumpLines(), NOW, { accountNodeId: "acct-1" });
@@ -92,7 +96,6 @@ describe("round 3, item 3: finding ids are real UUIDs", () => {
     await runSpendPace("user-1", "team_1", jumpLines(), NOW);
     const [f] = await listSpendFindings("user-1");
     expect(f.id).toMatch(UUID);
-    const { POST } = await import("@/app/api/v1/findings/[id]/route");
     const post = (id: string, status: string) => POST(new Request(`http://localhost/api/v1/findings/${id}`, { method: "POST", body: JSON.stringify({ status }) }), { params: Promise.resolve({ id }) });
 
     const res = await post(f.id, "confirmed");

@@ -19,6 +19,12 @@ vi.mock("@/lib/checks/handoff-store", async (original) => ({ ...await original()
 vi.mock("./pager", () => ({ pageGithub: vi.fn().mockResolvedValue({ ok: false, reason: "No GitHub responder for this project." }) }));
 vi.mock("@/lib/audit", () => ({ appendAudit: vi.fn() }));
 
+// The route and MCP graphs load once here, at collection, not inside the test body where the 5 s test timeout runs.
+const { GET } = await import("@/app/api/v1/findings/route");
+const { toolsFor } = await import("./mcp/tools");
+
+const { SpendScreen } = await import("@/app/app/findings/spend-view");
+
 const NOW = Date.UTC(2026, 11, 10, 6, 0, 0);
 const line = (d: number, dollars: number, project: string | null): ChargeLine => ({
   ChargePeriodStart: `2026-12-${String(d).padStart(2, "0")}T00:00:00Z`, EffectiveCost: dollars, BillingCurrency: "USD", ServiceName: "Workflow steps", ...(project ? { Tags: { ProjectId: project } } : {}),
@@ -41,14 +47,12 @@ beforeEach(() => {
 describe("team-scope spend pace reaches REST and MCP", () => {
   it("lists a team-only line in GET /api/v1/findings and MCP list_findings with scope team", async () => {
     await runSpendPace("user-1", "team_1", jump(null), NOW, { accountNodeId: "acct-1" });
-    const { GET } = await import("@/app/api/v1/findings/route");
     const res = await GET(new Request("http://localhost/api/v1/findings"), undefined);
     const body = (await res.json()) as { findings: { kind: string; scope?: string; nodeIds: string[] }[] };
     const team = body.findings.filter((f) => f.scope === "team");
     expect(team.map((f) => f.kind)).toEqual(["spend_jump"]);
     expect(team[0].nodeIds).toEqual(["acct-1"]);
 
-    const { toolsFor } = await import("./mcp/tools");
     const out = (await toolsFor({ userId: "user-1", via: "api_key", scopes: ["read"], label: "api_key:k" }).list_findings.run({})) as { spend_pace: { kind: string; scope: string }[] };
     expect(out.spend_pace.filter((f) => f.scope === "team").map((f) => f.kind)).toEqual(["spend_jump"]);
   });
@@ -65,7 +69,6 @@ describe("a spend finding on the findings dashboard", () => {
     expect(spend[0].evidence).toMatchObject({ inbox: null, subjects: [], receiptIds: [], repo: "a-org/site" });
     const findings: Finding[] = [...FINDINGS, ...spend];
     expect(FINDING_LABEL[spend[0].kind]).toBe("Spend jump");
-    const { SpendScreen } = await import("@/app/app/findings/spend-view");
     const render = (query: string) => {
       search.query = query;
       return renderToStaticMarkup(createElement(SpendScreen, {

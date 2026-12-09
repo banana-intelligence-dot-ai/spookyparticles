@@ -55,10 +55,14 @@ vi.mock("@/db", async () => {
   return { schema, getDb };
 });
 
-const { Onboarding, arrivalCheckKind } = await import("./onboarding");
+const { Onboarding, arrivalCheckKind, goalPrompt } = await import("./onboarding");
 const { AddJob, JobsView, addKindFrom } = await import("./jobs/jobs-view");
 const { buildSettingsInput, emptyJobSettings } = await import("./jobs/job-settings-lib");
 const { SETUP_PROMPT } = await import("./agents/connect-agent");
+// The server page graph loads once here, at collection, not inside a test body where the 5 s test timeout runs.
+const { default: NowPage } = await import("./page");
+const { NowView, NowScreen } = await import("./now-view");
+const { Suspense } = await import("react");
 
 const now = Date.parse("2026-12-08T12:00:00Z");
 const card = (goal?: "json" | "feed" | "page" | null) =>
@@ -102,7 +106,6 @@ describe("setup card with an arrival goal", () => {
 
 describe("the agent line for an arrival goal", () => {
   it("is the existing setup line with the watch ask appended", async () => {
-    const { goalPrompt } = await import("./onboarding");
     expect(goalPrompt("json")).toBe(`${SETUP_PROMPT} Then watch a JSON endpoint at <URL I give you>.`);
     expect(goalPrompt("feed")).toBe(`${SETUP_PROMPT} Then watch a feed at <URL I give you>.`);
   });
@@ -149,10 +152,8 @@ function find(node: ReactNode, type: unknown): ReactElement<Record<string, unkno
 
 /** Renders /app/page.tsx on the server and returns the goal NowView hands the setup card. */
 async function serverGoal(): Promise<unknown> {
-  const { default: NowPage } = await import("./page");
-  const { NowView, NowScreen } = await import("./now-view");
   const tree = NowPage();
-  const suspense = find(tree, (await import("react")).Suspense);
+  const suspense = find(tree, Suspense);
   const now = (suspense?.props.children ?? null) as ReactElement<Record<string, unknown>>;
   const view = (await (now.type as (p: unknown) => Promise<ReactNode>)(now.props)) as ReactElement<Record<string, unknown>>;
   expect(view.type).toBe(NowView);
@@ -188,9 +189,8 @@ describe("/app/page.tsx reads the arrival tag on the server", () => {
 describe("/app/page.tsx hides setup only for a watched job that is not retired (#90 r2)", () => {
   afterEach(() => { db.jobs = []; });
   const hasJobs = async () => {
-    const { default: NowPage } = await import("./page");
     const tree = NowPage();
-    const suspense = find(tree, (await import("react")).Suspense);
+    const suspense = find(tree, Suspense);
     const now = (suspense?.props.children ?? null) as ReactElement<Record<string, unknown>>;
     const view = (await (now.type as (p: unknown) => Promise<ReactNode>)(now.props)) as ReactElement<Record<string, unknown>>;
     return view.props.hasJobs;
@@ -286,7 +286,6 @@ describe("closing or finishing Add a job clears the linked kind", () => {
 
 describe("NowView reads the tag again once the signed_in touch lands", () => {
   const run = async (firstRef: string | null) => {
-    const { NowView } = await import("./now-view");
     nav.refresh.mockClear();
     let resolve!: (hadTag: boolean) => void;
     touch.promise = new Promise<boolean>((r) => (resolve = r));

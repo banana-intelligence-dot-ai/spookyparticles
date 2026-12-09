@@ -1,7 +1,7 @@
 name: Tests
 # Every push to master and every pull request: types, unit tests and the agent-inbox shell tests,
-# read from the commit under test. Log-only (continue-on-error) until its false alarms are gone;
-# then remove continue-on-error so a red run blocks.
+# read from the commit under test. The unit-test job blocks on red since Dec 9, after B11 (#62) root-caused
+# the load flakes; e2e-new-user stays log-only until 5 green runs.
 # Docs-only changes skip the whole workflow (CI minutes). Ignored: root *.md except README.md, docs/**,
 # archive/**, content/**. Kept on purpose, because tests read them or they ship: apps/web/content/**
 # (served pages, read by tests), skills/** (skill-copy test), README.md (scan-command-docs test).
@@ -36,7 +36,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true
     steps:
       - uses: actions/checkout@v4
         with:
@@ -65,6 +64,8 @@ jobs:
         run: sh scripts/revert-count/test.sh
       - name: Check-in Action test
         run: sh packages/checkin-action/test.sh
+      - name: Test guard test
+        run: sh packages/test-guard/test.sh
       - name: CI minutes estimate test
         run: sh scripts/ci-minutes/test.sh
   # #109: a brand-new person signs in (GitHub, then Google) through Better Auth's real callback against a

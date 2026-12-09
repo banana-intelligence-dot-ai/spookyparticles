@@ -51,6 +51,7 @@ Every API answer is live and needs the person's Spooky key, except these keyless
 | Claim a break before fixing it | \`POST /api/v1/incidents/claim\`, MCP \`claim_break\` | \`go\` |
 | Ask Spooky to confirm a fix | \`POST /api/v1/incidents/confirm\`, MCP \`confirm_fix\` | \`go\` |
 | List the scheduled jobs in a repo, with no key (downloads the open-source scanner, v0.1.0) | \`npx github:banana-intelligence-dot-ai/spookyparticles#v0.1.0 scan\` in the repo | \`say back\` |
+| Fail a pull request that weakens its own tests (a free GitHub Action, no key, sends nothing) | \`uses: banana-intelligence-dot-ai/spookyparticles/packages/test-guard@<sha>\`, steps in [its README](https://github.com/banana-intelligence-dot-ai/spookyparticles/tree/main/packages/test-guard) | \`say back\` |
 | Watch a new scheduled job with a check-in | \`POST /api/v1/checkins\`, MCP \`create_job\` | \`say back\` |
 | Pause, retire or change a job | \`PATCH /api/v1/checkins/{id}\`, MCP \`update_job\`, \`retire_job\` | \`say back\` |
 | Keep a job quiet until a time, after turning it off on purpose | \`GET\` its ping link plus \`/pause?until=<ISO time>\`, or \`PATCH /api/v1/checkins/{id}\` with \`pausedUntil\`, MCP \`update_job\` | \`go\` |
@@ -113,6 +114,7 @@ Token value fields are null when no run reported them; \`reportedRuns\` says how
 
 ## Fresh
 
+- Fix feed: [fixes.xml](https://spookyparticles.com/fixes.xml) is an RSS 2.0 feed of the latest 50 anonymized public fixes, from accounts that left the public feed on. No key.
 - Every request Spooky sends to a site (uptime, page checks, sitemap checks, page reads) carries \`User-Agent: SpookyParticles-Monitor/1.0 (+https://spookyparticles.com/bot)\` and \`X-Spooky-Monitor: 1\`. If a person asks why their visit count looks high, tell them to skip requests with that header ([details](https://spookyparticles.com/bot)).
 - Spooky's watcher runs every 5 minutes. A job counts as quiet once its grace period has passed.
 - Vercel deploys are read again at most every 5 minutes, and when an agent asks. A deploy that just finished can be missing for a minute: when an answer has \`retryAfterSeconds\`, ask again after it.

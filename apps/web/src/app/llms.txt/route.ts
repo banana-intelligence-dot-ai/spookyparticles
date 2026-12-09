@@ -14,6 +14,8 @@ API discovery is at \`/openapi.json\`, and MCP server discovery is at \`/.well-k
 
 \`GET /api/v1/public/fixes\` returns real, anonymized data with no key: fixes Spooky confirmed across accounts that left the public feed on. Responses may be cached for up to 40 minutes. Each uncached request for one page of results recomputes up to 200 accounts.
 
+The same fixes come as an RSS 2.0 feed at \`/fixes.xml\`: the latest 50, anonymized, no key.
+
 ## Start
 - Sign in with Vercel. Accounts made before 10 November 2026 can still use GitHub or Google.
 - Connect Vercel through its integration or with a pasted read token. Connect GitHub through the Spooky GitHub App. It reads repos, deploys and Actions runs; its one write is starting the fix workflow in repos where you added it.
