@@ -21,6 +21,7 @@ import { MarketingAsk } from "./marketing-emails";
 import { AGENT_START, arrivalCheckKind, Onboarding, onboardingComplete, type CheckKind } from "./onboarding";
 import { Pair, pairLength } from "./pair";
 import { ago, projectHref } from "./project-model";
+import { VercelCrons } from "./vercel-crons-card";
 
 /** What the page can change. Each resolves to an error message, or null when it worked. */
 export type Sent = { ok: boolean; message: string };
@@ -205,6 +206,7 @@ export function NowScreen({
           <a href={installUrl} className={`mt-5 ${buttonStyles.primary}`}>Install on Vercel</a>
         </section>
       ) : null}
+      {connectionsReady && connections.some((c) => c.provider === "vercel" && c.status === "active") ? <VercelCrons /> : null}
       {error ? <ErrorLine message={error} /> : null}
       {!ready && !error ? <p className="text-[16px] text-fg-2">Loading…</p> : null}
       {setup && empty ? onboarding : null}

@@ -5,7 +5,7 @@
  */
 import { failRun } from "./steps/gmail";
 import { runErrorMessage } from "./steps/run-error";
-import { ensureVercelAccounts, listScopeProjects, markVercelSynced, syncVercelBilling, syncVercelProjects } from "./steps/vercel";
+import { ensureVercelAccounts, listScopeProjects, markVercelSynced, saveVercelCronOffer, syncVercelBilling, syncVercelProjects } from "./steps/vercel";
 
 /** Projects per step. Each step is billed, so the watcher starts this only after a change or hourly. */
 const BATCH = 10;
@@ -33,6 +33,7 @@ export async function vercelInventory(input: { connectionId: string; syncRunId: 
         schedulesRead = synced.schedulesRead;
         envListRead = synced.envListRead;
       }
+      await saveVercelCronOffer(connectionId, nodeId, list.projects, !list.truncated && !list.schedulesRefused);
       // After the projects, so a charge tagged with a project can link to it. Billing moves daily, so the 5-minute watcher reads it once an hour.
       if (billing) await syncVercelBilling({ connectionId, userId, accountNodeId: nodeId, scope });
     }

@@ -2,10 +2,34 @@ name: Tests
 # Every push to master and every pull request: types, unit tests and the agent-inbox shell tests,
 # read from the commit under test. Log-only (continue-on-error) until its false alarms are gone;
 # then remove continue-on-error so a red run blocks.
+# Docs-only changes skip the whole workflow (CI minutes). Ignored: root *.md except README.md, docs/**,
+# archive/**, content/**. Kept on purpose, because tests read them or they ship: apps/web/content/**
+# (served pages, read by tests), skills/** (skill-copy test), README.md (scan-command-docs test).
+# Branch protection is unavailable on this plan, so no required check can sit pending on a skipped run.
+# A later pattern wins, so README.md comes back after the root *.md ignore.
 on:
   push:
     branches: [master]
+    paths:
+      - "**"
+      - "!*.md"
+      - "README.md"
+      - "!docs/**"
+      - "!archive/**"
+      - "!content/**"
   pull_request:
+    paths:
+      - "**"
+      - "!*.md"
+      - "README.md"
+      - "!docs/**"
+      - "!archive/**"
+      - "!content/**"
+# A newer push to the same PR cancels the older run. Master runs are never cancelled.
+concurrency:
+  # Unique per run on master, so a pending master run is never cancelled by a newer push.
+  group: tests-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
 jobs:
@@ -22,7 +46,14 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run build -w packages/tier0
+      - name: Cache tier0 build
+        id: tier0
+        uses: actions/cache@v4
+        with:
+          path: packages/tier0/dist
+          key: tier0-dist-${{ runner.os }}-${{ hashFiles('packages/tier0/src/**', 'packages/tier0/package.json', 'packages/tier0/tsconfig.json', 'package-lock.json') }}
+      - if: steps.tier0.outputs.cache-hit != 'true'
+        run: npm run build -w packages/tier0
       - name: Types
         working-directory: apps/web
         run: npx next typegen && npm run -s typecheck
@@ -34,9 +65,11 @@ jobs:
         run: sh scripts/revert-count/test.sh
       - name: Check-in Action test
         run: sh packages/checkin-action/test.sh
+      - name: CI minutes estimate test
+        run: sh scripts/ci-minutes/test.sh
   # #109: a brand-new person signs in (GitHub, then Google) through Better Auth's real callback against a
   # fake OAuth server and a throwaway Postgres, and lands on the setup card. apps/web/e2e/new-user.spec.ts.
-  # Runs on every push to master, and on pull requests that touch sign-in. Log-only until 5 green runs.
+  # Runs only when a path it covers changes, on push and pull request alike. Log-only until 5 green runs.
   e2e-new-user:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -61,10 +94,15 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           BASE: ${{ github.event.pull_request.base.sha }}
+          BEFORE: ${{ github.event.before }}
         run: |
-          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          git diff --name-only "$BASE"...HEAD > "$RUNNER_TEMP/changed.txt"
-          if grep -E '^apps/web/(src/lib/auth|src/app/api/auth/|src/app/sign-in|src/app/app/setup|src/instrumentation|e2e/)' "$RUNNER_TEMP/changed.txt"; then
+          # On a push, diff against the previous master head. If that range is unknown, run.
+          if [ "$EVENT" = "pull_request" ]; then RANGE="$BASE...HEAD"; else RANGE="$BEFORE...HEAD"; fi
+          if ! git diff --name-only "$RANGE" > "$RUNNER_TEMP/changed.txt" 2>/dev/null; then
+            echo "Cannot diff $RANGE; running."; echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Sign-in code, plus the files that decide how the e2e builds and runs.
+          if grep -E '^(apps/web/(src/lib/auth|src/app/api/auth/|src/app/sign-in|src/app/app/setup|src/instrumentation|src/proxy\.ts|src/db/|src/app/app/(layout|page|onboarding)\.tsx|src/lib/setup-status\.ts|e2e/|playwright\.config\.ts|package\.json|drizzle/|next\.config\.ts)|package-lock\.json|\.github/workflows/tests\.yml)' "$RUNNER_TEMP/changed.txt"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "No sign-in paths changed; skipping."

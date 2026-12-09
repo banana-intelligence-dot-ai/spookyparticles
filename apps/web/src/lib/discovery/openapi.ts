@@ -432,6 +432,10 @@ export const PUBLIC_API_REGISTRY = {
   "/api/v1/stats": { get: operation("Read site-wide usage counts for an admin.", [
     query("days", { type: "integer", minimum: 1, maximum: 365, description: "Days to include, default 30." }),
   ]) },
+  "/api/v1/vercel-crons": {
+    get: operation("List Vercel crons on installed projects that no check-in watches yet."),
+    post: operation("Create one check-in for each unwatched Vercel cron.", [], "bearer", undefined, 201),
+  },
   "/api/v1/vendors/{vendorKey}/scope": { post: bodyOperation("Set a vendor's work or personal scope.", jsonBody({ scope: { type: "string", enum: ["work", "personal"] } }, ["scope"])) },
 } as const satisfies ApiRegistry;
 

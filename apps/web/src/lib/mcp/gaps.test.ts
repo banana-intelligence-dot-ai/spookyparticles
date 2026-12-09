@@ -103,6 +103,7 @@ const WRITES: [string, Record<string, unknown>][] = [
   ["recompute_spend_findings", {}],
   ["read_billing_mail", { connection_id: ID, limit: 10 }],
   ["sync_connection", { connection_id: ID }],
+  ["watch_vercel_crons", {}],
   ["clear_notice", { key: "notice-1", project: "me/app" }],
   ["restore_notice", { key: "notice-1", project: "me/app" }],
   ["mute", { project: "me/app", kind: "deploy", reason: "retired" }],

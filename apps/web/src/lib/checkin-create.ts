@@ -6,7 +6,7 @@ import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/l
 import { cleanRef, recordUsage } from "@/lib/analytics/usage";
 
 /** Validates a new-job body and creates the job. Shared by POST /api/v1/checkins and the MCP create_job tool. */
-export async function createJobFromBody(actor: Actor, body: Record<string, unknown>, options: { externalRef?: string; vercelConnectionId?: string } = {}) {
+export async function createJobFromBody(actor: Actor, body: Record<string, unknown>, options: { externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void } = {}) {
   const ref = body.ref === undefined ? null : typeof body.ref === "string" ? cleanRef(body.ref) : null;
   if (body.ref !== undefined && !ref) throw new ApiError(400, "ref", "ref: 2 to 40 lowercase letters, digits or hyphens");
   const name = cleanName(body.name);
@@ -40,7 +40,7 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
     if (body[key] != null && value === null) throw new ApiError(400, key, `${key}: positive finite number`);
     return [key, value];
   })) as { cap: number | null; dailyThreshold: number | null; milestone: number | null };
-  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, mode, resetText, ...rules, ...outcome, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId });
+  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, mode, resetText, ...rules, ...outcome, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, onInserted: options.onInserted });
   if (ref) await recordUsage({ event: "checkin_created", userId: actor.userId, arrival: { ref } });
   return job;
 }

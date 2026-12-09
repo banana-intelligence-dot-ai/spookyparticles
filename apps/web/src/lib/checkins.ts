@@ -315,7 +315,7 @@ export async function getJob(userId: string, id: string): Promise<JobView | null
   return j ? view(j) : null;
 }
 
-export async function createJob(input: { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; actor: string; externalRef?: string; vercelConnectionId?: string }): Promise<JobView> {
+export async function createJob(input: { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; actor: string; externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void }): Promise<JobView> {
   const token = randomToken(18);
   const createdAt = new Date();
   const insert = getDb()
@@ -325,6 +325,7 @@ export async function createJob(input: { userId: string; name: string; factory: 
   const [j] = input.externalRef
     ? await insert.onConflictDoNothing({ target: [schema.checkinJobs.userId, schema.checkinJobs.externalRef] }).returning()
     : await insert.returning();
+  input.onInserted?.(Boolean(j));
   if (!j && input.externalRef) {
     const [existing] = await getDb().select().from(schema.checkinJobs).where(and(eq(schema.checkinJobs.userId, input.userId), eq(schema.checkinJobs.externalRef, input.externalRef))).limit(1);
     if (existing) {

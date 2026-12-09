@@ -12,6 +12,7 @@ import { activityReport } from "@/lib/activity-report";
 import { agentViewFor } from "@/lib/agent-view";
 import { getConnection, revokeConnection } from "@/lib/connections";
 import { resyncConnection } from "@/lib/connection-resync";
+import { watchFoundCrons } from "@/lib/vercel-crons-offer";
 import { setCheckDismissed } from "@/lib/checks/dismiss";
 import { deviceHandlers } from "@/lib/device-auth-db";
 import { listConnectionsFor } from "@/lib/connections-read";
@@ -836,6 +837,12 @@ export function toolsFor(actor: Actor): ToolRegistry {
         const run = await resyncConnection(userId, input.connection_id as string, actor.label);
         return { started: true, ...run };
       }),
+    }),
+    watch_vercel_crons: write({
+      description: "Create one check-in for each cron on the account's installed Vercel projects that nothing watches yet. Read-only toward Vercel. A repeat call adds none. Fails with a short message if the crons cannot be read, and then creates nothing.",
+      inputSchema: empty,
+      validate: (input) => validate(input, [], []),
+      run: async () => viaApi(() => watchFoundCrons(actor)),
     }),
     add_alert_channel: write({
       description: "Add where alerts go. The target is stored encrypted and never shown again; remove_alert_channel removes it.",

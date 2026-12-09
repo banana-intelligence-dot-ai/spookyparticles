@@ -67,6 +67,23 @@ npx github:banana-intelligence-dot-ai/spookyparticles#v0.1.0 scan
 
 npx downloads release v0.1.0 from GitHub. The scan then reads `vercel.json` and `.github/workflows` in the current folder, prints a table, reads local files only and needs no key.
 
+## Wrap any command
+
+`spooky run` runs a command, then pings its check-in link once. Ok when the command exits 0 and none of your `--fail-on` text showed up in its output. Fail otherwise. It exits with the command's own exit code, so cron and launchd see the real result.
+
+```bash
+# crontab: nightly at 03:00
+SPOOKY_PING_URL=<your check-in link>
+0 3 * * * npx github:banana-intelligence-dot-ai/spookyparticles run --fail-on "Not signed in" -- /usr/local/bin/backup.sh
+```
+
+- The command runs with no shell, and its output streams to your terminal as usual.
+- `--fail-on "<text>"` can be repeated.
+- The link comes from the `SPOOKY_PING_URL` environment variable, so it stays out of process lists. `--ping <url>` also works.
+- By default only the exit code is sent to Spooky, never the output. With `--send-output`, a failed run also sends the last 20 lines of output, trimmed to 2,000 characters. Obvious secrets (tokens, keys, passwords, Bearer and Basic values, passwords in URLs) are replaced by `[redacted]` first, but that is a backup, not a guarantee: use `--send-output` only on jobs whose logs hold no secrets.
+- The link is never printed. If Spooky can't be reached, one warning line is printed and the exit code is unchanged.
+- This ships with the next release tag. Until then, the `#v0.1.0` pin does not include `run`.
+
 ## MCP server
 
 Remote, streamable HTTP at `https://spookyparticles.com/api/mcp`, with `Authorization: Bearer <your key>`. Make a key at [spookyparticles.com/app/connections](https://spookyparticles.com/app/connections). A read key runs the read tools; a write key adds the write tools. Nothing deletes. Listed in the official MCP Registry as `io.github.banana-intelligence-dot-ai/spookyparticles`.

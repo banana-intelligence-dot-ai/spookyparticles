@@ -1,0 +1,38 @@
+name: CI minutes
+# Daily: sum this month's billed Actions minutes for this repo and check in with Spooky.
+# Success under 80% of the 3,000 minute budget; fail at 2,400 or more, with a note like
+# "2,450 of 3,000 CI minutes used this month". The ping link is in the SPOOKY_PING_CI_MINUTES secret.
+on:
+  schedule:
+    - cron: "17 13 * * *"
+  workflow_dispatch:
+permissions:
+  actions: read
+  contents: read
+concurrency:
+  group: ci-minutes
+  cancel-in-progress: false
+jobs:
+  estimate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci-minutes
+            packages/checkin-action
+      - name: Sum this month's job minutes
+        id: sum
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          BUDGET: "3000"
+          FAIL_PERCENT: "80"
+        run: sh scripts/ci-minutes/estimate.sh
+      - name: Check in
+        uses: ./packages/checkin-action
+        with:
+          ping-url: ${{ secrets.SPOOKY_PING_CI_MINUTES }}
+          status: ${{ steps.sum.outputs.status }}
+          note: ${{ steps.sum.outputs.note }}

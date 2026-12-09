@@ -456,6 +456,18 @@ export async function syncVercelProjects(input: Omit<ProjectSyncInput, "project"
   return { count: projects.length, skipSchedules: schedules.skip, skipEnvList: envList.skip, schedulesRead: schedules.read, envListRead: envList.read };
 }
 
+/** Install connections only: leave the crons nothing watches on the account node, for the Now card to read without calling Vercel. */
+export async function saveVercelCronOffer(connectionId: string, accountNodeId: string, projects: SyncProject[], complete: boolean) {
+  "use step";
+  try {
+    const c = await getConnection(connectionId);
+    if (!c || c.provider !== "vercel" || !readVercelInstallMeta(c.scopes)) return;
+    // Loaded here, not at the top: the offer module pulls in the check-in create path, which this file's other importers must not load.
+    const { saveCronOffer } = await import("@/lib/vercel-crons-offer");
+    await saveCronOffer(c.userId, c.id, accountNodeId, projects.map((p) => ({ id: p.id, name: p.name, schedules: p.schedules, schedulesKnown: p.schedulesKnown })), complete);
+  } catch { /* A side feature: the card waits for the next sync rather than failing this one. */ }
+}
+
 /** Done. When a scope had more projects than the run read, the run says so instead of claiming the whole account. */
 export async function markVercelSynced(connectionId: string, syncRunId: string, projects: number, truncated: boolean, accounts: { scope: VercelScope; nodeId: string }[], fingerprints: string[] | null) {
   "use step";

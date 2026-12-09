@@ -56,5 +56,6 @@ export const WRITE_ROUTE_TOOLS: Record<string, { tools: string[] } | { noTool: s
   "DELETE notices/clear": { tools: ["restore_notice"] },
   "POST public-feed": { tools: ["set_public_feed"] },
   "POST services": { tools: ["record_service"] },
+  "POST vercel-crons": { tools: ["watch_vercel_crons"] },
   "POST vendors/[vendorKey]/scope": { tools: ["set_vendor_scope"] },
 };
