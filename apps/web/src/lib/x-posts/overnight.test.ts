@@ -33,7 +33,7 @@ describe("overnight line", () => {
       // Caught over 30 days ago and fixed inside them: not in the 30-day count.
       c({ caughtAt: "2026-10-01T08:00:00Z", status: "fixed", fixedAt: "2026-11-01T09:00:00Z" }),
     ];
-    const s = overnightStats(list, false, now)!;
+    const s = overnightStats(list, now)!;
     expect(s).toMatchObject({ night: 3, nightGreen: 1, caught: 4, green: 3 });
     const text = overnightText(s);
     expect(text).toBe(`Overnight on our own apps, Spooky Particles caught 3 problems, and 1 is back to green by 8am. Last 30 days: 4 caught, 3 back to green, median ${s.medianMinutes} minutes to green. Mon Nov 23.`);
@@ -45,12 +45,11 @@ describe("overnight line", () => {
       c({ caughtAt: "2026-11-23T08:00:00Z", status: "open" }),
       c({ caughtAt: "2026-11-23T08:00:00Z", status: "open", project: `my-${PRIVATE_PROJECT_TERMS[0]}-bot` }),
     ];
-    expect(overnightStats(list, false, now)).toMatchObject({ night: 1, caught: 1 });
+    expect(overnightStats(list, now)).toMatchObject({ night: 1, caught: 1 });
   });
 
   it("is null when the list may be cut short or the night has not ended", () => {
-    expect(overnightStats([], true, now)).toBeNull();
-    expect(overnightStats([], false, Date.parse("2026-11-23T15:00:00Z"))).toBeNull();
+    expect(overnightStats([], Date.parse("2026-11-23T15:00:00Z"))).toBeNull();
   });
 
   it("says a night with nothing fixed yet plainly", () => {

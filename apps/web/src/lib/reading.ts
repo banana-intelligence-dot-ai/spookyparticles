@@ -9,7 +9,7 @@ import { getDb, schema } from "@/db";
 import type { Connection } from "@/db/schema";
 import { readReceipts } from "@/workflows/read-receipts";
 import { appendAudit } from "./audit";
-import { ApiError } from "./http";
+import { ApiError } from "@/lib/api-error";
 
 export async function unreadCount(connectionId: string): Promise<number> {
   const [row] = await getDb()

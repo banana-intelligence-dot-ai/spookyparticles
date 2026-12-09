@@ -5,6 +5,7 @@
  */
 import { and, eq, gte, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { isAdminUser } from "@/lib/admin";
 import { adminEmails, pingOwnCheckin } from "@/lib/own-checkins";
 import { pacificDay, pacificHour } from "@/lib/x-posts/plan";
 
@@ -37,9 +38,9 @@ export async function runOnboardingCheck(nowMs: number): Promise<OnboardingResul
     .onConflictDoNothing({ target: schema.systemHeartbeats.name }).returning({ name: schema.systemHeartbeats.name });
   if (!claimed) return { status: "already" };
   const emails = adminEmails();
-  const users = await db.select({ id: schema.user.id, email: schema.user.email }).from(schema.user)
+  const users = await db.select({ id: schema.user.id, email: schema.user.email, emailVerified: schema.user.emailVerified }).from(schema.user)
     .where(and(gte(schema.user.createdAt, new Date(nowMs - WINDOW_DAYS * 86_400_000)), lt(schema.user.createdAt, new Date(nowMs - SETTLE_DAYS * 86_400_000))));
-  const fresh = users.filter((u) => !emails.includes(u.email.toLowerCase()));
+  const fresh = users.filter((u) => !isAdminUser(u, emails));
   const rows: SignupRow[] = [];
   for (const u of fresh) {
     const [k] = await db.select({ n: sql<number>`count(*)::int` }).from(schema.apiKeys).where(eq(schema.apiKeys.userId, u.id));

@@ -25,6 +25,7 @@ import { forgiveOutages, type Forgiven } from "@/lib/self-outage";
 import { escalateAgentAlerts } from "@/lib/agent-first";
 import { runXPost, type XPostResult } from "@/lib/x-posts/run";
 import { runOnboardingCheck, type OnboardingResult } from "@/lib/onboarding-watch";
+import { recordNorthStarDaily } from "@/lib/north-star";
 
 export async function GET(req: Request) {
   await connection();
@@ -54,7 +55,8 @@ export async function GET(req: Request) {
     outages = await forgiveOutages(hb?.lastRunAt.getTime() ?? null, Date.now());
     schedules = await sweepVercelSchedules();
     probes = await runDueProbes();
-    jobs = await sweepQuietJobs();
+    if (probes.deferred > 0) console.log(`[probes] deferred ${probes.deferred}`);
+    jobs = await sweepQuietJobs(Date.now(), undefined, new Set(probes.deferredJobIds));
     if (pagerEnabled()) await escalatePages();
     await escalateAgentAlerts();
   } catch (err) {
@@ -88,6 +90,7 @@ export async function GET(req: Request) {
   // The morning digest, once a day in the digest hour.
   let digest: Awaited<ReturnType<typeof sendDigests>> = null;
   try { digest = await sendDigests(); } catch (err) { note("digest", err); }
+  try { await recordNorthStarDaily(Date.now()); } catch (err) { note("north star", err); }
   // Our own product account on X: one checked line a day at most, behind a switch that ships off.
   let xPost: XPostResult = null;
   // Any failed pass above may leave the counts short, so that day's post falls back to a queued line.

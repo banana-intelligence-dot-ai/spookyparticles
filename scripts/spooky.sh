@@ -167,38 +167,46 @@ verify() {
   IFS="$(printf '\t')" read -r github_status vercel_status <<EOF
 $setup_values
 EOF
-  if [ "$github_status" = synced ] || [ "$vercel_status" = synced ]; then
-    printf 'Project: OK\n'
-  else
-    printf 'Project: FAIL - No connected project. Finish connecting GitHub or Vercel at https://spookyparticles.com/app.\n'
-    first_missing=Project
-  fi
-
+  # Check-ins first, so a setup with no host passes on a watched check alone. Lines still print Key, Project, Check-in.
+  checkin_ok=false
+  checkin_missing=false
   if ! verify_get "$base_url/api/v1/checkins" "$verify_dir/checkins.json"; then
-    printf 'Check-in: FAIL - Could not reach %s.\n' "$base_url"
+    checkin_line=$(printf 'Check-in: FAIL - Could not reach %s.' "$base_url")
     network_error=true
-    [ -n "$first_missing" ] || first_missing=Check-in
+    checkin_missing=true
   elif [ "$verify_status" != 200 ]; then
-    printf 'Check-in: FAIL - Spooky returned HTTP %s.\n' "$verify_status"
-    [ -n "$first_missing" ] || first_missing=Check-in
+    checkin_line=$(printf 'Check-in: FAIL - Spooky returned HTTP %s.' "$verify_status")
+    checkin_missing=true
   else
     checkin_values=$(verify_json checkins < "$verify_dir/checkins.json" 2>/dev/null) || checkin_values=
     IFS="$(printf '\t')" read -r job_count pinged_count waiting_jobs <<EOF
 $checkin_values
 EOF
     if [ "${pinged_count:-0}" -gt 0 ] 2>/dev/null; then
-      printf 'Check-in: OK\n'
+      checkin_line='Check-in: OK'
+      checkin_ok=true
     elif [ "${job_count:-0}" -eq 0 ] 2>/dev/null; then
-      printf 'Check-in: FAIL - No check-in jobs. See "Check-ins for scheduled jobs" at https://spookyparticles.com/setup.md.\n'
-      [ -n "$first_missing" ] || first_missing=Check-in
+      checkin_line='Check-in: FAIL - No check-in jobs. See "Check-ins for scheduled jobs" at https://spookyparticles.com/setup.md.'
+      checkin_missing=true
     elif [ -n "$waiting_jobs" ]; then
-      printf 'Check-in: FAIL - Waiting for %s.\n' "$waiting_jobs"
-      [ -n "$first_missing" ] || first_missing=Check-in
+      checkin_line=$(printf 'Check-in: FAIL - Waiting for %s.' "$waiting_jobs")
+      checkin_missing=true
     else
-      printf 'Check-in: FAIL - Could not read the check-in response.\n'
-      [ -n "$first_missing" ] || first_missing=Check-in
+      checkin_line='Check-in: FAIL - Could not read the check-in response.'
+      checkin_missing=true
     fi
   fi
+
+  if [ "$github_status" = synced ] || [ "$vercel_status" = synced ]; then
+    printf 'Project: OK\n'
+  elif [ "$checkin_ok" = true ]; then
+    printf 'Project: OK - No host connected. A watched check has reported.\n'
+  else
+    printf 'Project: FAIL - No connected project. Connect Vercel at https://spookyparticles.com/app, or see "No host: watch a URL" at https://spookyparticles.com/setup.md#no-host-watch-a-url.\n'
+    first_missing=Project
+  fi
+  printf '%s\n' "$checkin_line"
+  if [ "$checkin_missing" = true ]; then [ -n "$first_missing" ] || first_missing=Check-in; fi
 
   if [ -z "$first_missing" ]; then
     printf 'PASS\n'
@@ -269,7 +277,7 @@ start() {
       printf 'Spooky did not answer this setup check. Trying again.\n' >&2
     fi
     if [ "$attempt" -lt 90 ]; then
-      printf 'Waiting for GitHub and Vercel, check %s of 90.\n' "$attempt"
+      printf 'Waiting for GitHub and Vercel (or a first watched URL), check %s of 90.\n' "$attempt"
       sleep 10
     fi
   done

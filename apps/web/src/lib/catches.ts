@@ -123,7 +123,8 @@ export function openJobEpisodes(alerts: AlertRow[]): Map<string, Date> {
 const iso = (d: Date | null) => (d ? d.toISOString() : null);
 
 /** Pure: pair every break with its recovery, and attach who heard and what fixed it. */
-export function buildCatches(input: CatchInput, now: Date): Catches {
+/** `limit` caps the list a page shows; the summary always counts the whole window. */
+export function buildCatches(input: CatchInput, now: Date, limit = MAX_CATCHES): Catches {
   const since = now.getTime() - WINDOW_MS;
   const out: Catch[] = [];
   const alerts = input.alerts.filter(real).sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
@@ -267,14 +268,13 @@ export function buildCatches(input: CatchInput, now: Date): Catches {
   }
   const inWindow = out.filter((c) => (c.fixedAt ? Date.parse(c.fixedAt) : now.getTime()) >= since);
   const rank: Record<CatchStatus, number> = { open: 0, waiting: 1, fixed: 2, retired: 3, ignored: 3 };
-  const catches = inWindow
-    .sort((a, b) => rank[a.status] - rank[b.status] || (a.fixedAt && b.fixedAt ? b.fixedAt.localeCompare(a.fixedAt) : b.caughtAt.localeCompare(a.caughtAt)))
-    .slice(0, MAX_CATCHES);
-  const median = medianFixMinutes(catches);
-  const count = (...s: CatchStatus[]) => catches.filter((c) => s.includes(c.status)).length;
+  const all = inWindow
+    .sort((a, b) => rank[a.status] - rank[b.status] || (a.fixedAt && b.fixedAt ? b.fixedAt.localeCompare(a.fixedAt) : b.caughtAt.localeCompare(a.caughtAt)));
+  const median = medianFixMinutes(all);
+  const count = (...s: CatchStatus[]) => all.filter((c) => s.includes(c.status)).length;
   return {
-    catches,
-    summary: { caught: catches.length, fixed: count("fixed"), open: count("open"), waiting: count("waiting"), closed: count("retired", "ignored"), medianFixMinutes: median === null ? null : Math.round(median) },
+    catches: all.slice(0, limit),
+    summary: { caught: all.length, fixed: count("fixed"), open: count("open"), waiting: count("waiting"), closed: count("retired", "ignored"), medianFixMinutes: median === null ? null : Math.round(median) },
     windowDays: WINDOW_DAYS,
     checkedAt: now.toISOString(),
   };
@@ -323,7 +323,7 @@ export async function recordDeploys(userId: string, nowMs = Date.now()): Promise
 
 const MUTE_WORDS: Record<CatchKind, string> = { deploy: "failed deploys", job: "job alerts", site: "site-down alerts", sitemap_page_dropped: "sitemap page-drop alerts", sitemap_page_down: "sitemap page-down alerts", sitemap_unreadable: "sitemap unreadable alerts", server_errors: "server-error alerts", check: "check suggestions" };
 
-export async function catchesFor(userId: string, options: { record?: boolean } = {}): Promise<Catches> {
+export async function catchesFor(userId: string, options: { record?: boolean; limit?: number } = {}): Promise<Catches> {
   if (options.record !== false) await recordDeploys(userId);
   const db = getDb();
   const now = new Date();
@@ -350,7 +350,7 @@ export async function catchesFor(userId: string, options: { record?: boolean } =
   const keyIds = [...new Set(events.map((e) => str(e.properties.apiKeyId)).filter((x): x is string => Boolean(x)))];
   const keys = keyIds.length ? await db.select({ id: schema.apiKeys.id, name: schema.apiKeys.name }).from(schema.apiKeys).where(and(eq(schema.apiKeys.userId, userId), inArray(schema.apiKeys.id, keyIds))) : [];
   const checks: CheckRow[] = checkRows.map(({ check: c, name, attributes }) => ({ id: c.id, check: c.check, state: c.state, evidence: c.evidence, firstOpenAt: c.firstOpenAt, fixedAt: c.fixedAt, dismissedAt: c.dismissedAt, project: linkedRepo({ attributes: dropNulls(attributes) }) ?? name }));
-  return buildCatches({ alerts, events, checks, attempts, keyNames: new Map(keys.map((k) => [k.id, k.name])), jobs, retiredNodes, ignored, mutes }, now);
+  return buildCatches({ alerts, events, checks, attempts, keyNames: new Map(keys.map((k) => [k.id, k.name])), jobs, retiredNodes, ignored, mutes }, now, options.limit);
 }
 
 /** Each job with an open episode: how it stands, and its first good run since the episode began. */

@@ -5,7 +5,8 @@ describe("setup next step", () => {
   const connect = "https://spooky.example/app";
 
   it.each([
-    ["missing", "synced", 0, `Connect GitHub and Vercel at ${connect}.`],
+    // #90: GitHub is optional; with no host and no watched job, the step is a host or an agent check-in.
+    ["missing", "missing", 0, `Connect a host at ${connect}, or add a check-in with your agent: https://spooky.example/setup.md#no-host-watch-a-url`],
     ["synced", "syncing", 0, "First read is running. This takes a minute or two."],
     ["errored", "synced", 0, `A connection needs attention at ${connect}.`],
     ["synced", "synced", 2, "2 broken now. Read them with: sh scripts/spooky.sh problems"],
@@ -35,7 +36,8 @@ describe("setup status", () => {
     }, "https://spooky.example");
 
     expect(status).toMatchObject({
-      ready: false,
+      // #90: two watched jobs make setup ready while Vercel is still syncing.
+      ready: true,
       github: "synced",
       vercel: "syncing",
       broken: 1,
@@ -71,5 +73,20 @@ describe("setup text", () => {
     expect(text).not.toMatch(/[\u2013\u2014]/);
     expect(text.toLowerCase()).not.toContain("ping");
     expect(text.toLowerCase()).not.toContain("token");
+  });
+
+  it("says a missing host is optional once setup is ready, never waiting", () => {
+    const text = formatSetupText({
+      ready: true,
+      github: "missing",
+      vercel: "missing",
+      broken: 0,
+      jobs: { total: 1, watched: 1, issues: 0 },
+      elsewhere: 0,
+      next: "All clear. Turn on agent alerts next: sh scripts/spooky.sh alerts",
+      links: { connect: "https://spooky.example/app", today: "https://spooky.example/app", jobs: "https://spooky.example/app/jobs" },
+    });
+    expect(text).toContain("GitHub: not connected (optional)\nVercel: not connected (optional)");
+    expect(text).not.toContain("waiting");
   });
 });

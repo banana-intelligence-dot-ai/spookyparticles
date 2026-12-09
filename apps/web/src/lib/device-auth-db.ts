@@ -1,12 +1,13 @@
 /** Agent sign-in wired to the real database, session store, audit log and analytics. */
 import { randomUUID } from "node:crypto";
-import { and, count, desc, eq, gt, gte, like, lt, or, sql } from "drizzle-orm";
+import { and, desc, eq, gt, like, lt, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { API_KEY_PREFIX } from "./actor";
 import { appendAudit } from "./audit";
 import { track } from "./analytics/server";
+import { cleanArrival, rememberArrival } from "./analytics/usage";
 import { randomToken, sha256Hex } from "./crypto";
-import { createDeviceHandlers, createIpLimiter, START_LIMIT, type DeviceAccess, type DeviceStore } from "./device-auth";
+import { createDeviceHandlers, START_LIMIT, type AuditRow, type DeviceAccess, type DeviceDeps, type DeviceStore } from "./device-auth";
 import { appUrl } from "./env";
 import { requireActor } from "./require-actor";
 
@@ -40,15 +41,89 @@ const store: DeviceStore = {
   async purgeExpired(now) {
     await getDb()
       .delete(v)
-      .where(and(or(like(v.identifier, "device:%"), like(v.identifier, "device-user:%")), lt(v.expiresAt, now)));
+      .where(and(or(like(v.identifier, "device:%"), like(v.identifier, "device-user:%"), like(v.identifier, "device-start:%")), lt(v.expiresAt, now)));
   },
+};
+
+// ---------------------------------------------------------------------------
+// The two steps that must hold across server instances and concurrent requests. Each runs as one
+// database transaction: first a transaction-scoped advisory lock on a key,
+// then one statement that checks the count and writes. Read committed takes a fresh snapshot per
+// statement, so the second statement sees every write the previous lock holder committed. The
+// SQL builders are exported so they can be run against a real Postgres in a test.
+// ---------------------------------------------------------------------------
+
+const ts = (d: Date) => sql`${d.toISOString()}::timestamptz`;
+
+export function lockSql(key: string): SQL {
+  return sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
+}
+
+/** Starts are rows in the verification table keyed by a hash of the IP; the raw IP is never stored. */
+export function startKey(ip: string): string {
+  return `device-start:${sha256Hex(ip)}`;
+}
+
+/** Record one start for this key unless `max` live starts already exist. Returns a row when allowed. */
+export function takeStartSql(key: string, id: string, now: Date, windowSec: number, max: number): SQL {
+  const expires = new Date(now.getTime() + windowSec * 1000);
+  return sql`insert into verification (id, identifier, value, expires_at, created_at, updated_at)
+    select ${id}, ${key}, 'start', ${ts(expires)}, ${ts(now)}, ${ts(now)}
+    where (select count(*) from verification where identifier = ${key} and expires_at > ${ts(now)}) < ${max}
+    returning id`;
+}
+
+export function writeApprovalsSql(userId: string, since: Date): SQL {
+  return sql`select count(*)::int as n from audit_log
+    where user_id = ${userId} and action = 'device.approved' and created_at >= ${ts(since)}
+      and after @> ${JSON.stringify({ access: "write" })}::jsonb`;
+}
+
+/** The compare-and-set and its audit row in one statement; with a limit, only while under it. */
+export function commitDecisionSql(c: Parameters<DeviceDeps["commitDecision"]>[0]): SQL {
+  const a: AuditRow = c.audit;
+  const underLimit = c.writeLimit ? sql`and (${writeApprovalsSql(c.writeLimit.userId, c.writeLimit.since)}) < ${c.writeLimit.max}` : sql``;
+  return sql`with flipped as (
+      update verification set value = ${c.next}, updated_at = ${ts(c.now)}
+      where identifier = ${c.identifier} and value = ${c.expected} and expires_at > ${ts(c.now)} ${underLimit}
+      returning id
+    )
+    insert into audit_log (actor, user_id, action, target, before, after)
+    select ${a.actor}, ${a.userId}, ${a.action}, ${a.target}, null, ${JSON.stringify(a.after ?? null)}::jsonb from flipped
+    returning id`;
+}
+
+async function allowStart(ip: string): Promise<boolean> {
+  const db = getDb();
+  const key = startKey(ip);
+  const taken = await db.transaction(async (tx) => {
+    await tx.execute(lockSql(key));
+    return tx.execute(takeStartSql(key, randomUUID(), new Date(), START_LIMIT.perSeconds, START_LIMIT.count));
+  });
+  return taken.rows.length === 1;
+}
+
+const commitDecision: DeviceDeps["commitDecision"] = async (c) => {
+  const db = getDb();
+  // Write approvals by one person queue on that person; everything else needs no lock.
+  const lockKey = c.writeLimit ? `device-write:${c.writeLimit.userId}` : `device-decide:${c.identifier}`;
+  const done = await db.transaction(async (tx) => {
+    await tx.execute(lockSql(lockKey));
+    return tx.execute(commitDecisionSql(c));
+  });
+  if (done.rows.length === 1) return "ok";
+  if (c.writeLimit) {
+    const counted = await db.execute(writeApprovalsSql(c.writeLimit.userId, c.writeLimit.since));
+    if (Number((counted.rows[0] as { n?: number } | undefined)?.n ?? 0) >= c.writeLimit.max) return "limit";
+  }
+  return "lost";
 };
 
 export const deviceHandlers = createDeviceHandlers({
   store,
   origin: appUrl,
   requireActor,
-  allowStart: createIpLimiter(START_LIMIT),
+  allowStart,
   async mintKey(userId, name, access: DeviceAccess) {
     // Same shape as POST /api/v1/api-keys: shown once and stored only as a hash.
     const key = `${API_KEY_PREFIX}${randomToken(32)}`;
@@ -60,25 +135,15 @@ export const deviceHandlers = createDeviceHandlers({
       .returning({ id: schema.apiKeys.id, name: schema.apiKeys.name, prefix: schema.apiKeys.prefix, scopes: schema.apiKeys.scopes, expiresAt: schema.apiKeys.expiresAt });
     return { ...row, key };
   },
-  async countRecentWriteApprovals(userId, since) {
-    const [row] = await getDb()
-      .select({ total: count() })
-      .from(schema.auditLog)
-      .where(
-        and(
-          eq(schema.auditLog.userId, userId),
-          eq(schema.auditLog.action, "device.approved"),
-          gte(schema.auditLog.createdAt, since),
-          sql`${schema.auditLog.after} @> ${JSON.stringify({ access: "write" })}::jsonb`,
-        ),
-      );
-    return row?.total ?? 0;
-  },
+  commitDecision,
   audit: appendAudit,
   async trackStart(client, access) {
     await track("anon:device", "agent_signin_started", { client, access });
   },
   async track(userId, scopes) {
     await track(userId, "agent_key_created", { scopes: scopes.join(","), via: "device" });
+  },
+  async rememberArrival(userId, ref) {
+    await rememberArrival(userId, cleanArrival({ ref, path: "/setup.md" }));
   },
 });

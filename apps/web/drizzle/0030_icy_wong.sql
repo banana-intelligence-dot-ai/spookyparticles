@@ -1,0 +1,1 @@
+ALTER TABLE "checkin_jobs" ADD COLUMN "alert_mode" text;

@@ -8,7 +8,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Actor } from "@/lib/actor";
 import { appendAudit } from "@/lib/audit";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 import { CHECK_CATALOG } from "./catalog";
 import { cleanNote, currentAttempts, WAIT_FOR, type Attempt, type Finding } from "./handoff";
 import type { CheckKey } from "./rules";

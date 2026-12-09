@@ -23,6 +23,7 @@ Vercel's guide names these:
 
 - **A missing development dependency.** The build can fail even though a package, such as `typescript`, is listed in `devDependencies`. Vercel installs `devDependencies` by default, but if your project sets `NODE_ENV` to `production`, some package managers skip them.
 - **A module that cannot be found.** Vercel describes this as a static import that cannot find the file at the declared path. See [Vercel module not found](/vercel-module-not-found) for the fixes.
+- **TypeScript errors.** Next.js fails the build when the type check fails. Turning the check off is possible but risky; read [what ignoreBuildErrors does](/vercel-ignore-typescript-build-errors) first.
 - **A missing build script.** Vercel lists "Missing Build script" among its build-specific errors.
 - **A build that runs out of memory or disk.** Vercel cancels a build that exceeds its machine's limits, and prints a system report in the log when that happens.
 - **A build that runs too long.** A build can last for a maximum of 45 minutes. After that the deployment is canceled.
@@ -55,3 +56,5 @@ To turn it on, give your agent [setup.md](/setup.md). The [quickstart](/docs/qui
 ## Price
 
 Free, requires your own coding agent.
+
+How the whole loop works, from break to green check: [the fix loop](/fix-loop).

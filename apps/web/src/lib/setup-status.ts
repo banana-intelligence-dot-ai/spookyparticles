@@ -20,7 +20,16 @@ export type SetupStatus = {
   links: { connect: string; today: string; jobs: string };
 };
 
-export function connectionSetupStatus(connections: SetupConnection[], provider: "github" | "vercel"): SetupConnectionStatus {
+/**
+ * Hosts Spooky reads through a connection. Any one synced makes setup ready, as does one watched job:
+ * check-ins and URL checks work on any host. GitHub is not a host here; it is for the fixer only.
+ */
+export const SETUP_HOSTS = ["vercel"] as const;
+
+/** The setup.md section for an account with no host: watch a URL or add a check-in. The heading "No host: watch a URL" makes this anchor. */
+export const NO_HOST_ANCHOR = "no-host-watch-a-url";
+
+export function connectionSetupStatus(connections: SetupConnection[], provider: "github" | (typeof SETUP_HOSTS)[number]): SetupConnectionStatus {
   const matching = connections.filter((connection) => connection.provider === provider);
   if (matching.some((connection) => connection.status === "active" && connection.sync?.phase === "done" && Boolean(connection.sync.finishedAt))) {
     return "synced";
@@ -35,8 +44,12 @@ export function nextSetupStep(
   vercel: SetupConnectionStatus,
   broken: number,
   connectLink: string,
+  watched = 0,
 ): string {
-  if (github === "missing" || vercel === "missing") return `Connect GitHub and Vercel at ${connectLink}.`;
+  if (vercel === "missing" && watched === 0) return `Connect a host at ${connectLink}, or add a check-in with your agent: ${new URL(`/setup.md#${NO_HOST_ANCHOR}`, connectLink).toString()}`;
+  // Once setup is ready, a connection still reading or needing attention is optional. Something broken outranks it.
+  const ready = watched > 0 || vercel === "synced";
+  if (ready && broken > 0) return `${broken} broken now. Read them with: sh scripts/spooky.sh problems`;
   if (github === "syncing" || vercel === "syncing") return "First read is running. This takes a minute or two.";
   if (github === "errored" || vercel === "errored") return `A connection needs attention at ${connectLink}.`;
   if (broken > 0) return `${broken} broken now. Read them with: sh scripts/spooky.sh problems`;
@@ -61,32 +74,35 @@ export function setupStatus(
   const vercel = connectionSetupStatus(input.connections, "vercel");
   const broken = input.incidents.incidents.length;
   const hasWatchedField = input.jobs.some((job) => Object.hasOwn(job, "watched"));
+  const watched = hasWatchedField ? input.jobs.filter((job) => job.watched === true).length : input.jobs.length;
+  const hostSynced = SETUP_HOSTS.some((host) => connectionSetupStatus(input.connections, host) === "synced");
   return {
-    ready: github === "synced" && vercel === "synced",
+    ready: watched > 0 || hostSynced,
     github,
     vercel,
     broken,
     jobs: {
       total: input.jobs.length,
-      watched: hasWatchedField ? input.jobs.filter((job) => job.watched === true).length : input.jobs.length,
+      watched,
       issues: input.jobs.filter((job) => ["late", "down", "never_checked_in"].includes(job.status)).length,
     },
     elsewhere: input.projects.projects.filter((project) => Boolean(project.elsewhere)).length,
-    next: nextSetupStep(github, vercel, broken, links.connect),
+    next: nextSetupStep(github, vercel, broken, links.connect, watched),
     links,
   };
 }
 
-function connectionWords(status: SetupConnectionStatus, connectLink: string): string {
-  if (status === "missing") return `waiting (connect it at ${connectLink})`;
+function connectionWords(status: SetupConnectionStatus, connectLink: string, ready: boolean): string {
+  // Once setup is ready, a host that is not connected is a choice, not a wait.
+  if (status === "missing") return ready ? "not connected (optional)" : `waiting (connect it at ${connectLink})`;
   if (status === "errored") return `needs attention (open ${connectLink})`;
   return status;
 }
 
 export function formatSetupText(status: SetupStatus): string {
   return [
-    `GitHub: ${connectionWords(status.github, status.links.connect)}`,
-    `Vercel: ${connectionWords(status.vercel, status.links.connect)}`,
+    `GitHub: ${connectionWords(status.github, status.links.connect, status.ready)}`,
+    `Vercel: ${connectionWords(status.vercel, status.links.connect, status.ready)}`,
     `Broken now: ${status.broken}`,
     `Scheduled jobs: ${status.jobs.watched} watched, ${status.jobs.issues} needs a look`,
     `Still on another host: ${status.elsewhere}`,

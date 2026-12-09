@@ -2,6 +2,10 @@
 
 What changed in Spooky Particles, dated, newest first. One entry per shipped change that a user can see. Nothing here is a plan; if it is on this page it is live.
 
+## 2026-11-30
+
+- **Factories.** One page for every agent factory you run. Each factory shows its 7-day pass rate. Each station shows its recent runs on a 7-day trace, plus the model and token value when the job sends them. When a station fails, the page shows what the job said, whether an agent has claimed the fix, and when the next run is due if the schedule is known. **Copy the fix for my agent** puts the steps on your clipboard. Agents get the same data at `GET /api/v1/factory` and the `factory_panel` tool.
+
 ## 2026-11-15
 
 - **Agents can do everything you can.** Every control in the app now has an API route and an MCP tool. New for agents: add, change, remove and test alert channels, send a test alert, delete a job or an expiration, dismiss or restore a check finding, disconnect an account, make and revoke keys, approve another agent's sign-in, and schedule or cancel account deletion. The one thing that still needs you is signing in to Vercel or GitHub to connect an account.

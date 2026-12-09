@@ -36,3 +36,5 @@ My Vercel deployment is stuck in queued or initializing. Do not deploy or change
 ## See also
 
 If the deployment starts but then fails, follow [Vercel deployment failed: how to read the log and fix it](/vercel-deployment-failed).
+
+Before a demo or call, [pause scheduled jobs with a quiet window](/pause-jobs-during-demo).

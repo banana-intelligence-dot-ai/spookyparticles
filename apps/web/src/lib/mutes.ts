@@ -10,7 +10,7 @@ import { getDb, schema } from "@/db";
 import type { Actor } from "./actor";
 import { appendAudit } from "./audit";
 import { sameProject } from "./break-guide";
-import { ApiError } from "./http";
+import { ApiError } from "@/lib/api-error";
 
 export const MUTED = "notice.muted";
 export const UNMUTED = "notice.unmuted";

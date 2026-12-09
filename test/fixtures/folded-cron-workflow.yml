@@ -1,0 +1,5 @@
+name: Folded cron
+on:
+  schedule:
+    - cron: >-
+        0 8 * * *

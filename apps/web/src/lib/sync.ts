@@ -7,7 +7,7 @@ import { backfillGmail } from "@/workflows/backfill-gmail";
 import { githubInventory } from "@/workflows/github-inventory";
 import { vercelInventory } from "@/workflows/vercel-inventory";
 import { appendAudit } from "./audit";
-import { ApiError } from "./http";
+import { ApiError } from "@/lib/api-error";
 import { VERCEL_FULL_SYNC_MS, currentVercelFingerprints, shouldSkipVercelSync, storedVercelScopes } from "./vercel-change-gate";
 
 /** A run that has not written progress for this long is treated as dead. */

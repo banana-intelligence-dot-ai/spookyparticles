@@ -55,7 +55,7 @@ async function getXml(start: URL, hosts: Set<string>, deadline: number): Promise
     const remaining = deadline - Date.now();
     if (remaining <= 0) throw new Error("timeout");
     const addresses = await resolvePublic(url.hostname, remaining);
-    const answer = await pinnedGet(url, addresses[0], deadline - Date.now(), { "user-agent": "SpookyParticles-Sitemap/1.0 (+https://spookyparticles.com)" }, BODY_LIMIT);
+    const answer = await pinnedGet(url, addresses[0], deadline - Date.now(), {}, BODY_LIMIT);
     if (answer.status >= 300 && answer.status < 400 && answer.location) {
       if (redirects === 5) throw new Error("too many redirects");
       url = new URL(answer.location, url);

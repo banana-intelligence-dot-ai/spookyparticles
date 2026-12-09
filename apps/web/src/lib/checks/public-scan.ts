@@ -44,7 +44,7 @@ export type ScanDeps = {
   get?: (url: URL, address: string, family: number, bytes: number, timeoutMs: number) => Promise<Page>;
 };
 function getPage(url: URL, address: string, family: number, limit: number, timeoutMs: number): Promise<Page> {
-  return pinnedGet(url, { address, family }, timeoutMs, { "user-agent": "SpookyParticles-Check/1.0 (+https://spookyparticles.com)" }, limit);
+  return pinnedGet(url, { address, family }, timeoutMs, {}, limit);
 }
 const unknown = (reason: "site_protected" | "no_production_site" | "scan_limited"): ScanResult => ({ state: "unknown", reason, hits: [] });
 export async function scanPublicSite(startUrl: string | null, knownHosts: Set<string>, deps: ScanDeps = {}): Promise<ScanResult> {

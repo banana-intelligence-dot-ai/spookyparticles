@@ -15,21 +15,24 @@ const MIN = 60_000;
 const NOW = Date.parse("2026-11-19T16:32:27Z");
 const base = {
   id: "job-1", userId: "user-1", name: "Nightly report (drill)", token: "tok", project: null, owner: null, maxRunMinutes: null, minCount: null,
+  valueMode: "total", valueCap: null, valueReset: null, dailyThreshold: null, milestone: null,
   periodMinutes: 5, graceMinutes: 5, schedule: null, timeZone: null, probe: null, source: "manual", evidenceState: "ok", path: null,
   status: "retired", lastPingAt: new Date(NOW - 5 * MIN), lastPingKind: "ok", lastNote: null, missCount: 0,
   nextDueAt: new Date(NOW), createdAt: new Date(NOW - 24 * 60 * MIN), updatedAt: new Date(NOW - 5 * MIN),
 };
 let row: Record<string, unknown>;
 let updates: Record<string, unknown>[] = [];
+let inserts: Record<string, unknown>[] = [];
 const db = {
   select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve([row]), { limit: async () => [row] }) }) }),
-  insert: () => ({ values: () => Object.assign(Promise.resolve(), { onConflictDoNothing: () => ({ returning: async () => [{ id: "a" }] }) }) }),
+  insert: () => ({ values: (v: Record<string, unknown>) => { inserts.push(v); return Object.assign(Promise.resolve(), { onConflictDoNothing: () => ({ returning: async () => [{ id: "a" }] }) }); } }),
   update: () => ({ set: (v: Record<string, unknown>) => { updates.push(v); return { where: () => Object.assign(Promise.resolve(), { returning: async () => [{ ...row, ...v }] }) }; } }),
 };
 
 beforeEach(() => {
   row = { ...base };
   updates = [];
+  inserts = [];
   vi.clearAllMocks();
   vi.useFakeTimers();
   vi.setSystemTime(NOW);
@@ -38,6 +41,11 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe("retired jobs stay silent", () => {
+  it("stores a ping value on its row", async () => {
+    row = { ...base, status: "up" };
+    await recordPing("tok", "ok", null, NOW, null, 42.5);
+    expect(inserts[0]).toMatchObject({ jobId: "job-1", value: 42.5 });
+  });
   it("restoring a retired job starts it fresh: due one period from now, no missed check-ins", async () => {
     row = { ...base, status: "retired", nextDueAt: new Date(NOW - 40 * MIN), missCount: 5, lastPingAt: new Date(NOW - 50 * MIN) };
     const job = await updateJob("user-1", "job-1", { retired: false }, "test");

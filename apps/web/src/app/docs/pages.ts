@@ -57,6 +57,13 @@ export const DOCS_PAGES: DocsPage[] = [
     checked: "2026-11-18",
   },
   {
+    slug: "expiry-warnings",
+    title: "Expiry warnings",
+    description: "Read Vercel runtime and domain dates, and see when Spooky sends alerts.",
+    published: "2026-12-01",
+    checked: "2026-12-01",
+  },
+  {
     slug: "api",
     title: "REST API",
     description: "Keys, scopes, endpoints and the error shape for the Spooky API.",

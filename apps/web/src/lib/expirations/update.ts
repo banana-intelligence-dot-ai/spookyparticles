@@ -3,7 +3,7 @@ import { getDb, schema } from "@/db";
 import type { Actor } from "@/lib/actor";
 import { appendAudit } from "@/lib/audit";
 import { expirationAuditFields, expirationId, trackedExpirationInput } from "@/lib/expirations/tracked";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 
 /** Shared PATCH validation and audited update for REST and MCP. */
 export async function updateTrackedExpiration(actor: Actor, rawId: string, body: Record<string, unknown>) {

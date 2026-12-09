@@ -27,6 +27,7 @@ export type AnalyticsEvents = {
   /** An alert email went out (deploy failed, and later kinds). */
   alert_sent: { kind: string };
   moved_to_vercel: { from: string };
+  vercel_install: { crons: number };
 };
 
 export type AnalyticsEventName = keyof AnalyticsEvents;
@@ -49,6 +50,7 @@ export const ANALYTICS_EVENT_NAMES = [
   "agent_key_created",
   "alert_sent",
   "moved_to_vercel",
+  "vercel_install",
 ] as const satisfies readonly AnalyticsEventName[];
 
 export function analyticsEnabled(): boolean {

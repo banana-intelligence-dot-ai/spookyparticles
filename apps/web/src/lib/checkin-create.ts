@@ -1,12 +1,20 @@
 import type { Actor } from "@/lib/actor";
-import { cleanCount, cleanMinutes, cleanName, cleanOwner, createJob, schedulePeriodMinutes } from "@/lib/checkins";
-import { ApiError } from "@/lib/http";
+import { cleanCount, cleanFactory, cleanMetricName, cleanMinutes, cleanName, cleanOwner, cleanRuleNumber, createJob, schedulePeriodMinutes } from "@/lib/checkins";
+import { ApiError } from "@/lib/api-error";
+import { alertModeInput } from "@/lib/checkin-alert-mode";
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
+import { cleanRef, recordUsage } from "@/lib/analytics/usage";
 
 /** Validates a new-job body and creates the job. Shared by POST /api/v1/checkins and the MCP create_job tool. */
-export async function createJobFromBody(actor: Actor, body: Record<string, unknown>) {
+export async function createJobFromBody(actor: Actor, body: Record<string, unknown>, options: { externalRef?: string; vercelConnectionId?: string } = {}) {
+  const ref = body.ref === undefined ? null : typeof body.ref === "string" ? cleanRef(body.ref) : null;
+  if (body.ref !== undefined && !ref) throw new ApiError(400, "ref", "ref: 2 to 40 lowercase letters, digits or hyphens");
   const name = cleanName(body.name);
   if (!name) throw new ApiError(400, "name", "name: 2 to 80 characters");
+  const factory = body.factory == null ? null : cleanFactory(body.factory);
+  if (body.factory != null && factory === null) throw new ApiError(400, "factory", "factory: 1 to 60 characters");
+  const metricName = body.metricName == null ? null : cleanMetricName(body.metricName);
+  if (body.metricName != null && metricName === null) throw new ApiError(400, "metricName", "metricName: 1 to 60 characters");
   let outcome: ReturnType<typeof validateOutcomeInput>;
   try { outcome = validateOutcomeInput(body.schedule, body.timeZone, body.probe); } catch (err) { throw new ApiError(400, "outcome", (err as Error).message); }
   if (outcome.probe && !(await probeRoomLeft(actor.userId))) throw new ApiError(400, "outcome", `probe: at most ${MAX_PROBES_PER_ACCOUNT} watched URLs per account`);
@@ -21,5 +29,18 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
   if (body.maxRunMinutes != null && maxRunMinutes === null) throw new ApiError(400, "max_run_minutes", "maxRunMinutes: whole minutes, 1 to 10080");
   const minCount = body.minCount == null ? null : cleanCount(body.minCount);
   if (body.minCount != null && minCount === null) throw new ApiError(400, "min_count", "minCount: whole count, 0 to 1000000000");
-  return createJob({ userId: actor.userId, name, periodMinutes, graceMinutes, project, owner, maxRunMinutes, minCount, ...outcome, actor: actor.label });
+  const mode = body.mode === undefined ? "total" : body.mode;
+  const alertMode = alertModeInput(body.alertMode === undefined ? "normal" : body.alertMode);
+  if (!alertMode) throw new ApiError(400, "alertMode", "alertMode: normal or fixer_only");
+  if (mode !== "total" && mode !== "count") throw new ApiError(400, "mode", "mode: total or count");
+  const resetText = body.resetText == null ? null : typeof body.resetText === "string" ? body.resetText.trim().replace(/\s+/g, " ") : null;
+  if (body.resetText != null && (resetText === null || resetText.length > 120)) throw new ApiError(400, "reset_text", "resetText: up to 120 characters");
+  const rules = Object.fromEntries((["cap", "dailyThreshold", "milestone"] as const).map((key) => {
+    const value = body[key] == null ? null : cleanRuleNumber(body[key]);
+    if (body[key] != null && value === null) throw new ApiError(400, key, `${key}: positive finite number`);
+    return [key, value];
+  })) as { cap: number | null; dailyThreshold: number | null; milestone: number | null };
+  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, mode, resetText, ...rules, ...outcome, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId });
+  if (ref) await recordUsage({ event: "checkin_created", userId: actor.userId, arrival: { ref } });
+  return job;
 }

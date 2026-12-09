@@ -1,0 +1,5 @@
+name: Inline
+on: {schedule: [{cron: '0 8 * * *'}, {cron: "0 20 * * *"}]}
+jobs:
+  run:
+    cron: 'not a trigger'

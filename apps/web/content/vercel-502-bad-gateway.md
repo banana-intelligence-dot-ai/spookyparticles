@@ -16,6 +16,8 @@ Vercel says `ROUTER_EXTERNAL_TARGET_ERROR` means its router hit an error while r
 
 Vercel has other 502 codes. For example, [NO_RESPONSE_FROM_FUNCTION](https://vercel.com/docs/errors/NO_RESPONSE_FROM_FUNCTION) means a function finished without returning a response, which can happen because of an uncaught exception, an unhandled promise rejection or a syntax error in the deployment. This page covers the three router codes above.
 
+If the error is a 508 instead, see [INFINITE_LOOP_DETECTED](/vercel-infinite-loop-detected).
+
 ## How do I fix a Vercel 502?
 
 1. Open the failing request in the deployment's logs and read the error code.

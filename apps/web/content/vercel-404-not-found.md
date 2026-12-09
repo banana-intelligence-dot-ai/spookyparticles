@@ -31,7 +31,7 @@ My Vercel deployment returns 404 NOT_FOUND. Check the requested URL for typos, c
 
 ## Can I show a custom 404 page?
 
-Yes. Vercel documents how to add a [custom 404 page](https://vercel.com/docs/routing/custom-404-pages) for a URL that does not exist in a deployment. That changes what visitors see, but it does not make a missing resource exist.
+Yes. Vercel documents how to add a [custom 404 page](https://vercel.com/docs/routing/custom-404-pages) for a URL that does not exist in a deployment. That changes what visitors see, but it does not make a missing resource exist. If the whole deployment is missing, see [Vercel DEPLOYMENT_NOT_FOUND](/vercel-deployment-not-found).
 
 ## Where does Spooky fit?
 

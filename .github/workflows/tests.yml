@@ -32,3 +32,58 @@ jobs:
         run: sh scripts/agent-inbox/test.sh
       - name: Revert count script test
         run: sh scripts/revert-count/test.sh
+      - name: Check-in Action test
+        run: sh packages/checkin-action/test.sh
+  # #109: a brand-new person signs in (GitHub, then Google) through Better Auth's real callback against a
+  # fake OAuth server and a throwaway Postgres, and lands on the setup card. apps/web/e2e/new-user.spec.ts.
+  # Runs on every push to master, and on pull requests that touch sign-in. Log-only until 5 green runs.
+  e2e-new-user:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    continue-on-error: true
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          # Throwaway container, never reachable outside this job: a fixed test value, not a secret.
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: spooky_e2e
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Sign-in paths changed?
+        id: paths
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          git diff --name-only "$BASE"...HEAD > "$RUNNER_TEMP/changed.txt"
+          if grep -E '^apps/web/(src/lib/auth|src/app/api/auth/|src/app/sign-in|src/app/app/setup|src/instrumentation|e2e/)' "$RUNNER_TEMP/changed.txt"; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No sign-in paths changed; skipping."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.paths.outputs.run == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - if: steps.paths.outputs.run == 'true'
+        run: npm ci
+      - if: steps.paths.outputs.run == 'true'
+        name: Install Chromium
+        working-directory: apps/web
+        run: npx playwright install --with-deps chromium
+      - if: steps.paths.outputs.run == 'true'
+        name: Fresh-user sign-in e2e
+        working-directory: apps/web
+        env:
+          E2E_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/spooky_e2e
+        run: npm run e2e -- --trace off

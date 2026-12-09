@@ -88,6 +88,7 @@ case "$url" in
   */api/v1/device/start)
     echo "device start" >> "$FAKE/calls"
     case "$input" in *'"access":"write"'*) echo "device start write" >> "$FAKE/calls" ;; esac
+    case "$input" in *'"ref":"h2"'*) echo "device start ref h2" >> "$FAKE/calls" ;; esac
     [ -e "$FAKE/no-device" ] && exit 22
     echo '{"deviceCode":"dc-SECRET-1","userCode":"ABCD-EFGH","verificationUri":"https://x.example/link","verificationUriComplete":"https://x.example/link?code=ABCD-EFGH","expiresIn":600,"interval":0}'
     exit 0 ;;
@@ -247,8 +248,9 @@ if grep -q 'sp_CLI-SECRET' "$FAKE/spooky-out"; then fail "spooky printed the env
 # --write starts a fresh device sign-in and asks the API for write access.
 rm -f "$FAKE/keychain" "$FAKE/polls"
 : > "$FAKE/setup-polls"
-sh "$here/../spooky.sh" start --write >> "$FAKE/spooky-out" 2>&1 || fail "spooky start --write failed"
+SPOOKY_REF=h2 sh "$here/../spooky.sh" start --write >> "$FAKE/spooky-out" 2>&1 || fail "spooky start --write failed"
 [ "$(count 'device start write')" = 1 ] || fail "start --write did not request write access"
+[ "$(count 'device start ref h2')" = 1 ] || fail "spooky.sh did not send the setup ref"
 grep -qx 'This shell still has the old SPOOKY_API_KEY. Run: unset SPOOKY_API_KEY' "$FAKE/spooky-out" || fail "start --write did not warn about the old environment key"
 sh "$here/../spooky.sh" help | grep -q -- '--write' || fail "spooky help omitted --write"
 
@@ -274,6 +276,19 @@ grep -qx 'FAIL: Check-in' "$FAKE/verify-out" || fail "verify named the wrong mis
 printf '{"jobs":[{"name":"Nightly backup","lastPingAt":null}]}\n' > "$FAKE/verify-checkins.json"
 if sh "$here/../spooky.sh" verify > "$FAKE/verify-out" 2>&1; then fail "verify accepted a job waiting for its first ping"; fi
 grep -qx 'Check-in: FAIL - Waiting for Nightly backup.' "$FAKE/verify-out" || fail "verify did not name the waiting job"
+
+# #106: no host connected. A watched check that has reported passes; nothing watched fails at Project and points at the no-host section.
+printf '{"github":"missing","vercel":"missing"}\n' > "$FAKE/verify-setup.json"
+printf '{"jobs":[{"name":"Home page","lastPingAt":"2026-12-08T08:00:00.000Z"}]}\n' > "$FAKE/verify-checkins.json"
+sh "$here/../spooky.sh" verify > "$FAKE/verify-out" 2>&1 || fail "verify with no host and a reported check did not pass"
+[ "$(sed -n 2p "$FAKE/verify-out")" = 'Project: OK - No host connected. A watched check has reported.' ] || fail "verify did not accept a no-host setup on line 2"
+grep -qx 'Check-in: OK' "$FAKE/verify-out" || fail "verify no-host did not find the ping"
+grep -qx 'PASS' "$FAKE/verify-out" || fail "verify no-host did not pass"
+printf '{"jobs":[]}\n' > "$FAKE/verify-checkins.json"
+if sh "$here/../spooky.sh" verify > "$FAKE/verify-out" 2>&1; then fail "verify passed with no host and nothing watched"; fi
+grep -q 'setup.md#no-host-watch-a-url' "$FAKE/verify-out" || fail "verify did not point at the no-host section"
+grep -qx 'FAIL: Project' "$FAKE/verify-out" || fail "verify no-host named the wrong missing part"
+printf '{"github":"synced","vercel":"synced"}\n' > "$FAKE/verify-setup.json"
 
 touch "$FAKE/reject-verify"
 if sh "$here/../spooky.sh" verify > "$FAKE/verify-out" 2>&1; then fail "verify accepted a bad key"; fi

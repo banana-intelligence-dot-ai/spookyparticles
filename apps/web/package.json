@@ -15,13 +15,16 @@
     "x:dry": "node --import tsx scripts/x-post-dry.ts",
     "db:ro-role": "node --env-file-if-exists=.env.local --import tsx scripts/db-readonly-role.ts",
     "revoke:all": "node --env-file-if-exists=.env.local --import tsx scripts/mass-revoke.ts",
-    "prebuild": "npm --prefix ../../packages/tier0 run build"
+    "prebuild": "npm --prefix ../../packages/tier0 run build",
+    "e2e": "playwright test --config playwright.config.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.4.0",
+    "@better-auth/core": "1.7.15",
     "@neondatabase/serverless": "^1.2.0",
     "@spooky/tier0": "*",
     "@vercel/analytics": "^2.0.1",
+    "@vercel/functions": "^3.10.5",
     "better-auth": "^1.7.15",
     "drizzle-orm": "^0.45.4",
     "geist": "^1.9.0",
@@ -34,16 +37,19 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.63.0",
     "@tailwindcss/turbopack": "^4",
     "@types/node": "^20",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@types/ws": "^8.18.2",
     "drizzle-kit": "^0.31.11",
     "seolint": "1.1.1",
     "tailwindcss": "^4",
     "tsx": "^4.23.15",
     "typescript": "^5",
     "vitest": "^5.0.5",
+    "ws": "^8.23.1",
     "yaml": "^2.8.1"
   }
 }

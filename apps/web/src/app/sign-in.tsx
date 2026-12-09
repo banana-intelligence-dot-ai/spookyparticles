@@ -1,73 +1,35 @@
 "use client";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type JSX, type ReactNode } from "react";
 import { buttonStyles } from "@/components/ui";
-import { touch } from "@/lib/analytics/client";
+import { LAST_SIGN_IN, readLastSignIn as readLast, touch, useSignedInTouch } from "@/lib/analytics/client";
 import { authClient } from "@/lib/auth-client";
 import { safeReturnTo } from "@/lib/sign-in-notice";
 
 type Provider = "github" | "google" | "vercel";
 
-/** Which button was used last time on this browser. Only the provider word; never an address. */
-const LAST = "sp:last-sign-in";
-function readLast(): Provider | null {
-  try {
-    const v = window.localStorage.getItem(LAST);
-    return v === "github" || v === "google" || v === "vercel" ? v : null;
-  } catch {
-    return null;
-  }
-}
 function writeLast(p: Provider) {
   try {
-    window.localStorage.setItem(LAST, p);
+    window.localStorage.setItem(LAST_SIGN_IN, p);
   } catch {
     /* storage blocked: the label just won't show next time */
   }
 }
 
-/**
- * `large` is the landing page’s 44px buttons; elsewhere the app's 32px controls. `inline` lets the
- * buttons join the parent's flex row, with errors on a line of their own.
- */
-export function SignIn({ large = false, ink = false, inline = false, vercelEnabled = false }: { large?: boolean; ink?: boolean; inline?: boolean; vercelEnabled?: boolean }) {
-  const ownLine = inline ? " order-last basis-full text-center max-[820px]:text-left" : "";
-  const size = large ? " max-sm:w-full sm:h-11! sm:px-5! sm:text-[15px]!" : "";
-  const primary = ink ? buttonStyles.ink : buttonStyles.primary;
+/** The sign-in state every surface shares: the session, the last provider used here, and go(). */
+function useSignIn(vercelEnabled: boolean) {
   const { data: session, isPending } = authClient.useSession();
   const [busy, setBusy] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [last, setLast] = useState<Provider | null>(null);
-  const [showOlder, setShowOlder] = useState(false);
   const [returnTo, setReturnTo] = useState("/app");
   useEffect(() => {
-    setLast(readLast());
+    const l = readLast();
+    setLast(l === "vercel" && !vercelEnabled ? null : l);
     const params = new URLSearchParams(window.location.search);
     const value = safeReturnTo(params.get("returnTo"));
     if (value) setReturnTo(value);
-    // The one way back to an account made with GitHub or Google before Vercel sign-in existed:
-    // Vercel sign-in refuses to link it implicitly, and the notice then says to sign in the old way.
-    if (params.get("error") === "account_not_linked") setShowOlder(true);
-  }, []);
-  // Once per visit after sign-in: ties this visit's link tag to the account, server side.
-  useEffect(() => {
-    if (isPending || !session) return;
-    try {
-      if (window.sessionStorage.getItem("sp.signed_in")) return;
-      window.sessionStorage.setItem("sp.signed_in", "1");
-    } catch {
-      /* fine */
-    }
-    touch("signed_in", { provider: readLast() });
-  }, [isPending, session]);
-
-  if (!isPending && session) {
-    return (
-      <Link href={returnTo} className={primary + size}>
-        Open Spooky Particles
-      </Link>
-    );
-  }
+  }, [vercelEnabled]);
 
   const go = async (provider: Provider) => {
     setBusy(provider);
@@ -82,30 +44,113 @@ export function SignIn({ large = false, ink = false, inline = false, vercelEnabl
     if (r?.error) setError("Sign-in didn't start. Try again.");
     setBusy(null);
   };
+  return { signedIn: !isPending && Boolean(session), busy, error, last, returnTo, go };
+}
+
+const NAME: Record<Provider, string> = { github: "GitHub", vercel: "Vercel", google: "Google" };
+const MARK: Record<Provider, () => JSX.Element> = { github: GitHubMark, vercel: VercelMark, google: GoogleMark };
+
+/**
+ * All three ways in, GitHub first. Any of them can start a new account; one email on two providers
+ * never joins on its own (account_not_linked). `large` is the landing page’s 44px buttons; elsewhere the app's 32px controls. `inline` lets the
+ * buttons join the parent's flex row, with errors on a line of their own. `lead` is the landing page's
+ * block (D41): Continue with GitHub beside `extra` (Copy for your agent), the rest behind "Other ways to sign in".
+ */
+export function SignIn({ large = false, ink = false, inline = false, vercelEnabled = false, lead = false, extra = null, moreExtra = null }: { large?: boolean; ink?: boolean; inline?: boolean; vercelEnabled?: boolean; lead?: boolean; extra?: ReactNode; moreExtra?: ReactNode }) {
+  const ownLine = inline ? " order-last basis-full text-center max-[820px]:text-left" : "";
+  const size = large ? " max-sm:w-full sm:h-11! sm:px-5! sm:text-t3!" : "";
+  const primary = ink ? buttonStyles.ink : buttonStyles.primary;
+  const { signedIn, busy, error, last, returnTo, go } = useSignIn(vercelEnabled);
+  const [more, setMore] = useState(false);
+  const moreId = useId();
+  useSignedInTouch();
+
+  if (signedIn) {
+    return (
+      <Link href={returnTo} className={primary + size}>
+        Open Spooky Particles
+      </Link>
+    );
+  }
+
+  const all: Provider[] = vercelEnabled ? ["github", "vercel", "google"] : ["github", "google"];
+  const order = all;
+  const label = (p: Provider) => (busy === p ? "Redirecting…" : `Continue with ${NAME[p]}`);
+
+  if (lead) {
+    const others = all.filter((p) => p !== "github");
+    return (
+      <div className="flex w-full flex-col items-stretch gap-3 min-[821px]:w-auto min-[821px]:items-start">
+        <div className="flex w-full flex-col items-stretch gap-3 min-[821px]:w-auto min-[821px]:flex-row min-[821px]:items-center min-[821px]:gap-2.5">
+          <button type="button" className={primary + size} disabled={busy !== null} onClick={() => go("github")}>
+            <GitHubMark />
+            {label("github")}
+            {last === "github" && busy !== "github" ? <span className="font-normal opacity-70">· last time</span> : null}
+          </button>
+          {extra}
+        </div>
+        {others.length || moreExtra ? (
+          <>
+            <button type="button" aria-expanded={more} aria-controls={moreId} className="inline-flex min-h-11 items-center self-start font-mono text-t1 text-fg-2 underline-offset-4 hover:text-fg hover:underline" onClick={() => setMore((m) => !m)}>
+              Other ways to sign in
+            </button>
+            <div id={moreId} hidden={!more} className="flex flex-wrap items-center gap-2">
+              {others.map((p) => {
+                const M = MARK[p];
+                return (
+                  <button key={p} type="button" className={buttonStyles.secondary} disabled={busy !== null} onClick={() => go(p)}>
+                    <M />
+                    {label(p)}
+                    {last === p && busy !== p ? <span className="font-normal text-fg-2">· last time</span> : null}
+                  </button>
+                );
+              })}
+              {moreExtra}
+            </div>
+          </>
+        ) : null}
+        {error ? <p className="text-t2 text-red">{error}</p> : null}
+      </div>
+    );
+  }
 
   return (
     <div className={inline ? "contents" : undefined}>
       <div className="flex flex-wrap items-center gap-2">
-        {vercelEnabled ? (
-          <button type="button" className={primary + size} disabled={busy !== null} onClick={() => go("vercel")}>
-            <VercelMark />
-            {busy === "vercel" ? "Redirecting…" : "Continue with Vercel"}
-            {last === "vercel" && busy !== "vercel" ? <span className="font-normal opacity-70">· last time</span> : null}
-          </button>
-        ) : null}
-        {!vercelEnabled || showOlder ? <button type="button" className={(vercelEnabled ? buttonStyles.secondary : primary) + size} disabled={busy !== null} onClick={() => go("github")}>
-          <GitHubMark />
-          {busy === "github" ? "Redirecting…" : "Continue with GitHub"}
-          {last === "github" && busy !== "github" ? <span className="font-normal opacity-70">· last time</span> : null}
-        </button> : null}
-        {!vercelEnabled || showOlder ? <button type="button" className={buttonStyles.secondary + size} disabled={busy !== null} onClick={() => go("google")}>
-          <GoogleMark />
-          {busy === "google" ? "Redirecting…" : "Continue with Google"}
-          {last === "google" && busy !== "google" ? <span className="font-normal text-fg-2">· last time</span> : null}
-        </button> : null}
+        {order.map((p, i) => {
+          const M = MARK[p];
+          return (
+            <button key={p} type="button" className={(i === 0 ? primary : buttonStyles.secondary) + size} disabled={busy !== null} onClick={() => go(p)}>
+              <M />
+              {label(p)}
+              {last === p && busy !== p ? <span className={i === 0 ? "font-normal opacity-70" : "font-normal text-fg-2"}>· last time</span> : null}
+            </button>
+          );
+        })}
       </div>
-      {error ? <p className={"mt-3 text-[14px] text-red" + ownLine}>{error}</p> : null}
+      {error ? <p className={"mt-3 text-t2 text-red" + ownLine}>{error}</p> : null}
     </div>
+  );
+}
+
+/**
+ * The top bar's way in, visible at every scroll position. Signed in: open the app. A provider used
+ * here before: one tap continues with it. Otherwise "Sign in" jumps to the ways in on the page.
+ */
+export function NavSignIn({ vercelEnabled = false, target = "#sign-in" }: { vercelEnabled?: boolean; target?: string }) {
+  const { signedIn, busy, error, last, returnTo, go } = useSignIn(vercelEnabled);
+  const cls = buttonStyles.ink;
+  if (signedIn) return <Link href={returnTo} className={cls}>Open app</Link>;
+  if (!last) return <a href={target} className={cls}>Get started</a>;
+  const M = MARK[last];
+  return (
+    <>
+      <button type="button" className={cls} disabled={busy !== null} onClick={() => go(last)} aria-label={`Continue with ${NAME[last]}`}>
+        <M />
+        {busy ? "Redirecting…" : error ? "Try again" : <><span className="max-sm:hidden">Continue with {NAME[last]}</span><span className="sm:hidden">{NAME[last]}</span></>}
+      </button>
+      <span role="status" className="sr-only">{error ?? ""}</span>
+    </>
   );
 }
 

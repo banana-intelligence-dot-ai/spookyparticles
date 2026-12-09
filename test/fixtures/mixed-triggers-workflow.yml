@@ -1,0 +1,13 @@
+on:
+  push:
+    branches: [main]
+    schedule: [{cron: 'not a scheduled trigger'}]
+  schedule:
+    - cron: '0 8 * * *'
+    - {cron: '0 20 * * *'}
+  workflow_dispatch:
+name: Mixed triggers
+jobs:
+  run:
+    env:
+      cron: 'not a trigger'

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ago, cleanMinutes, cleanName, jobDisplayStatus, jobIssue, parseStatusFilter, sortJobViews, classifyPing, pingDueAt, isHungRun, shouldRealert, dueState, firstCheckInWindowMs, noFixReason } from "./checkins";
+import { ago, cleanFactory, cleanModel, cleanTokens, cleanMinutes, cleanName, cleanValue, jobDisplayStatus, jobIssue, parseStatusFilter, sortJobViews, classifyPing, pingDueAt, isHungRun, shouldRealert, dueState, firstCheckInWindowMs, noFixReason, failAlertPlan, noteSignature, probeNote, valueAlertPlan } from "./checkins";
 import { matchesProject, validateTarget } from "./alerts/channels";
 
 describe("project alert routing", () => {
@@ -42,6 +42,25 @@ describe("repeat alert back-off", () => {
 });
 
 describe("check-in input cleaning", () => {
+  it("validates factory and ping metadata", () => {
+    expect(cleanFactory("  Assembly  ")).toBe("Assembly");
+    expect(cleanFactory(" ")).toBeNull();
+    expect(cleanFactory("x".repeat(61))).toBeNull();
+    expect(cleanModel("gpt-6.1+mini")).toBe("gpt-6.1+mini");
+    expect(cleanModel("bad/model")).toBe("bad/model");
+    expect(cleanModel("x".repeat(101))).toBeNull();
+    expect(cleanTokens("0")).toBe(0);
+    expect(cleanTokens(100_000_000)).toBe(100_000_000);
+    expect(cleanTokens(-1)).toBeNull();
+    expect(cleanTokens("1.5")).toBeNull();
+    expect(cleanTokens(2_147_483_648)).toBeNull();
+  });
+  it("accepts finite values and ignores missing or bad ones", () => {
+    expect(cleanValue("12.5")).toBe(12.5);
+    expect(cleanValue("oops")).toBeNull();
+    expect(cleanValue("")).toBeNull();
+    expect(cleanValue(Infinity)).toBeNull();
+  });
   it("accepts a sane name and period, rejects junk", () => {
     expect(cleanName("  My Happenings  update ")).toBe("My Happenings update");
     expect(cleanName("x")).toBeNull();
@@ -57,6 +76,41 @@ describe("check-in input cleaning", () => {
     expect(ago(5 * 60_000)).toBe("5 min");
     expect(ago(90 * 60_000)).toBe("1.5 h");
     expect(ago(3 * 24 * 3_600_000)).toBe("3 d");
+  });
+});
+
+describe("number alerts", () => {
+  const job = { id: "job-1", name: "Installs", valueMode: "total" as const, valueCap: 100, valueReset: "resets 4pm PT", dailyThreshold: 50, milestone: 10 };
+  const plan = (before: number, current: number, day = "2026-11-28") => valueAlertPlan(job, before, current, day, `job-1:total:${before}`, before);
+
+  it("warns at 80 percent and pages at 100 percent once per crossing", () => {
+    const warn = plan(79, 80);
+    expect(warn.find((a) => a.subject.includes("80%"))).toMatchObject({ priority: "default" });
+    expect(warn.find((a) => a.subject.includes("80%"))?.text).toContain("resets 4pm PT");
+    expect(plan(80, 90).some((a) => a.subject.includes("80%"))).toBe(false);
+    expect(plan(99, 100).find((a) => a.subject.includes("100%"))).toMatchObject({ priority: "high" });
+    expect(plan(100, 110).some((a) => a.subject.includes("100%"))).toBe(false);
+  });
+
+  it("keys the daily threshold once per UTC date", () => {
+    const first = plan(49, 50);
+    const next = plan(50, 60);
+    const tomorrow = plan(49, 50, "2026-11-29");
+    expect(first.find((a) => a.subject.includes("daily"))?.key).toBe("job_value:daily:job-1:2026-11-28");
+    expect(next.some((a) => a.subject.includes("daily"))).toBe(false);
+    expect(tomorrow.find((a) => a.subject.includes("daily"))?.key).toBe("job_value:daily:job-1:2026-11-29");
+  });
+
+  it("emits each crossed multiple once", () => {
+    expect(plan(9, 31).filter((a) => a.subject.includes("milestone")).map((a) => a.key)).toEqual([
+      "job_value:milestone:job-1:1", "job_value:milestone:job-1:2", "job_value:milestone:job-1:3",
+    ]);
+    expect(plan(31, 31).filter((a) => a.subject.includes("milestone"))).toEqual([]);
+  });
+
+  it("uses the UTC day sum in count mode", () => {
+    const countJob = { ...job, valueMode: "count" as const };
+    expect(valueAlertPlan(countJob, 40, 55, "2026-11-28", "job-1:2026-11-28:prior", 40).some((a) => a.subject.includes("daily"))).toBe(true);
   });
 });
 
@@ -164,5 +218,40 @@ describe("noFixReason", () => {
   });
   it("says nothing when the fix job covers the project", () => {
     expect(noFixReason({ project: "acme/app", fixer: true, held: false })).toBeNull();
+  });
+});
+
+describe("failed runs collapse", () => {
+  const base = { jobId: "j1", name: "Health page", startMs: Date.UTC(2026, 10, 27, 12, 0), note: "status 503: job runs unreadable" };
+  const at = (h: number) => base.startMs + h * 3_600_000;
+  it("a failure every 10 minutes for 2 days makes 2 alerts, not 288", () => {
+    const keys = new Set<string>();
+    for (let m = 0; m < 48 * 60; m += 10) keys.add(failAlertPlan({ ...base, firstEpisode: m === 0, nowMs: base.startMs + m * 60_000 }).key);
+    expect(keys.size).toBe(2);
+    expect(failAlertPlan({ ...base, firstEpisode: false, nowMs: at(48) }).key).not.toBe(failAlertPlan({ ...base, firstEpisode: false, nowMs: at(47) }).key);
+  });
+  it("first run says run failed, a day on says still failing", () => {
+    expect(failAlertPlan({ ...base, firstEpisode: true, nowMs: at(0) }).subject).toBe("Health page: run failed");
+    expect(failAlertPlan({ ...base, firstEpisode: false, nowMs: at(1) }).key).toBe(failAlertPlan({ ...base, firstEpisode: true, nowMs: at(0) }).key);
+    const day = failAlertPlan({ ...base, firstEpisode: false, nowMs: at(25) });
+    expect(day.subject).toBe("Health page: still failing after 25 h");
+    expect(day.priority).toBe("default");
+  });
+  it("a new error alerts once; numbers alone are not a new error", () => {
+    const first = failAlertPlan({ ...base, firstEpisode: true, nowMs: at(0) });
+    const other = failAlertPlan({ ...base, firstEpisode: false, nowMs: at(2), note: "status 503: overdue: send" });
+    expect(other.key).not.toBe(first.key);
+    expect(other.subject).toBe("Health page: run failed, new error");
+    expect(noteSignature("count 3, expected 5")).toBe(noteSignature("count 4, expected 5"));
+  });
+});
+
+describe("page checks that wake a sleeping database", () => {
+  const probe = { url: "https://example.com/api/health", expect: [{ path: "ok", op: "eq" as const, value: true }] };
+  it("warns under every 30 minutes, not at hourly or for plain check-ins", () => {
+    expect(probeNote(probe, 10)).toMatch(/about 144 times a day/);
+    expect(probeNote(probe, 60)).toBeNull();
+    expect(probeNote(probe, 30)).toBeNull();
+    expect(probeNote(null, 5)).toBeNull();
   });
 });

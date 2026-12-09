@@ -2,7 +2,7 @@
 
 A Vercel build stops when it runs longer than the build limit or uses more memory than the build machine has. Move linting and tests out of the build, trim dependencies, or use a larger build machine.
 
-If the build failed for another reason, start with the [Vercel build failed guide](/vercel-build-failed) or match its message in the [list of Vercel deployment errors](/vercel-deployment-errors).
+If the build failed for another reason, start with the [Vercel build failed guide](/vercel-build-failed) or match its message in the [list of Vercel deployment errors](/vercel-deployment-errors). For a build that stops on type errors, see [ignoring TypeScript build errors](/vercel-ignore-typescript-build-errors).
 
 ## Why does my Vercel build time out?
 

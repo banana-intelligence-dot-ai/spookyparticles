@@ -11,7 +11,7 @@ import { apiPost, apiSend, useApi } from "@/components/use-api";
 import type { RunHistory } from "@/lib/run-history";
 import { JobSettingsFields, INPUT } from "./job-settings";
 import { RunHistoryChart } from "./run-history";
-import { buildSettingsInput, buildSettingsPatch, describePageCheck, describeProbeRule, emptyJobSettings, settingsFromJob, type JobSettingsValue, type Probe } from "./job-settings-lib";
+import { buildSettingsPatch, submitAddJob, type AddKind, describeFeedCheck, describePageCheck, describeProbeRule, emptyJobSettings, fixedProbeText, settingsFromJob, type JobSettingsValue, type Probe } from "./job-settings-lib";
 
 type Job = {
   id: string;
@@ -22,6 +22,7 @@ type Job = {
   schedule: string | null;
   timeZone: string | null;
   owner: string | null;
+  alertMode: "normal" | "fixer_only" | "log_only";
   maxRunMinutes: number | null;
   minCount: number | null;
   probe: Probe | null;
@@ -35,6 +36,7 @@ type Job = {
   lastPingKind: string | null;
   lastNote: string | null;
   nextDueAt: string | null;
+  pausedUntil: string | null;
   missCount: number;
   pingUrl: string | null;
 };
@@ -63,6 +65,13 @@ function inWords(iso: string | null, now: number): string {
 }
 const period = (m: number) => PERIODS.find(([, v]) => v === m)?.[0] ?? (m % 60 === 0 ? `every ${m / 60} h` : `every ${m} min`);
 
+/** ?add=json or ?add=page, from the first-run card: open Add a job with More options open and focus on the URL. */
+export type { AddKind };
+export function addKindFrom(search: string): AddKind | null {
+  const add = new URLSearchParams(search).get("add");
+  return add === "json" || add === "page" ? add : null;
+}
+
 export function JobsView() {
   const jobs = useApi<{ jobs: Job[] }>("/api/v1/checkins", { pollMs: () => 30_000 });
   const history = useApi<RunHistory>("/api/v1/checkins/history", { pollMs: () => 60_000 });
@@ -70,12 +79,19 @@ export function JobsView() {
   useEffect(() => setNow(Date.now()), [jobs.data]);
   const [notice, setNotice] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [addKind, setAddKind] = useState<AddKind | null>(null);
+  useEffect(() => {
+    const kind = addKindFrom(window.location.search);
+    if (!kind) return;
+    setAddKind(kind);
+    setAdding(true);
+  }, []);
   const list = jobs.data?.jobs ?? [];
 
   return (
     <>
-      <PageHeader title="Schedules" lede="Your scheduled jobs, like crons and nightly builds, and whether each ran on time. When one misses, you hear on ntfy, Slack, Teams or email, and again when it's back.">
-        <button type="button" className={list.length ? buttonStyles.secondary : buttonStyles.primary} onClick={() => setAdding((v) => !v)} aria-expanded={adding}>
+      <PageHeader title="Schedules" lede="Your scheduled jobs, like crons and nightly builds, and whether each ran on time. Choose whether a missed job alerts you or stays with your agent.">
+        <button type="button" className={list.length ? buttonStyles.secondary : buttonStyles.primary} onClick={() => { if (adding) setAddKind(null); setAdding(!adding); }} aria-expanded={adding}>
           Add a job
         </button>
       </PageHeader>
@@ -84,12 +100,14 @@ export function JobsView() {
 
       {adding ? (
         <AddJob
+          kind={addKind}
           onDone={async (msg) => {
             setAdding(false);
+            setAddKind(null);
             if (msg) setNotice(msg);
             await jobs.reload();
           }}
-          onClose={() => setAdding(false)}
+          onClose={() => { setAdding(false); setAddKind(null); }}
         />
       ) : null}
 
@@ -127,7 +145,7 @@ export function JobsView() {
   );
 }
 
-function AddJob({ onDone, onClose }: { onDone: (msg: string | null) => void | Promise<void>; onClose: () => void }) {
+export function AddJob({ kind = null, onDone, onClose }: { kind?: AddKind | null; onDone: (msg: string | null) => void | Promise<void>; onClose: () => void }) {
   const [name, setName] = useState("");
   const [periodMinutes, setPeriod] = useState(1440);
   const [grace, setGrace] = useState(30);
@@ -135,33 +153,37 @@ function AddJob({ onDone, onClose }: { onDone: (msg: string | null) => void | Pr
   const [settings, setSettings] = useState<JobSettingsValue>(() => emptyJobSettings());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [made, setMade] = useState<{ job: Job; curl: string } | null>(null);
+  const [made, setMade] = useState<{ job: Job; curl?: string } | null>(null);
 
   useEffect(() => {
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     if (zone) setSettings((current) => current.timeZone ? current : { ...current, timeZone: zone });
   }, []);
 
+  const page = kind === "page";
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
     setError(null);
-    const r = await apiPost<{ job: Job; curl: string }>("/api/v1/checkins", {
-      name,
-      periodMinutes,
-      graceMinutes: grace,
-      ...(project.trim() ? { project: project.trim() } : {}),
-      ...buildSettingsInput(settings),
-    });
+    const r = await submitAddJob<Job>({ name, periodMinutes, grace, project, settings }, kind, apiPost);
     setBusy(false);
-    if (!r.ok || !r.data) {
-      setError(r.error ?? "That job was not made. Try again.");
-      return;
-    }
-    setMade(r.data);
+    if ("error" in r) { setError(r.error); return; }
+    setMade(r.made);
   };
 
-  if (made) {
+  if (made && !made.curl) {
+    return (
+      <section className={`${surface} mb-8 p-5 sm:p-6`}>
+        <h2 className="text-[16px] font-medium text-fg">{made.job.name} is watched.</h2>
+        <p className="mt-1 max-w-[62ch] text-[14px] leading-[1.55] text-fg-2">Spooky runs this check itself on its schedule. There is nothing to add to the job.</p>
+        <div className="mt-4">
+          <button type="button" className={buttonStyles.secondary} onClick={() => onDone(null)}>Done</button>
+        </div>
+      </section>
+    );
+  }
+
+  if (made && made.curl) {
     return (
       <section className={`${surface} mb-8 p-5 sm:p-6`}>
         <h2 className="text-[16px] font-medium text-fg">{made.job.name} is waiting for its first check-in.</h2>
@@ -183,13 +205,13 @@ function AddJob({ onDone, onClose }: { onDone: (msg: string | null) => void | Pr
   return (
     <form onSubmit={submit} className={`${surface} mb-8 p-5 sm:p-6`}>
       <div className="flex items-start justify-between gap-4">
-        <h2 className="text-[16px] font-medium text-fg">Add a job</h2>
+        <h2 className="text-[16px] font-medium text-fg">{page ? "Add a URL" : "Add a job"}</h2>
         <button type="button" className="-mt-1 inline-flex h-8 items-center rounded-lg px-2 text-[14px] text-fg-2 hover:text-fg" onClick={onClose}>Close</button>
       </div>
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <label className="flex flex-col gap-1.5 text-[14px] text-fg-2 sm:col-span-2">
-          Name
-          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder="Nightly backup" className={INPUT} required />
+          {page ? "Name, optional" : "Name"}
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={80} placeholder={page ? "the page address" : "Nightly backup"} className={INPUT} required={!page} />
         </label>
         <label className="flex flex-col gap-1.5 text-[14px] text-fg-2">
           Runs
@@ -208,26 +230,26 @@ function AddJob({ onDone, onClose }: { onDone: (msg: string | null) => void | Pr
           <input value={project} onChange={(e) => setProject(e.target.value)} maxLength={120} placeholder="owner/repo" className={`${INPUT} font-mono`} />
         </label>
       </div>
-      <details className="mt-4 border-t border-line-1 pt-2">
+      <details className="mt-4 border-t border-line-1 pt-2" open={kind ? true : undefined}>
         <summary className="flex min-h-11 cursor-pointer items-center text-[14px] font-medium text-fg sm:min-h-9">More options</summary>
         <div className="pt-3">
-          <JobSettingsFields value={settings} onChange={setSettings} manual idPrefix="add-job" />
+          <JobSettingsFields value={settings} onChange={setSettings} manual idPrefix="add-job" focusUrl={kind !== null} pageOnly={page} />
         </div>
       </details>
       {error ? <p className="mt-3 text-[14px] text-amber">{error}</p> : null}
       <div className="mt-5 flex gap-2">
-        <button type="submit" className={buttonStyles.primary} disabled={busy || name.trim().length < 2}>{busy ? "Making…" : "Make the job"}</button>
+        <button type="submit" className={buttonStyles.primary} disabled={busy || (page ? !settings.probeUrl.trim() : name.trim().length < 2)}>{busy ? "Making…" : "Make the job"}</button>
       </div>
     </form>
   );
 }
 
-function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; onChanged: () => void; onNotice: (m: string) => void }) {
+export function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; onChanged: () => void; onNotice: (m: string) => void }) {
   const [open, setOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [busy, setBusy] = useState(false);
-  const curl = `curl -fsS -m 10 --retry 3 "${j.pingUrl}"`;
+  const curl = j.pingUrl ? `curl -fsS -m 10 --retry 3 "${j.pingUrl}"` : null;
   const act = async (fn: () => Promise<{ ok: boolean; error?: string }>) => {
     setBusy(true);
     const r = await fn();
@@ -236,8 +258,9 @@ function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; onChange
     onChanged();
   };
   const detail = j.status === "retired" ? "retired" : j.source === "vercel" && j.status === "paused" && !j.nextDueAt ? "not watched: schedule not understood" : j.status === "down" && j.lastPingKind === "fail" && j.missCount === 0 ? `run failed${j.lastNote ? `: ${j.lastNote}` : ""}` : j.status === "down" ? `${j.missCount} missed, last heard ${ago(j.lastPingAt, now)}` : j.status === "new" || j.status === "never_checked_in" ? "no check-in yet" : `last ${ago(j.lastPingAt, now)}${j.nextDueAt && j.status !== "paused" ? `, ${inWords(j.nextDueAt, now)}` : ""}`;
-  const statusWord = j.watchNote ?? STATUS_WORD[j.status];
-  const statusDisplay = j.evidenceState === "not_readable" && j.watchNote ? <>{j.watchNote.split("Settings")[0]}<a href="/app/settings?vercel=open#vercel" className="text-fg underline decoration-line-3 underline-offset-4 hover:decoration-fg">Settings</a>{j.watchNote.split("Settings")[1]}</> : statusWord;
+  const pausedUntil = j.status === "paused" && j.pausedUntil && Date.parse(j.pausedUntil) > now ? `Paused until ${new Date(j.pausedUntil).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : null;
+  const statusWord = pausedUntil ?? j.watchNote ?? STATUS_WORD[j.status];
+  const statusDisplay = !pausedUntil && j.evidenceState === "not_readable" && j.watchNote ? <>{j.watchNote.split("Settings")[0]}<a href="/app/settings?vercel=open#vercel" className="text-fg underline decoration-line-3 underline-offset-4 hover:decoration-fg">Settings</a>{j.watchNote.split("Settings")[1]}</> : statusWord;
   return (
     <li id={`job-${j.id}`} className={`scroll-mt-24 border-b border-line-1 px-4 py-3 last:border-b-0 sm:px-6${j.status === "retired" ? " opacity-55" : ""}`}>
       <div className="flex items-center gap-3">
@@ -256,7 +279,7 @@ function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; onChange
       {open ? (
         <div className="mt-3 pl-[19px]">
           <JobSettingsSummary job={j} />
-          {j.source === "manual" || j.watchNote ? <div className="slab flex items-start gap-1 rounded-lg py-2.5 pr-1.5 pl-3">
+          {curl && (j.source === "manual" || j.watchNote) ? <div className="slab flex items-start gap-1 rounded-lg py-2.5 pr-1.5 pl-3">
             <code className="min-w-0 flex-1 font-mono text-[13px] leading-[1.5] [overflow-wrap:anywhere] text-code">{curl}</code>
             <CopyButton value={curl} label={`Copy the check-in command for ${j.name}`} />
           </div> : null}
@@ -289,7 +312,7 @@ function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; onChange
 function JobSettingsSummary({ job }: { job: Job }) {
   const lines = [
     job.schedule ? `Runs ${job.schedule}${job.timeZone ? ` (${job.timeZone})` : ""}` : null,
-    job.probe ? `Checks ${job.probe.url}: ${"page" in job.probe ? describePageCheck(job.probe.page) : job.probe.expect.map(describeProbeRule).join(", ")}` : null,
+    job.probe ? `Checks ${job.probe.url}: ${"page" in job.probe ? describePageCheck(job.probe.page) : "feed" in job.probe ? describeFeedCheck(job.probe.feed) : job.probe.expect.map(describeProbeRule).join(", ")}` : null,
     job.owner ? `Owner: ${job.owner}` : null,
     job.maxRunMinutes !== null ? `Longest run: ${job.maxRunMinutes} minutes` : null,
     job.minCount !== null ? `Fewest items per run: ${job.minCount}` : null,
@@ -304,7 +327,8 @@ function EditSettings({ job, onClose, onChanged }: { job: Job; onClose: () => vo
   const [error, setError] = useState<string | null>(null);
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
-    const patch = buildSettingsPatch(job, settings, job.source === "manual");
+    let patch;
+    try { patch = buildSettingsPatch(job, settings, job.source === "manual"); } catch (err) { setError((err as Error).message); return; }
     if (!Object.keys(patch).length) {
       onClose();
       return;
@@ -322,7 +346,7 @@ function EditSettings({ job, onClose, onChanged }: { job: Job; onClose: () => vo
   };
   return (
     <form onSubmit={submit} className="mt-4 rounded-xl border border-line-2 p-4 sm:p-5">
-      <JobSettingsFields value={settings} onChange={setSettings} manual={job.source === "manual"} idPrefix={`edit-${job.id}`} />
+      <JobSettingsFields value={settings} onChange={setSettings} manual={job.source === "manual"} idPrefix={`edit-${job.id}`} fixedProbe={fixedProbeText(job.probe)} />
       {job.source === "vercel" ? <p className="mt-3 text-[14px] text-fg-2">Vercel sets this job's schedule. Result checks work on jobs you add yourself.</p> : null}
       {error ? <p className="mt-3 text-[14px] text-amber">{error}</p> : null}
       <div className="mt-4 flex flex-wrap gap-2">

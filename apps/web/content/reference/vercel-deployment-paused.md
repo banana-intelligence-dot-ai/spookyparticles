@@ -33,4 +33,4 @@ My Vercel site returns 503 DEPLOYMENT_PAUSED. Read https://vercel.com/docs/error
 
 ## Related
 
-A paused site is a different problem from a missing one: see [Vercel 404 NOT_FOUND](/vercel-404-not-found). The [Vercel deployment errors](/vercel-deployment-errors) list covers other codes, and [Vercel deployment failed](/vercel-deployment-failed) covers builds that did not finish. [Automate fixes](/automate-fixes) explains the coding-agent workflow, and [VibeOps](/vibeops) covers keeping shipped apps running.
+A request that keeps calling itself ends in a different error: see [INFINITE_LOOP_DETECTED](/vercel-infinite-loop-detected). A paused site is a different problem from a missing one: see [Vercel 404 NOT_FOUND](/vercel-404-not-found) or [Vercel DEPLOYMENT_NOT_FOUND](/vercel-deployment-not-found). The [Vercel deployment errors](/vercel-deployment-errors) list covers other codes, and [Vercel deployment failed](/vercel-deployment-failed) covers builds that did not finish. [Automate fixes](/automate-fixes) explains the coding-agent workflow, and [VibeOps](/vibeops) covers keeping shipped apps running.

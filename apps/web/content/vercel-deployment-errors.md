@@ -18,11 +18,17 @@ The step-by-step version is in [Vercel build failed: causes and fixes](/vercel-b
 
 If a deployed URL returns 404, follow the [Vercel 404 NOT_FOUND fix](/vercel-404-not-found).
 
+If a custom domain stopped loading, use the [Vercel DNS error checks](/vercel-dns-error).
+
 When a client-routed page fails only after a reload, use the [refresh 404 fix](/vercel-404-on-refresh).
 
 If Vercel answers 503 and says the deployment is paused, see [DEPLOYMENT_PAUSED](/vercel-deployment-paused).
 
+If Vercel answers 508 INFINITE_LOOP_DETECTED, use the [loop checks](/vercel-infinite-loop-detected).
+
 If a deployed function returns 504, follow the [Vercel function timeout fixes](/vercel-function-timeout).
+
+If a deployed function returns 413 because its request body is too big, follow the [FUNCTION_PAYLOAD_TOO_LARGE fixes](/vercel-function-payload-too-large).
 
 If a deployed function returns 500, follow the [Vercel 500 internal server error fixes](/vercel-500-internal-server-error).
 

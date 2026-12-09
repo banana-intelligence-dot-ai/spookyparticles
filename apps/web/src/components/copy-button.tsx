@@ -1,12 +1,12 @@
 "use client";
 import { useState } from "react";
 
-export function CopyButton({ value, label = "Copy" }: { value: string; label?: string }) {
+export function CopyButton({ value, label = "Copy", hideValueInLabel = false }: { value: string; label?: string; hideValueInLabel?: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
-      aria-label={copied ? "Copied" : `${label} ${value}`}
+      aria-label={copied ? "Copied" : hideValueInLabel ? label : `${label} ${value}`}
       title={copied ? "Copied" : label}
       onClick={async () => {
         try {

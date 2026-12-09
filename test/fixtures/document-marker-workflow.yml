@@ -1,0 +1,5 @@
+---
+name: Document marker
+on:
+  schedule:
+    - cron: '0 8 * * *'

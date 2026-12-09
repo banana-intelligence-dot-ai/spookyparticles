@@ -2,7 +2,7 @@
 import { isIP } from "node:net";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
-import { deliverToAll } from "@/lib/alerts/channels";
+import { deliverToPerson } from "@/lib/alerts/person";
 import { alertMuted } from "@/lib/mutes";
 import { getAccessToken } from "@/lib/connections";
 import { appUrl } from "@/lib/env";
@@ -36,7 +36,7 @@ export async function notify(userId: string, kind: "server_errors" | "server_err
   const [row] = await db.insert(schema.alerts).values({ userId, kind, key, channel: "channels", to: person?.email ?? "", subject, payload: { project, ...(url ? { url } : {}) } })
     .onConflictDoNothing({ target: [schema.alerts.userId, schema.alerts.key] }).returning({ id: schema.alerts.id });
   if (!row || muted || silent) return false;
-  const results = await deliverToAll(userId, { subject, text, link: new URL("/app", appUrl()).toString(), priority: kind === "site_down" || kind === "server_errors" ? "high" : "default" }, project);
+  const results = await deliverToPerson(userId, { subject, text, link: new URL("/app", appUrl()).toString(), priority: kind === "site_down" || kind === "server_errors" ? "high" : "default" }, { source: "vercel_monitor", project, kind });
   const anyOk = results.some((r) => r.ok);
   await db.update(schema.alerts).set({ sentAt: anyOk ? new Date() : null, error: anyOk ? null : (results.map((r) => `${r.kind}: ${r.reason ?? "failed"}`).join("; ") || "no channel").slice(0, 200), payload: sql`${schema.alerts.payload} || ${JSON.stringify({ deliveries: results })}::jsonb` }).where(eq(schema.alerts.id, row.id));
   return true;
@@ -111,7 +111,7 @@ export async function checkSite(startUrl: string, knownHosts: Set<string>): Prom
     try { addresses = await resolvePublic(host, deadline - Date.now()); }
     catch (err) { return (err as Error).message === "address not public" ? { kind: "unknown", status: "unsafe address" } : { kind: "down", status: (err as Error).message === "timeout" ? "timeout" : "DNS error" }; }
     let answer: Awaited<ReturnType<typeof pinnedGet>>;
-    try { answer = await pinnedGet(url, addresses[0], deadline - Date.now(), { "user-agent": "SpookyParticles-Uptime/1.0 (+https://spookyparticles.com)" }); }
+    try { answer = await pinnedGet(url, addresses[0], deadline - Date.now(), {}); }
     catch (err) { return { kind: "down", status: (err as Error).message === "timeout" ? "timeout" : "network error" }; }
     if (answer.status >= 300 && answer.status < 400 && answer.location) {
       if (redirects === 5) return { kind: "down", status: "too many redirects" };

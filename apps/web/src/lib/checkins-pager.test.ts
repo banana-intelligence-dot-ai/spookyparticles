@@ -26,6 +26,7 @@ const db = {
     return { limit: async () => [{ email: "person@example.com" }] };
   } }) }),
   insert: () => ({ values: () => ({ onConflictDoNothing: () => ({ returning: async () => [{ id: "alert-1" }] }) }) }),
+  execute: async () => ({ rows: [{ id: "alert-1", found: true, alert_mode: null }] }),
   update: () => ({ set: (value: unknown) => { updates.push(value); return { where: async () => undefined }; } }),
 };
 
@@ -67,6 +68,12 @@ describe("notifyJob GitHub pager", () => {
     expect(channelReads).toBe(0);
     expect(pageGithub).not.toHaveBeenCalled();
     expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ text: `${notice.text}${retireLine()}` }), "owner/repo");
+  });
+  it("sends number alerts through channels without starting a fix job", async () => {
+    vi.mocked(pagerEnabled).mockReturnValue(true);
+    await notifyJob(job as never, "job_value", { subject: "Daily check: 100% limit", text: "Daily check reached its cap.", priority: "high", key: "job_value:cap:job-1" });
+    expect(pageGithub).not.toHaveBeenCalled();
+    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ priority: "high", text: "Daily check reached its cap." }), "owner/repo");
   });
   it("still alerts, without the retire link, when the master key is missing", async () => {
     vi.mocked(pagerEnabled).mockReturnValue(false);

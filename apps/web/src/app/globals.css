@@ -59,6 +59,23 @@
   }
 }
 
+/*
+ * The quiet kit: one type pair and seven sizes, as variables a shared token file can swap.
+ * --type is labels, numbers and code (mono); --sans is reading. Same names as My Happenings.
+ */
+:root {
+  --type: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
+  --t-1: 12px; /* labels, captions, times */
+  --t-2: 14px; /* small reading: notes, menus */
+  --t-3: 16px; /* reading and both buttons */
+  --t-4: 20px; /* section heads */
+  --t-5: 34px; /* numbers, closing head */
+  --t-6: 38px; /* headline on a phone */
+  --t-7: 64px; /* headline on a desktop */
+  --section-gap: 96px; /* one rhythm between homepage sections */
+}
+
 @theme inline {
   --color-bg: var(--bg);
   --color-bg-deep: var(--bg-deep);
@@ -77,8 +94,15 @@
   --color-amber: var(--amber);
   --color-red: var(--red);
   --color-cause: var(--cause);
-  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
-  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, monospace;
+  --font-sans: var(--sans);
+  --font-mono: var(--type);
+  --text-t1: var(--t-1);
+  --text-t2: var(--t-2);
+  --text-t3: var(--t-3);
+  --text-t4: var(--t-4);
+  --text-t5: var(--t-5);
+  --text-t6: var(--t-6);
+  --text-t7: var(--t-7);
 }
 
 html,
@@ -88,9 +112,14 @@ body,
   color: var(--fg);
 }
 
+/* The landing page's top bar is sticky: anchor jumps land below it, not under it. */
+html:has(.landing-bar) {
+  scroll-padding-top: 4.5rem;
+}
+
 body {
   font-family: var(--font-sans);
-  font-size: 16px;
+  font-size: var(--t-3);
   line-height: 1.65;
   -webkit-font-smoothing: antialiased;
   font-variant-numeric: tabular-nums;
@@ -211,200 +240,6 @@ body {
   }
 }
 
-/*
- * The first screen's only picture: Einstein in white ink on the right, his whole face in view and
- * his shoulder bleeding off the edge. Clear enough to read as a portrait at a glance (a faint one
- * reads as a ghost); it fades only at the far left and the bottom so the line keeps its black.
- */
-.hero-portrait {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: min(112vh, 1000px);
-  aspect-ratio: 1000 / 1199;
-  translate: 9vw -48%;
-  background: url("/einstein-ink.png") center / contain no-repeat;
-  opacity: 0.44;
-  mask-image: linear-gradient(to right, transparent 0%, #000 16%), linear-gradient(to bottom, #000 48%, transparent 78%);
-  mask-composite: intersect;
-  pointer-events: none;
-}
-
-/*
- * Just under the first screen: two entangled particles, your app and your agent, joined by one
- * hairline. Dark glass with one light from the top left and a core that lights from inside in
- * the state's color. When the agent is paged a pulse runs app to agent; when the fix lands it runs
- * back. Under them, the record of the fix.
- */
-.fix-stage {
-  padding: 32px 16px 72px;
-}
-.particles {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 32px;
-}
-.pair {
-  position: relative;
-  display: flex;
-  justify-content: space-between;
-  width: min(520px, 100%);
-}
-.node {
-  position: relative;
-  z-index: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
-  margin: 0;
-}
-.node figcaption {
-  font: 400 13px/1.5 var(--font-mono);
-  color: var(--fg-3);
-  text-align: center;
-}
-.node figcaption b {
-  display: block;
-  font-weight: 400;
-  color: var(--fg-2);
-}
-.node figcaption span {
-  display: block;
-  transition: color 0.4s;
-}
-.wire {
-  position: absolute;
-  top: calc(var(--s-orb) / 2);
-  left: calc(var(--s-orb) / 2);
-  right: calc(var(--s-orb) / 2);
-  height: 1px;
-  background: var(--line-2);
-  overflow: hidden;
-}
-.wire::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 18%;
-  height: 1px;
-  background: linear-gradient(90deg, transparent, var(--fg), transparent);
-  opacity: 0;
-}
-[data-s="know"] .wire::after {
-  animation: wire-out 0.9s cubic-bezier(0.4, 0, 0.2, 1) both;
-}
-[data-s="ok"] .wire::after {
-  background: linear-gradient(90deg, transparent, var(--accent), transparent);
-  animation: wire-back 0.9s cubic-bezier(0.4, 0, 0.2, 1) both;
-}
-@keyframes wire-out {
-  from { opacity: 1; translate: -100% 0; }
-  to { opacity: 1; translate: 560% 0; }
-}
-@keyframes wire-back {
-  from { opacity: 1; translate: 560% 0; }
-  to { opacity: 1; translate: -100% 0; }
-}
-.pair {
-  --s-orb: 112px;
-}
-.orb {
-  --s: var(--s-orb);
-  position: relative;
-  display: block;
-  width: var(--s);
-  height: var(--s);
-  border-radius: 50%;
-  color: rgb(255 255 255 / 0.06);
-  cursor: pointer;
-  background:
-    radial-gradient(circle at 74% 84%, rgb(255 255 255 / 0.09), transparent 34%),
-    radial-gradient(115% 115% at 30% 20%, #30333a 0, #15161a 36%, #060607 76%);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.16),
-    inset 0 0 0 1px rgb(255 255 255 / 0.05),
-    inset calc(var(--s) * -0.05) calc(var(--s) * -0.09) calc(var(--s) * 0.2) rgb(0 0 0 / 0.8),
-    0 calc(var(--s) * 0.16) calc(var(--s) * 0.18) calc(var(--s) * -0.12) #000;
-  transition: color 0.55s;
-}
-.orb::before {
-  content: "";
-  position: absolute;
-  z-index: 1;
-  left: 15%;
-  top: 8%;
-  width: 44%;
-  height: 27%;
-  border-radius: 50%;
-  background: radial-gradient(closest-side, rgb(255 255 255 / 0.55), rgb(255 255 255 / 0));
-  transform: rotate(-30deg);
-  filter: blur(calc(var(--s) * 0.018));
-}
-.orb::after {
-  content: "";
-  position: absolute;
-  inset: 10%;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 58%, currentColor 0, transparent 46%);
-  opacity: 0.8;
-  filter: blur(calc(var(--s) * 0.04));
-}
-[data-s="fail"] .orb-app,
-[data-s="know"] .orb-app,
-[data-s="fail"] .orb-state-app,
-[data-s="know"] .orb-state-app {
-  color: var(--red);
-}
-[data-s="know"] .orb-agent {
-  color: rgb(255 255 255 / 0.5);
-}
-[data-s="know"] .orb-state-agent {
-  color: var(--fg);
-}
-[data-s="ok"] .orb-app,
-[data-s="ok"] .orb-agent,
-[data-s="ok"] .orb-state-app,
-[data-s="ok"] .orb-state-agent {
-  color: var(--accent);
-}
-.fix-log {
-  width: min(728px, 100%);
-}
-.fix-log ol {
-  border-top: 1px solid var(--line-1);
-}
-.fix-log li {
-  display: grid;
-  grid-template-columns: 76px 1fr;
-  gap: 12px;
-  padding: 10px 0;
-  border-bottom: 1px solid var(--line-1);
-  font: 400 13.5px/1.5 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--fg-2);
-  opacity: 0.85;
-  transition: opacity 0.5s, color 0.5s;
-}
-.fix-log li[data-on] {
-  opacity: 1;
-  color: var(--fg);
-}
-.fix-log li time {
-  color: var(--fg-3);
-}
-/* A step with no time of its own belongs to the line above it. */
-.fix-log li time:empty::before {
-  content: "\21B3";
-  display: block;
-  padding-left: 24px;
-  color: var(--fg-3);
-}
-[data-s="ok"] .fix-log li:last-child span {
-  color: var(--accent);
-}
 /* The second way in shows exactly what it copies: the prompt itself, in mono. */
 .paste {
   position: relative;
@@ -416,15 +251,31 @@ body {
   max-width: 460px;
   height: 44px;
   padding: 0 6px 0 20px;
+  border: 1px solid var(--line-2);
+  border-radius: 9999px;
+  background: transparent;
+  font-size: var(--t-3);
+  color: var(--fg);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+}
+/* The quiet button: the page's one secondary look, shared with the paste pill. */
+.btn-quiet {
+  display: inline-flex;
+  align-items: center;
+  height: 44px;
+  padding: 0 20px;
   border: 1px solid var(--line-3);
   border-radius: 9999px;
   background: var(--raised);
-  font-size: 15px;
+  font: 400 var(--t-3) var(--sans);
   color: var(--fg-2);
   white-space: nowrap;
   cursor: pointer;
   transition: border-color 0.15s, color 0.15s;
 }
+.btn-quiet:hover,
 .paste-pill:hover {
   color: var(--fg);
   border-color: rgb(255 255 255 / 0.22);
@@ -433,17 +284,17 @@ body {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
-  font: 400 12.5px var(--font-mono);
+  font: 400 var(--t-1) var(--font-mono);
   color: var(--fg-3);
   text-align: left;
 }
 .paste-pill kbd {
   flex: none;
   margin-left: auto;
-  padding: 6px 12px;
-  border: 1px solid var(--line-3);
+  padding: 6px 10px;
+  border: 0;
   border-radius: 9999px;
-  font: 500 12px var(--font-mono);
+  font: 500 var(--t-1) var(--font-mono);
   color: var(--fg);
 }
 .paste-fail {
@@ -451,7 +302,7 @@ body {
   top: calc(100% + 8px);
   left: 0;
   right: 0;
-  font: 400 12px/1.5 var(--font-mono);
+  font: 400 var(--t-1)/1.5 var(--font-mono);
   color: var(--fg-2);
   white-space: nowrap;
 }
@@ -460,31 +311,7 @@ body {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-/* Phones: smaller particles, the same line between them, the record below. */
 @media (max-width: 820px) {
-  .hero-scrim {
-    opacity: 0.75;
-  }
-  /* On a phone the portrait sat behind the words as a smudge; the line carries the screen alone. */
-  .hero-portrait {
-    display: none;
-  }
-  .fix-stage {
-    padding: 8px 16px 56px;
-  }
-  .particles {
-    gap: 28px;
-  }
-  .pair {
-    --s-orb: 72px;
-  }
-  .node figcaption {
-    font-size: 12px;
-  }
-  .fix-log li {
-    grid-template-columns: 64px 1fr;
-    font-size: 12.5px;
-  }
   /* Phones: the whole prompt, wrapped under its label, so nothing is copied unseen. */
   .paste-pill {
     display: grid;
@@ -514,16 +341,6 @@ body {
     white-space: normal;
   }
 }
-@media (prefers-reduced-motion: reduce) {
-  .orb,
-  .node figcaption span,
-  .fix-log li {
-    transition: none;
-  }
-  .wire::after {
-    animation: none !important;
-  }
-}
 /* Wide screens: the copy button is a plain second action; the prompt it copies is in its tooltip. */
 @media (min-width: 821px) {
   .paste-pill code {
@@ -541,31 +358,6 @@ body {
   border-radius: 4px;
 }
 
-/* Live fix feed: one small breathing dot, still under reduced motion. */
-.live-dot {
-  position: relative;
-  width: 7px;
-  height: 7px;
-  flex: none;
-  border-radius: 9999px;
-  background: var(--accent);
-}
-.live-dot::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  border-radius: inherit;
-  background: var(--accent);
-  animation: live-pulse 2.4s cubic-bezier(0.23, 1, 0.32, 1) infinite;
-}
-@keyframes live-pulse {
-  0% { transform: scale(1); opacity: 0.55; }
-  70%, 100% { transform: scale(2.6); opacity: 0; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .live-dot::after { animation: none; opacity: 0; }
-}
-
 /* An open pair: the dashes drift toward the fix that has not come yet. */
 .pair-open { animation: pair-drift 2.4s linear infinite; }
 @keyframes pair-drift {
@@ -573,4 +365,705 @@ body {
 }
 @media (prefers-reduced-motion: reduce) {
   .pair-open { animation: none; }
+}
+
+/* One rhythm: every homepage section after the hero starts the same distance down. */
+.rhythm {
+  margin-top: var(--section-gap);
+}
+@media (max-width: 820px) {
+  :root {
+    --section-gap: 72px;
+  }
+}
+
+/*
+ * Homepage (D43, direction A): the trace. One container width for the bar, the hero text, the
+ * trace's axis, the strip and the footer, so every edge lines up. The trace itself bleeds to both
+ * viewport edges.
+ */
+.wrap {
+  width: min(1136px, calc(100% - 40px));
+  margin-inline: auto;
+}
+@media (min-width: 821px) {
+  .wrap {
+    width: min(1136px, calc(100% - 64px));
+  }
+}
+
+.hero {
+  display: grid;
+  grid-template-columns: [full-start] minmax(20px, 1fr) [content-start] minmax(0, 1136px) [content-end] minmax(20px, 1fr) [full-end];
+  padding-top: 56px;
+}
+.hero > * {
+  grid-column: content;
+}
+.hero > .trace {
+  grid-column: full;
+  margin-top: 56px;
+}
+.hero-h {
+  font-size: 44px;
+  line-height: 1.02;
+  font-weight: 560;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+  color: var(--fg);
+}
+.hero-side {
+  margin-top: 20px;
+}
+.hero-sub {
+  max-width: 34ch;
+  font-size: 18px;
+  line-height: 1.55;
+  color: var(--fg-2);
+  text-wrap: pretty;
+}
+.hero-free {
+  font-weight: 500;
+  color: var(--fg);
+}
+.hero-note {
+  margin-top: 8px;
+  font-size: var(--t-3);
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.hero-ways {
+  margin-top: 32px;
+}
+@media (min-width: 821px) {
+  .hero {
+    grid-template-columns: [full-start] minmax(32px, 1fr) [content-start] minmax(0, 640px) [mid] minmax(0, 496px) [content-end] minmax(32px, 1fr) [full-end];
+    grid-template-rows: auto 1fr auto;
+    padding-top: clamp(48px, 8vh, 88px);
+  }
+  .hero-h {
+    grid-column: content-start / mid;
+    grid-row: 1 / 3;
+    align-self: start;
+    padding-right: 32px;
+    font-size: clamp(48px, 5.6vw, 80px);
+  }
+  .hero-side {
+    grid-column: mid / content-end;
+    grid-row: 1;
+    margin-top: 6px;
+  }
+  .hero-ways {
+    grid-column: mid / content-end;
+    grid-row: 2;
+    margin-top: 28px;
+  }
+  .hero > .trace {
+    grid-row: 3;
+    margin-top: clamp(24px, 4vh, 48px);
+  }
+}
+
+/* The trace. Wide: a horizontal UTC axis. Phones: the same span, top to bottom. */
+.trace {
+  --ay: 268px;
+  position: relative;
+  cursor: crosshair;
+  -webkit-tap-highlight-color: transparent;
+}
+.trace-wide {
+  display: none;
+}
+.trace-axis {
+  position: relative;
+  width: min(1136px, calc(100% - 64px));
+  height: calc(var(--ay) + 132px);
+  margin-inline: auto;
+}
+.trace-line,
+.trace-wash,
+.trace-tick,
+.trace-stem,
+.trace-dot,
+.trace-mark,
+.trace-note,
+.trace-gap,
+.trace-head,
+.trace-readout {
+  position: absolute;
+}
+.trace-line {
+  top: calc(var(--ay) - 1px);
+  height: 2px;
+  transform-origin: left;
+}
+.trace-grey {
+  left: calc(50% - 50vw);
+  height: 1px;
+  top: var(--ay);
+  background: var(--line-3);
+}
+.trace-build {
+  background: var(--fg-2);
+}
+.trace-red {
+  background: var(--red);
+  transform: scaleX(var(--p-red, 1));
+}
+.trace-green {
+  right: calc(50% - 50vw);
+  height: 1.5px;
+  background: var(--live);
+  opacity: 0.85;
+  transform: scaleX(var(--p-green, 1));
+}
+.trace-wash {
+  top: 96px;
+  height: calc(var(--ay) - 96px);
+  background: rgb(224 108 95 / 0.035);
+  transform-origin: left;
+  transform: scaleX(var(--p-red, 1));
+}
+.trace-tick {
+  top: calc(var(--ay) + 8px);
+  width: 1px;
+  height: 4px;
+  background: rgb(255 255 255 / 0.2);
+}
+.trace-tick-major {
+  height: 8px;
+}
+.trace-tick > span {
+  position: absolute;
+  top: 18px;
+  left: 0;
+  transform: translateX(-50%);
+  font: 400 var(--t-1) / 1 var(--font-mono);
+  color: var(--fg-3);
+}
+.trace-stem {
+  width: 1px;
+}
+.trace-stem-up {
+  top: 96px;
+  height: calc(var(--ay) - 96px - 20px);
+}
+.trace-stem-down {
+  top: calc(var(--ay) + 20px);
+  height: 44px;
+}
+.trace-stem.red {
+  background: rgb(224 108 95 / 0.45);
+}
+.trace-stem.green {
+  background: color-mix(in oklch, var(--live) 45%, transparent);
+}
+.trace-dot {
+  top: var(--ay);
+  width: 13px;
+  height: 13px;
+  border-radius: 9999px;
+  translate: -50% -50%;
+}
+.trace-dot.red {
+  background: var(--red);
+  box-shadow: 0 0 0 6px var(--bg-deep), 0 0 0 7px rgb(224 108 95 / 0.4);
+}
+.trace-dot.green {
+  background: var(--live);
+  box-shadow: 0 0 0 6px var(--bg-deep), 0 0 0 7px color-mix(in oklch, var(--live) 40%, transparent);
+}
+.trace-mark {
+  top: var(--ay);
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  border: 1.5px solid var(--live);
+  background: var(--bg-deep);
+  translate: -50% -50%;
+}
+.trace-note {
+  padding-left: 14px;
+  white-space: nowrap;
+}
+.trace-note-top {
+  top: 40px;
+}
+.trace-note-low {
+  top: calc(var(--ay) + 70px);
+}
+.trace-note-end {
+  padding-left: 0;
+  padding-right: 14px;
+  text-align: right;
+  translate: -100% 0;
+}
+.trace-title {
+  font-size: 16px;
+  line-height: 22px;
+  font-weight: 500;
+  color: var(--fg);
+}
+.trace-meta {
+  margin-top: 6px;
+  font: 400 13px / 1.5 var(--font-mono);
+  color: var(--fg-3);
+}
+.trace-meta > span {
+  margin-left: 1.5ch;
+}
+.trace-meta-green {
+  color: var(--live);
+}
+.trace-note-low.trace-meta {
+  margin-top: 0;
+}
+.trace-cause {
+  max-width: 44ch;
+  white-space: normal;
+  font: 400 13px / 1.6 var(--font-mono);
+  color: var(--cause);
+}
+.trace-gap {
+  top: 108px;
+  translate: -50% 0;
+  text-align: center;
+  white-space: nowrap;
+}
+.trace-gap .trace-meta {
+  margin-top: 0;
+}
+.trace-count {
+  margin-top: 12px;
+  font: 500 clamp(64px, 6.4vw, 96px) / 1 var(--font-mono);
+  letter-spacing: -0.04em;
+  font-variant-numeric: tabular-nums;
+  color: var(--fg);
+}
+.trace-unit {
+  margin-left: 0.04em;
+  font-size: 0.55em;
+  color: var(--fg-2);
+  letter-spacing: 0;
+}
+.trace-sec {
+  margin-left: 0.2em;
+}
+.trace-head {
+  top: 30px;
+  width: 1px;
+  height: calc(var(--ay) - 10px);
+  /* Clear of the count: the line stops above it and picks up below it. */
+  background: linear-gradient(rgb(242 242 239 / 0.5) 0 76px, transparent 76px 212px, rgb(242 242 239 / 0.5) 212px);
+  pointer-events: none;
+}
+.trace-readout {
+  top: 0;
+  translate: -50% 0;
+  padding: 3px 10px;
+  border: 1px solid var(--line-3);
+  border-radius: 9999px;
+  background: var(--bg-deep);
+  font: 400 var(--t-1) / 1.5 var(--font-mono);
+  color: var(--fg-2);
+  white-space: nowrap;
+  pointer-events: none;
+}
+.trace-readout > span {
+  margin-left: 1ch;
+  color: var(--fg);
+}
+.trace-readout.tone-green > span {
+  color: var(--live);
+}
+.trace-caption {
+  width: min(1136px, calc(100% - 40px));
+  margin: 8px auto 0;
+  font-size: var(--t-2);
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+
+/* Phones. */
+.trace-tall {
+  position: relative;
+  width: min(1136px, calc(100% - 40px));
+  margin-inline: auto;
+  padding: 36px 0 40px 34px;
+}
+.trace-tall .trace-title {
+  font-size: 16px;
+  line-height: 20px;
+}
+.trace-tall .trace-meta,
+.trace-tall .trace-cause {
+  font-size: 12px;
+}
+.trace-tall .trace-meta {
+  margin-top: 4px;
+}
+.trace-tall .trace-cause {
+  margin-top: 14px;
+}
+.trace-tall .trace-gap-label {
+  margin-top: 40px;
+}
+.trace-tall .trace-count {
+  margin-top: 8px;
+  font-size: 64px;
+}
+.trace-v {
+  position: absolute;
+  left: 6px;
+  width: 2px;
+  transform-origin: top;
+}
+.trace-v-grey {
+  top: 0;
+  height: 46px;
+  width: 1px;
+  left: 6.5px;
+  background: var(--line-3);
+}
+.trace-v-broken,
+.trace-v-fixed {
+  position: relative;
+}
+.trace-v-broken {
+  padding-bottom: 64px;
+}
+.trace-v-broken > .trace-v,
+.trace-v-fixed > .trace-v {
+  left: -28px;
+  top: 10px;
+}
+.trace-v-red {
+  bottom: -10px;
+  background: var(--red);
+  transform: scaleY(var(--p-red, 1));
+}
+.trace-v-green {
+  bottom: -40px;
+  width: 1.5px;
+  background: var(--live);
+  opacity: 0.85;
+  transform: scaleY(var(--p-green, 1));
+}
+.trace-tall .trace-dot {
+  position: absolute;
+  left: -27px;
+  top: 10px;
+}
+@media (min-width: 821px) {
+  .trace-wide {
+    display: block;
+  }
+  .trace-tall {
+    display: none;
+  }
+  .trace-caption {
+    width: min(1136px, calc(100% - 64px));
+    margin-top: 4px;
+  }
+}
+
+/* The sweep: what the head has not reached yet waits, then lands as it passes. */
+.trace-dyn {
+  transition: opacity 0.45s cubic-bezier(0.23, 1, 0.32, 1);
+}
+.trace-dyn:not(.on) {
+  opacity: 0;
+}
+@media (prefers-reduced-motion: no-preference) {
+  /* With JavaScript, hold the finished frame back until the sweep starts; reveal anyway after 3 s. */
+  .js .trace:not([data-armed]) .trace-dyn,
+  .js .trace:not([data-armed]) :is(.trace-red, .trace-wash, .trace-green) {
+    opacity: 0;
+    animation: trace-late 0s 3s forwards;
+  }
+}
+@keyframes trace-late {
+  to {
+    opacity: 1;
+  }
+}
+
+/* Section two: every fix, newest first, in the trace's marks. */
+.since {
+  padding-top: 96px;
+}
+.since-h {
+  font-size: 32px;
+  line-height: 1.1;
+  font-weight: 560;
+  letter-spacing: -0.025em;
+  color: var(--fg);
+}
+.since-sub {
+  margin-top: 10px;
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.fix-list {
+  list-style: none;
+  border-top: 1px solid var(--line-2);
+}
+.fix-list + .fix-list {
+  border-top: 0;
+}
+/* One fix: catch time, the break, the pair (red catch, hairline as long as the wait, green fix), the wait. */
+.fix-row {
+  display: grid;
+  grid-template-columns: 1fr minmax(96px, 38%);
+  grid-template-areas: "what took" "at pair";
+  align-items: center;
+  gap: 6px 16px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--line-1);
+}
+.fix-at {
+  grid-area: at;
+  font: 400 var(--t-1) / 1.4 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--fg-3);
+}
+.fix-clock {
+  color: var(--fg-2);
+}
+.fix-what {
+  grid-area: what;
+  font-size: var(--t-2);
+  line-height: 1.4;
+  color: var(--fg);
+}
+.fix-took {
+  grid-area: took;
+  justify-self: end;
+  font: 400 var(--t-1) / 1.4 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  color: var(--live);
+}
+.fix-pair {
+  grid-area: pair;
+  position: relative;
+  height: 7px;
+  background: radial-gradient(circle, var(--red) 3px, transparent 3.5px) 0 50% / 7px 7px no-repeat;
+}
+.fix-pair::before {
+  content: "";
+  position: absolute;
+  top: 3px;
+  left: 3.5px;
+  width: max(8px, calc(var(--len) * (100% - 7px)));
+  height: 1px;
+  background: linear-gradient(90deg, var(--red), var(--live));
+  opacity: 0.6;
+}
+.fix-pair::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: max(8px, calc(var(--len) * (100% - 7px)));
+  width: 7px;
+  height: 7px;
+  border-radius: 9999px;
+  background: var(--live);
+}
+.fix-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-top: 20px;
+  padding: 0 18px;
+  border: 1px solid var(--line-2);
+  border-radius: 9999px;
+  font: 400 var(--t-1) var(--font-mono);
+  color: var(--fg-2);
+  cursor: pointer;
+}
+.fix-more:hover {
+  color: var(--fg);
+  border-color: var(--line-3);
+}
+.fix-since {
+  font: 400 var(--t-1) var(--font-mono);
+  color: var(--fg-3);
+}
+.fix-more:focus-visible {
+  outline: 2px solid var(--live);
+  outline-offset: 2px;
+}
+.strip-status {
+  margin-top: 4px;
+  font-size: var(--t-1);
+  line-height: 1.5;
+  color: var(--fg-3);
+}
+@media (min-width: 821px) {
+  .since {
+    padding-top: 136px;
+  }
+  .since-h {
+    font-size: 48px;
+  }
+  .since-sub {
+    font-size: 20px;
+  }
+  .fix-row {
+    grid-template-columns: 9rem 22rem 1fr 6rem;
+    grid-template-areas: "at what pair took";
+    gap: 24px;
+    min-height: 52px;
+    padding: 0;
+  }
+  .fix-what {
+    font-size: var(--t-3);
+  }
+}
+
+/* The close: the price, one way in. */
+.close {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px 24px;
+  padding: 88px 0 112px;
+}
+.close-copy {
+  display: grid;
+  gap: 6px;
+}
+.close-once {
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+.close-free {
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  color: var(--fg);
+}
+@media (min-width: 821px) {
+  .close {
+    padding: 120px 0 136px;
+  }
+  .close-free {
+    font-size: 24px;
+  }
+}
+
+/* The trace's rule over the footer: grey in, one small break and its fix, green out. */
+.trace-rule {
+  position: relative;
+  height: 1px;
+  background: linear-gradient(90deg, var(--line-2) 0 calc(50% - min(568px, 50% - 20px)), color-mix(in oklch, var(--live) 35%, transparent) calc(50% - min(568px, 50% - 20px) + 40px) 100%);
+}
+.trace-rule > span {
+  position: absolute;
+  top: -2.5px;
+  left: calc(50% - min(568px, 50% - 20px));
+  width: 46px;
+  height: 6px;
+  background:
+    radial-gradient(circle at 3px 3px, var(--red) 2.5px, transparent 3px),
+    linear-gradient(var(--red), var(--red)) 6px 2.5px / 34px 1px no-repeat,
+    radial-gradient(circle at 43px 3px, var(--live) 2.5px, transparent 3px);
+}
+@media (min-width: 821px) {
+  .trace-rule {
+    background: linear-gradient(90deg, var(--line-2) 0 calc(50% - min(568px, 50% - 32px)), color-mix(in oklch, var(--live) 35%, transparent) calc(50% - min(568px, 50% - 32px) + 40px) 100%);
+  }
+  .trace-rule > span {
+    left: calc(50% - min(568px, 50% - 32px));
+  }
+}
+
+/* Footer: three quiet columns, then the studio line. */
+.foot {
+  padding: 56px 0 32px;
+  font-size: var(--t-2);
+  color: var(--fg-2);
+}
+.foot-cols {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 40px 24px;
+}
+.foot-col {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.foot-h {
+  margin-bottom: 8px;
+  font-size: var(--t-1);
+  color: var(--fg-3);
+}
+.foot-col a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  color: var(--fg-2);
+  transition: color 0.15s;
+}
+.foot-col a:hover {
+  color: var(--fg);
+}
+/* The watched-jobs links keep their own markup; in the footer they stack like the rest. */
+.foot-col nav,
+.foot-col ul {
+  margin: 0;
+  max-width: none;
+  font: inherit;
+  letter-spacing: 0;
+  color: inherit;
+}
+.foot-col ul {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.foot-col li a {
+  min-height: 44px;
+  padding: 0;
+}
+.foot-errors {
+  grid-column: 1 / -1;
+}
+.foot-errors > div {
+  columns: 2;
+  column-gap: 24px;
+}
+.foot-errors > div a {
+  display: flex;
+  break-inside: avoid;
+}
+.foot-studio {
+  margin-top: 48px;
+  padding-top: 20px;
+  border-top: 1px solid var(--line-1);
+}
+@media (min-width: 821px) {
+  .foot-col a,
+  .foot-col li a {
+    min-height: 32px;
+  }
+  .foot-cols {
+    grid-template-columns: 1fr 1fr 2fr;
+  }
+  .foot-errors {
+    grid-column: auto;
+  }
+  .foot-errors > div {
+    columns: 3;
+  }
+}
+
+/* The pair glyph beside the live count. */
+.pair-glyph {
+  flex: none;
+  color: var(--fg-2);
 }

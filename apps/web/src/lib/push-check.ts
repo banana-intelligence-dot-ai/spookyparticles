@@ -37,11 +37,11 @@ const SUMMARY: Record<PageState, (url: string, text: string, status: number | nu
 };
 
 /** Reads one page on the production host and says whether it shows the text, in the HTML or in the words a person sees. */
-export async function pageShows(productionUrl: string | null, path: string, expectText: string, deps: AgentViewDeps = {}): Promise<PageCheck> {
+export async function pageShows(productionUrl: string | null, path: string | URL, expectText: string, deps: AgentViewDeps = {}): Promise<PageCheck> {
   const done = (url: string | null, status: number | null, state: PageState): PageCheck => ({ url, status, state, summary: SUMMARY[state](url ?? "", expectText, status) });
   let base: URL;
   try { base = new URL(productionUrl ?? ""); } catch { return done(null, null, "no_production_site"); }
-  const url = new URL(path, base.origin);
+  const url = path instanceof URL ? path : new URL(path, base.origin);
   const host = base.hostname.toLowerCase();
   const got = await safeGet(url, new Set([host]), { accept: "text/html,application/xhtml+xml", "cache-control": "no-cache" }, PAGE_LIMIT, Date.now() + 10_000, deps);
   if (!got) return done(url.toString(), null, "unreachable");

@@ -17,65 +17,19 @@ import { and, eq, gte } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Actor } from "./actor";
 import { FIX_CONFIRMED, recordDeploys } from "./catches";
-import { incidentsFor, jobReachesSession, matchesIncidentProject, type Incident } from "./incidents";
+import { incidentsFor, jobReachesSession, matchesIncidentProject } from "./incidents";
 import { listJobs } from "./checkins";
 import { startSync } from "./sync";
+import { FRESH_MS, fixVerdict, type Building, type FixCheck } from "./confirm-fix-core";
+
+export { FRESH_MS, fixVerdict, formatFixCheckText, type Building, type FixCheck, type FixVerdict } from "./confirm-fix-core";
 
 /** Production must have been read this recently for a "fixed" answer. */
-export const FRESH_MS = 3 * 60_000;
 const BUILDING_STATES = ["in_progress", "queued", "pending"];
 const BUILD_WINDOW_MS = 60 * 60_000;
 const KNOWN_WINDOW_MS = 180 * 86_400_000;
 const KICK_MS = 60_000;
 const lastKick = new Map<string, number>();
-
-export type FixVerdict = "fixed" | "still_broken" | "waiting_on_run" | "checking" | "unknown_project";
-export type FixCheck = {
-  project: string;
-  verdict: FixVerdict;
-  message: string;
-  readAt: string | null;
-  retryAfterSeconds: number | null;
-  open: Incident[];
-  checkedAt: string;
-};
-type Building = { name: string; at: string | null };
-
-const ago = (ms: number) => {
-  const s = Math.max(0, Math.round(ms / 1000));
-  return s < 90 ? `${s} seconds ago` : `${Math.round(s / 60)} minutes ago`;
-};
-
-/** Pure: the answer from what Spooky last read. */
-export function fixVerdict(input: { project: string; known: boolean; incidents: Incident[]; building: Building[]; readAt: string | null; now: number }): Omit<FixCheck, "checkedAt"> {
-  const { project, known, incidents, building, readAt, now } = input;
-  const base = { project, readAt, open: incidents };
-  if (!known && !incidents.length) {
-    return { ...base, verdict: "unknown_project", retryAfterSeconds: null, message: `Spooky has no deploys or jobs for "${project}". Use the GitHub owner/repo or the Vercel project name.` };
-  }
-  if (readAt && now - Date.parse(readAt) > FRESH_MS) {
-    return { ...base, verdict: "checking", retryAfterSeconds: 60, message: `Spooky last read production ${ago(now - Date.parse(readAt))} and is reading it again now. Ask again in about a minute.` };
-  }
-  if (building.length) {
-    return { ...base, verdict: "checking", retryAfterSeconds: 60, message: `A deploy is still building (${building[0].name}). Ask again when it finishes.` };
-  }
-  const missing = incidents.find((i) => i.kind === "push_not_deployed");
-  if (missing?.kind === "push_not_deployed") return { ...base, verdict: "still_broken", retryAfterSeconds: null, message: `Not fixed yet. Vercel has no deployment for ${missing.commit.sha.slice(0, 7)} on ${project}.` };
-  const deploys = incidents.filter((i) => i.kind === "deploy_failed");
-  if (deploys.length) {
-    const first = deploys[0];
-    const cause = first.kind === "deploy_failed" && first.cause ? `: ${first.cause}` : "";
-    return { ...base, verdict: "still_broken", retryAfterSeconds: null, message: `Not fixed yet. Production still shows ${deploys.length === 1 ? "a failed deploy" : `${deploys.length} failed deploys`} for ${project}${cause}.` };
-  }
-  const jobs = incidents.filter((i) => i.kind === "job");
-  if (jobs.length) {
-    const j = jobs[0];
-    const due = j.kind === "job" && j.nextDue ? ` Next run is due ${new Date(j.nextDue).toISOString()}.` : "";
-    return { ...base, verdict: "waiting_on_run", retryAfterSeconds: null, message: `Deploys look healthy. ${j.kind === "job" ? j.name : "A job"} has not checked in OK since it broke, so Spooky marks it fixed when it next runs.${due}` };
-  }
-  const read = readAt ? ` Spooky read production ${ago(now - Date.parse(readAt))}.` : "";
-  return { ...base, verdict: "fixed", retryAfterSeconds: null, message: `Fixed. Nothing is broken for ${project}.${read}` };
-}
 
 export async function confirmFix(actor: Actor, project: string, nowMs = Date.now()): Promise<FixCheck> {
   const name = project.trim().toLowerCase().slice(0, 120);
@@ -122,13 +76,4 @@ export async function confirmFix(actor: Actor, project: string, nowMs = Date.now
     }
   }
   return { ...answer, checkedAt: new Date(nowMs).toISOString() };
-}
-
-/** Plain text for a terminal or a hook. */
-export function formatFixCheckText(c: FixCheck): string {
-  const lines = [`Spooky fix check for ${c.project}: ${c.verdict.replace(/_/g, " ")}`, c.message];
-  for (const i of c.open.slice(0, 5)) {
-    lines.push(i.kind === "deploy_failed" ? `- deploy failed (${i.environment ?? "?"}) at ${i.at ?? "?"}${i.cause ? `: ${i.cause}` : ""}` : i.kind === "push_not_deployed" ? `- push not deployed: ${i.commit.sha.slice(0, 7)} at ${i.commit.at}` : `- job ${i.name}: ${i.issue.replace(/_/g, " ")}`);
-  }
-  return lines.join("\n") + "\n";
 }

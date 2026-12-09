@@ -50,6 +50,10 @@ Spooky Particles watches your Vercel projects for you, and when a production dep
 
 To turn it on, give your agent [setup.md](/setup.md). The [quickstart](/docs/quickstart) has the same steps, and [automate fixes](/automate-fixes) shows how a failed deploy becomes a pull request. This is one part of [VibeOps](/vibeops), the work of keeping shipped apps running.
 
+For the complete build fix flow, see how to [automatically fix a failed Vercel deploy](/fix-failed-vercel-deploy-automatically).
+
 ## Price
 
 Free, requires your own coding agent.
+
+How the whole loop works, from break to green check: [the fix loop](/fix-loop).

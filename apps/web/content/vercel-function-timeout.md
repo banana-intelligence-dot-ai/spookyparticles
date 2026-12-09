@@ -36,7 +36,7 @@ My Vercel function returns 504 FUNCTION_INVOCATION_TIMEOUT. Inspect its applicat
 
 ## See also
 
-If the function returns 500 instead, follow the [Vercel 500 internal server error fixes](/vercel-500-internal-server-error). If the site returns 502 from an external rewrite target, follow the [Vercel 502 bad gateway fixes](/vercel-502-bad-gateway).
+If the function returns 413 because its request body is too big, follow the [FUNCTION_PAYLOAD_TOO_LARGE fixes](/vercel-function-payload-too-large). If the function returns 500 instead, follow the [Vercel 500 internal server error fixes](/vercel-500-internal-server-error). If the site returns 502 from an external rewrite target, follow the [Vercel 502 bad gateway fixes](/vercel-502-bad-gateway).
 
 ## Where does Spooky fit?
 

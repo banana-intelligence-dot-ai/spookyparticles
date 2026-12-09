@@ -40,6 +40,18 @@ describe("renderDeployFailed", () => {
     expect(r.html).toContain("alarm about the real world from Vercel (30% floor)");
     expect(r.html).not.toContain("the production deploy on Vercel failed");
   });
+  it("renders a plain notice without failed-deploy language", () => {
+    const notice = {
+      subject: "owner/nightly (Nightly build): GitHub turned off this scheduled job",
+      note: "In public repos, GitHub stops scheduled workflows after 60 days without repo activity. Turn it back on in the Actions tab, or push a commit.",
+    };
+    const r = renderDeployFailed({ ...failure, notice }, { todayUrl: "t", unsubscribeUrl: "u" });
+    expect(r.subject).toBe(notice.subject);
+    expect(r.text.startsWith(notice.note)).toBe(true);
+    expect(r.text).not.toContain("deploy failed");
+    expect(r.html).toContain(notice.note);
+    expect(r.html).not.toContain("deploy on Vercel failed");
+  });
 });
 
 describe("opt-out token", () => {

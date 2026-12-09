@@ -1,4 +1,4 @@
-import { and, eq, ne } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 
 export type StatsValue = {
@@ -73,24 +73,29 @@ export function parseStats(raw: unknown, nowMs: number): { ok: true; value: Stat
   return { ok: true, value: { day, mainName: main.name, mainValue: main.value, mainWeek: (main.week as number | undefined) ?? null, counts: counts as Record<string, number> } };
 }
 
-export async function recordStats(token: string, value: StatsValue): Promise<{ ok: true; job: string } | { ok: false; reason: "unknown" }> {
+export async function recordStats(token: string, value: StatsValue): Promise<{ ok: true; job: string } | { ok: false; reason: "unknown" | "probe" }> {
   if (!token || token.length > 200) return { ok: false, reason: "unknown" };
   const db = getDb();
-  const [job] = await db.select({ id: schema.checkinJobs.id, name: schema.checkinJobs.name }).from(schema.checkinJobs)
-    .where(and(eq(schema.checkinJobs.token, token), ne(schema.checkinJobs.status, "retired"))).limit(1);
+  const [job] = await db.select({ id: schema.checkinJobs.id, name: schema.checkinJobs.name, probe: schema.checkinJobs.probe, status: schema.checkinJobs.status }).from(schema.checkinJobs)
+    .where(eq(schema.checkinJobs.token, token)).limit(1);
   if (!job) return { ok: false, reason: "unknown" };
+  // Spooky runs a probe job itself; its link records nothing, daily numbers included. Checked before
+  // retired, like recordPing, so a retired probe answers the same as every other ending.
+  if (job.probe) return { ok: false, reason: "probe" };
+  if (job.status === "retired") return { ok: false, reason: "unknown" };
   await db.insert(schema.checkinStats).values({ jobId: job.id, day: value.day, mainName: value.mainName, mainValue: value.mainValue, mainWeek: value.mainWeek, counts: value.counts })
     .onConflictDoUpdate({ target: [schema.checkinStats.jobId, schema.checkinStats.day], set: { mainName: value.mainName, mainValue: value.mainValue, mainWeek: value.mainWeek, counts: value.counts, receivedAt: new Date() } });
   return { ok: true, job: job.name };
 }
 
-export async function latestNumbers(userId: string): Promise<{ apps: LatestNumber[]; uncounted: string[] }> {
+export async function latestNumbers(userId: string, excludeJobIds: ReadonlySet<string> = new Set()): Promise<{ apps: LatestNumber[]; uncounted: string[] }> {
   const rows = await getDb().select({ job: schema.checkinJobs, stat: schema.checkinStats }).from(schema.checkinJobs)
     .leftJoin(schema.checkinStats, eq(schema.checkinStats.jobId, schema.checkinJobs.id))
     .where(eq(schema.checkinJobs.userId, userId));
   const byJob = new Map<string, { job: (typeof rows)[number]["job"]; stats: NonNullable<(typeof rows)[number]["stat"]>[] }>();
   const countedLabels = new Set<string>();
   for (const { job, stat } of rows) {
+    if (excludeJobIds.has(job.id)) continue;
     const label = job.project ?? job.name;
     if (stat) countedLabels.add(label);
     if (job.status === "retired") continue;
@@ -110,6 +115,6 @@ export async function latestNumbers(userId: string): Promise<{ apps: LatestNumbe
     }
     apps.push({ app: job.project ?? job.name, day: latest.day, mainName: latest.mainName, mainValue: latest.mainValue, week, counts: latest.counts });
   }
-  const uncounted = countedLabels.size === 0 ? [] : [...new Set(rows.filter(({ job }) => job.status !== "retired" && job.status !== "paused").map(({ job }) => job.project ?? job.name).filter((label) => !countedLabels.has(label)))].sort();
+  const uncounted = countedLabels.size === 0 ? [] : [...new Set(rows.filter(({ job }) => !excludeJobIds.has(job.id) && job.status !== "retired" && job.status !== "paused").map(({ job }) => job.project ?? job.name).filter((label) => !countedLabels.has(label)))].sort();
   return { apps, uncounted };
 }

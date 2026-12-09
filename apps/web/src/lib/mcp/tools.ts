@@ -3,11 +3,15 @@ import { sendTestAlert } from "@/lib/alerts/test-alert";
 import { cancelDeletion, deletionStatus, scheduleDeletion } from "@/lib/account-deletion";
 import { createApiKey, listApiKeys, revokeApiKey } from "@/lib/api-keys";
 import { createJobFromBody } from "@/lib/checkin-create";
+import { listBreaks, NOTICED_BY, reportBreak } from "@/lib/breaks";
+import { reportRunUsage, RUN_USAGE_MATCHES, runUsageInput } from "@/lib/checkin-usage";
 import { updateJobFromBody } from "@/lib/checkin-update";
-import { deleteJob, jobIssue, listJobs, updateJob, type JobView } from "@/lib/checkins";
+import { factoryPanelFor, factoryOptions, factoryRunsFor } from "@/lib/factory-panel";
+import { deleteJob, listJobs, updateJob, type JobView } from "@/lib/checkins";
 import { activityReport } from "@/lib/activity-report";
 import { agentViewFor } from "@/lib/agent-view";
 import { getConnection, revokeConnection } from "@/lib/connections";
+import { resyncConnection } from "@/lib/connection-resync";
 import { setCheckDismissed } from "@/lib/checks/dismiss";
 import { deviceHandlers } from "@/lib/device-auth-db";
 import { listConnectionsFor } from "@/lib/connections-read";
@@ -15,22 +19,24 @@ import { addTrackedExpiration } from "@/lib/expirations/add";
 import { updateTrackedExpiration } from "@/lib/expirations/update";
 import { removeTrackedExpiration } from "@/lib/expirations/remove";
 import { buildExport } from "@/lib/export";
+import { listSpendFindings } from "@/lib/spend-pace-store";
 import { recomputeFindings, setVendorScope } from "@/lib/findings";
 import { startReadingFor } from "@/lib/reading";
 import { setFindingStatus } from "@/lib/findings-status";
 import { agentsFor } from "@/lib/agents";
 import { clearInput, clearedFor, ignoreInput, setCleared, setIgnored } from "@/lib/ignores";
 import { MUTE_KINDS, muteInput, mutesFor, setMuted } from "@/lib/mutes";
+import { endQuiet, quietNow, setQuiet } from "@/lib/quiet";
 import { alarmInput, alarmsFor, setAlarm } from "@/lib/alarms";
 import { openItemsFor } from "@/lib/open-items";
 import { publicFeedEnabled, setPublicFeed } from "@/lib/public-fixes";
 import { agentFirstEnabled, setAgentFirst } from "@/lib/agent-first";
 import { marketingFor, setMarketing } from "@/lib/marketing";
 import { runHistoryFor } from "@/lib/run-history";
-import { startSync } from "@/lib/sync";
 import { recordInboxRead } from "@/lib/agent-listening";
 import { catchesFor, recordDeploys } from "@/lib/catches";
 import { commitOutcomeFor } from "@/lib/commit-outcome";
+import { linkCheckFor, linkCheckInput } from "@/lib/link-check";
 import { pushCheckFor, pushCheckInput } from "@/lib/push-check";
 import { clampDays, manualInputFor } from "@/lib/manual-input";
 import { claimBreak, claimsFor } from "@/lib/claims";
@@ -47,23 +53,11 @@ import { helpFor } from "@/lib/help/ask";
 import { HELP_MAX_CHARS } from "@/lib/help/input";
 import { createPost, listPosts, markWorked, moderate, queue } from "@/lib/forum/store";
 import { openFeedbackPr } from "@/lib/forum/pr";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 import { listServices, recordService } from "@/lib/services/store";
 import { ToolError, type Tool, type ToolRegistry } from "./protocol";
-
-const empty = { type: "object" as const, properties: {}, additionalProperties: false as const };
-const named = (key: string, description: string, pattern?: string) => ({
-  type: "object" as const,
-  properties: { [key]: { type: "string", minLength: 1, maxLength: 120, description, ...(pattern ? { pattern } : {}) } },
-  required: [key],
-  additionalProperties: false as const,
-});
-
-function validate(input: Record<string, unknown>, required: string[], allowed: string[]): string | null {
-  if (Object.keys(input).some((key) => !allowed.includes(key))) return "Unexpected tool argument";
-  if (required.some((key) => typeof input[key] !== "string" || !(input[key] as string).trim())) return "Missing required tool argument";
-  return null;
-}
+import { emptyToolInput as empty, namedToolInput as named, readTool as tool, validateToolInput as validate } from "./tool-definitions";
+import { formatWhatsBroken } from "@/lib/whats-broken";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idSchema = (key: string, description: string) => ({
@@ -93,9 +87,6 @@ async function viaApi<T extends object>(run: () => Promise<T>): Promise<T> {
   catch (err) { if (err instanceof ApiError) throw new ToolError(err.message); throw err; }
 }
 
-function tool(def: Omit<Tool, "annotations">): Tool {
-  return { ...def, annotations: { readOnlyHint: true } };
-}
 const write = (def: Omit<Tool, "annotations">): Tool => ({ ...def, annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false } });
 const destructive = (def: Omit<Tool, "annotations">): Tool => ({ ...def, annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: false, openWorldHint: false } });
 
@@ -154,21 +145,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
       validate: (input) => validate(input, [], []),
       run: async () => {
         const [report, jobs, claims] = await Promise.all([incidentsFor(userId), watchedJobs(userId), claimsFor(userId)]);
-        return {
-          checkedAt: report.checkedAt,
-          claims,
-          failedDeploys: report.incidents.filter((incident) => incident.kind === "deploy_failed"),
-          pushesNotDeployed: report.incidents.filter((incident) => incident.kind === "push_not_deployed"),
-          failedRuns: jobs.filter((job) => jobIssue(job) === "failed").map((job) => ({
-            name: job.name, project: job.project, at: job.lastPingAt, cause: job.lastNote,
-          })),
-          quietJobs: jobs.filter((job) => jobIssue(job) === "quiet").map((job) => ({
-            name: job.name, project: job.project, status: job.status, lastCheckIn: job.lastPingAt, nextDue: job.nextDueAt,
-          })),
-          neverCheckedInJobs: jobs.filter((job) => jobIssue(job) === "never_checked_in").map((job) => ({
-            name: job.name, project: job.project, status: job.status, createdAt: job.createdAt,
-          })),
-        };
+        return formatWhatsBroken(report, jobs, claims);
       },
     }),
     did_my_push_land: tool({
@@ -193,6 +170,23 @@ export function toolsFor(actor: Actor): ToolRegistry {
         await heard(clean.repo);
         return pushCheckFor(userId, clean);
       },
+    }),
+    link_check: tool({
+      description: "Check whether a preview or test URL on your own connected Vercel site answers 200 and shows the text you expect.",
+      inputSchema: {
+        type: "object", additionalProperties: false,
+        properties: {
+          url: { type: "string", minLength: 1, maxLength: 500, description: "HTTPS preview or test URL on your own Vercel site" },
+          expectText: { type: "string", minLength: 1, maxLength: 200, description: "Text the page must show" },
+        },
+        required: ["url", "expectText"],
+      },
+      validate: (input) => {
+        const basic = validate(input, ["url", "expectText"], ["url", "expectText"]);
+        if (basic) return basic;
+        try { linkCheckInput(input); return null; } catch (error) { return (error as Error).message; }
+      },
+      run: async (input) => linkCheckFor(userId, linkCheckInput(input)),
     }),
     manual_input: tool({
       description: "Any manual input is error. Steps a person took by hand versus steps agents and Spooky took over the last N days (default 7), and the hand steps to automate next.",
@@ -266,19 +260,56 @@ export function toolsFor(actor: Actor): ToolRegistry {
       inputSchema: empty,
       validate: (input) => validate(input, [], []),
       run: async () => ({ jobs: (await listJobs(userId)).map((job) => ({
-        name: job.name, project: job.project, owner: job.owner, status: job.status, lastCheckIn: job.lastPingAt,
+        name: job.name, project: job.project, owner: job.owner, alertMode: job.alertMode, status: job.status, lastCheckIn: job.lastPingAt,
         nextDue: job.nextDueAt, lastResult: job.lastPingKind, cause: job.lastPingKind === "fail" ? job.lastNote : null,
         schedule: job.schedule, timeZone: job.timeZone,
-        probe: job.probe ? { url: job.probe.url, rules: "page" in job.probe ? (job.probe.page.links?.length ?? 0) + (job.probe.page.answer?.length ?? 0) : job.probe.expect.length } : null,
+        probe: job.probe ? { url: job.probe.url, rules: "page" in job.probe ? (job.probe.page.links?.length ?? 0) + (job.probe.page.answer?.length ?? 0) : "feed" in job.probe ? (job.probe.feed.minItems !== undefined ? 2 : 1) : job.probe.expect.length } : null,
+        ...(job.probeNote ? { probeNote: job.probeNote } : {}),
       })) }),
     }),
+    list_breaks: tool({
+      description: "Read reported production breaks, newest first (at most 100), and the share Spooky noticed first since a time (default 30 days ago).",
+      inputSchema: { type: "object", additionalProperties: false, properties: {
+        since: { type: "string", maxLength: 40, description: "Optional ISO time; breaks noticed at or after it" },
+      } },
+      validate: (input) => validate(input, [], ["since"]) ?? (input.since !== undefined && typeof input.since !== "string" ? "since must be an ISO time" : null),
+      run: async (input) => viaApi(() => listBreaks(userId, input.since as string | undefined)),
+    }),
+    factory_panel: tool({
+      description: "Read this account's factories, station runs, success metrics and token value by prod, dev and mixed pings.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {
+        factory: { type: "string", minLength: 1, maxLength: 60, description: "Optional factory name, 1 to 60 characters after trimming" },
+      } },
+      validate: (input) => {
+        const basic = validate(input, [], ["factory"]);
+        if (basic) return basic;
+        try { factoryOptions(input); return null; }
+        catch (err) { return (err as Error).message; }
+      },
+      run: async (input) => viaApi(() => factoryPanelFor(userId, input)),
+    }),
+    factory_runs: tool({
+      description: "Read up to 2000 completed factory runs from the last 1 to 7 days, newest first, with token usage and value. No notes or ping links.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {
+        days: { type: "integer", minimum: 1, maximum: 7, description: "Days to include, default 7" },
+        factory: { type: "string", minLength: 1, maxLength: 60, description: "Optional factory name, 1 to 60 characters after trimming" },
+      } },
+      validate: (input) => {
+        const basic = validate(input, [], ["days", "factory"]);
+        if (basic) return basic;
+        if (input.days !== undefined && (typeof input.days !== "number" || !Number.isInteger(input.days) || input.days < 1 || input.days > 7)) return "days: integer from 1 to 7";
+        try { factoryOptions(input); return null; }
+        catch (err) { return (err as Error).message; }
+      },
+      run: async (input) => viaApi(() => factoryRunsFor(userId, input)),
+    }),
     list_findings: tool({
-      description: "List the project check for every Vercel project: what is open, what passed, what could not be checked, and what an agent already did.",
+      description: "List the project check for every Vercel project (and, under spend_pace, Vercel spend findings per project, or per team for charges with no project: a jump is a last full day at least 3x the trailing 7-day average and at least $1; new spend is a day of at least $5 after a 7-day window with none; each names the project, the numbers and the top metered line): what is open, what passed, what could not be checked, and what an agent already did.",
       inputSchema: empty,
       validate: (input) => validate(input, [], []),
       run: async () => {
         const report = await findingsReport(userId);
-        return { ready: report.ready, findings: report.projects.flatMap((p) => p.checks.map((c) => ({ id: c.id, project: p.name, check: c.check, state: c.state, reason: c.reason, title: c.title, severity: c.severity, dismissed: Boolean(c.dismissedAt), handoff: c.handoff }))) };
+        return { ready: report.ready, spend_pace: await listSpendFindings(userId), findings: report.projects.flatMap((p) => p.checks.map((c) => ({ id: c.id, project: p.name, check: c.check, state: c.state, reason: c.reason, title: c.title, severity: c.severity, dismissed: Boolean(c.dismissedAt), handoff: c.handoff }))) };
       },
     }),
     list_services: tool({
@@ -357,6 +388,12 @@ export function toolsFor(actor: Actor): ToolRegistry {
       inputSchema: empty,
       validate: (input) => validate(input, [], []),
       run: async () => { const [mutes, cleared] = await Promise.all([mutesFor(userId), clearedFor(userId)]); return { mutes, cleared }; },
+    }),
+    quiet_now: tool({
+      description: "Whether the person's quiet window is active now, and the next scheduled window. Check before heavy work.",
+      inputSchema: empty,
+      validate: (input) => validate(input, [], []),
+      run: async () => quietNow(userId, Date.now()),
     }),
     list_alarms: tool({
       description: "Checks marked as alarms about the real world. Their failures describe something outside the check that needs attention.",
@@ -480,17 +517,70 @@ export function toolsFor(actor: Actor): ToolRegistry {
         periodMinutes: { type: "integer", minimum: 1, maximum: 44640, description: "How often it should check in, in minutes" },
         graceMinutes: { type: "integer", minimum: 0, maximum: 10080, description: "Optional extra minutes before it counts as late" },
         project: { type: "string", maxLength: 120, description: "Optional project name" },
+        ref: { type: "string", minLength: 2, maxLength: 40, description: "Optional attribution tag" },
+        factory: { type: "string", minLength: 1, maxLength: 60, description: "Optional factory name, 1 to 60 characters after trimming" },
+        metricName: { type: "string", minLength: 1, maxLength: 60, description: "Optional metric label" },
         owner: { type: "string", maxLength: 80, description: "Optional owner" },
+        alertMode: { type: "string", enum: ["normal", "fixer_only", "log_only"], description: "Use fixer_only for agent inbox and fix job, never person channels. Use log_only to record failures with no alert and no message to anyone" },
         schedule: { type: "string", maxLength: 120, description: "Optional cron schedule" },
         timeZone: { type: "string", maxLength: 60, description: "Optional IANA time zone for the schedule" },
         maxRunMinutes: { type: "integer", minimum: 1, maximum: 10080, description: "Optional longest a run may take" },
         minCount: { type: "integer", minimum: 0, maximum: 1000000000, description: "Optional smallest item count a good run reports" },
+        mode: { type: "string", enum: ["total", "count"], description: "Value is a running total or a per-ping count" },
+        cap: { type: "number", exclusiveMinimum: 0, description: "Warn at 80 percent and page at 100 percent" },
+        resetText: { type: "string", maxLength: 120, description: "Optional cap reset text shown in alerts" },
+        dailyThreshold: { type: "number", exclusiveMinimum: 0, description: "Alert once per UTC day at this value" },
+        milestone: { type: "number", exclusiveMinimum: 0, description: "Alert at each multiple" },
+        probe: { type: "object", description: "JSON outcome check: {url, expect: [{path, op, value, where?, cmp?}]}. List paths may use * for array elements." },
       }, required: ["name"] },
-      validate: (input) => validate(input, ["name"], ["name", "periodMinutes", "graceMinutes", "project", "owner", "schedule", "timeZone", "maxRunMinutes", "minCount"]),
+      validate: (input) => validate(input, ["name"], ["name", "periodMinutes", "graceMinutes", "project", "ref", "factory", "metricName", "owner", "alertMode", "schedule", "timeZone", "maxRunMinutes", "minCount", "mode", "cap", "resetText", "dailyThreshold", "milestone", "probe"])
+        ?? (input.alertMode !== undefined && input.alertMode !== "normal" && input.alertMode !== "fixer_only" && input.alertMode !== "log_only" ? "alertMode: normal, fixer_only or log_only" : null),
       run: async (input) => viaApi(async () => ({
         job: jobWithoutLink(await createJobFromBody(actor, input)),
         checkInLine: "Not shown over MCP. Ask your person to copy it from the Jobs page in the web app.",
       })),
+    }),
+    report_break: write({
+      description: "Report a production break: what broke, how to see it, and who noticed first. With check, Spooky first runs the check's rules on failingSample (the JSON the broken thing returned) and keeps the check only if it fails there; then it is saved as a watched job. failingSample is never stored or echoed; a proven check returns proof: fails_on_broken_output. The check-in link is not returned.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {
+        what: { type: "string", minLength: 3, maxLength: 200, description: "What broke" },
+        howToSee: { type: "string", minLength: 3, maxLength: 500, description: "How to see it" },
+        noticedBy: { type: "string", enum: [...NOTICED_BY], description: "Who noticed first: spooky (a Spooky alert or finding), agent (your own agent), person (the owner or their team), user (an end user told them)" },
+        noticedAt: { type: "string", maxLength: 40, description: "Optional ISO 8601 time with a zone (Z or +hh:mm) it was noticed, default now" },
+        project: { type: "string", maxLength: 120, description: "Optional project name" },
+        check: { type: "object", description: "Optional create_job body with a JSON probe {url, expect} and schedule, plus failingSample: the JSON the broken thing returned" },
+      }, required: ["what", "howToSee", "noticedBy"] },
+      validate: (input) => validate(input, ["what", "howToSee", "noticedBy"], ["what", "howToSee", "noticedBy", "noticedAt", "project", "check"]),
+      run: async (input) => viaApi(async () => {
+        const out = await reportBreak(actor, input);
+        return { ...out, check: out.check ? jobWithoutLink(out.check) : null };
+      }),
+    }),
+    report_run_usage: write({
+      description: "Append token usage matched locally to one check-in run. sessionRef must be a SHA-256 hash of the local session id. Audited; duplicate ping and source pairs are refused.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {
+        pingId: { type: "string", minLength: 36, maxLength: 36, description: "Ping ID from GET /api/v1/checkins/usage/missing" },
+        source: { type: "string", enum: ["claude", "codex"] },
+        matchedBy: { type: "string", enum: RUN_USAGE_MATCHES },
+        model: { type: "string", minLength: 1, maxLength: 100 },
+        inputTokens: { type: "integer", minimum: 0, maximum: 2147483647 },
+        outputTokens: { type: "integer", minimum: 0, maximum: 2147483647 },
+        cacheReadTokens: { type: "integer", minimum: 0, maximum: 2147483647 },
+        cacheWriteTokens: { type: "integer", minimum: 0, maximum: 2147483647 },
+        models: { type: "array", minItems: 1, items: { type: "object", additionalProperties: false, properties: {
+          model: { type: "string", minLength: 1, maxLength: 100 },
+          inputTokens: { type: "integer", minimum: 0, maximum: 2147483647 },
+          outputTokens: { type: "integer", minimum: 0, maximum: 2147483647 },
+          cacheReadTokens: { type: "integer", minimum: 0, maximum: 2147483647 },
+          cacheWriteTokens: { type: "integer", minimum: 0, maximum: 2147483647 },
+        }, required: ["model", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens"] } },
+        sessionRef: { type: "string", minLength: 64, maxLength: 64, pattern: "^[0-9a-f]{64}$" },
+      }, required: ["pingId", "source", "matchedBy", "model", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "sessionRef"] },
+      validate: (input) => {
+        try { runUsageInput(input); return null; }
+        catch (error) { return (error as Error).message; }
+      },
+      run: async (input) => viaApi(async () => ({ usage: await reportRunUsage(actor, input) })),
     }),
     update_job: write({
       description: "Change a watched job's name, timing, pause, schedule or probe. The check-in link is never returned. Retire or restore with the dedicated tools.",
@@ -500,16 +590,26 @@ export function toolsFor(actor: Actor): ToolRegistry {
         periodMinutes: { type: "integer", minimum: 1, maximum: 44640 },
         graceMinutes: { type: "integer", minimum: 1, maximum: 10080 },
         project: { type: ["string", "null"], maxLength: 120 },
+        factory: { type: ["string", "null"], minLength: 1, maxLength: 60, description: "1 to 60 characters after trimming, or null to clear" },
+        metricName: { type: ["string", "null"], minLength: 1, maxLength: 60 },
         owner: { type: ["string", "null"], maxLength: 80 },
+        alertMode: { type: "string", enum: ["normal", "fixer_only", "log_only"] },
         maxRunMinutes: { type: ["integer", "null"], minimum: 1, maximum: 10080 },
         minCount: { type: ["integer", "null"], minimum: 0, maximum: 1000000000 },
+        mode: { type: "string", enum: ["total", "count"] },
+        cap: { type: ["number", "null"], exclusiveMinimum: 0 },
+        resetText: { type: ["string", "null"], maxLength: 120 },
+        dailyThreshold: { type: ["number", "null"], exclusiveMinimum: 0 },
+        milestone: { type: ["number", "null"], exclusiveMinimum: 0 },
         paused: { type: "boolean" },
+        pausedUntil: { type: ["string", "null"], maxLength: 40, description: "Quiet until this ISO time with a zone (in the future, at most 90 days away), then watched again by itself. null clears it." },
         schedule: { type: ["string", "null"], maxLength: 120 },
         timeZone: { type: ["string", "null"], maxLength: 60 },
-        probe: { type: ["object", "null"], description: "null, or {url, expect: [{path, op, value}]}, or {url, page: {links, answer}}" },
+        probe: { type: ["object", "null"], description: "null, or {url, expect: [{path, op, value, where?, cmp?}]}, or {url, page: {links, answer}}. List paths may use * for array elements. A page that reads a database runs on the schedule: keep it no more often than the jobs it watches." },
       }, required: ["job_id"] },
-      validate: (input) => validate(input, ["job_id"], ["job_id", "name", "periodMinutes", "graceMinutes", "project", "owner", "maxRunMinutes", "minCount", "paused", "schedule", "timeZone", "probe"])
+      validate: (input) => validate(input, ["job_id"], ["job_id", "name", "periodMinutes", "graceMinutes", "project", "factory", "metricName", "owner", "alertMode", "maxRunMinutes", "minCount", "mode", "cap", "resetText", "dailyThreshold", "milestone", "paused", "pausedUntil", "schedule", "timeZone", "probe"])
         ?? (UUID.test(input.job_id as string) ? null : "job_id must be a job ID")
+        ?? (input.alertMode !== undefined && input.alertMode !== "normal" && input.alertMode !== "fixer_only" && input.alertMode !== "log_only" ? "alertMode: normal, fixer_only or log_only" : null)
         ?? (input.paused !== undefined && typeof input.paused !== "boolean" ? "paused must be true or false" : null),
       run: async (input) => viaApi(async () => {
         const { job_id, ...body } = input;
@@ -577,6 +677,22 @@ export function toolsFor(actor: Actor): ToolRegistry {
       }, required: ["project"] },
       validate: (input: Record<string, unknown>) => validate(input, ["project"], ["project", "kind", "reason"]) ?? (input.reason !== undefined && typeof input.reason !== "string" ? "reason must be text" : null),
       run: async (input) => viaApi(async () => setMuted(actor, muteInput(input), false)),
+    }),
+    set_quiet: write({
+      description: "Schedule up to 12 hours without heavy work, starting now or at an offset ISO time no more than 7 days ahead.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {
+        start: { type: "string", description: "now or ISO 8601 time with offset" },
+        end: { type: "string", description: "ISO 8601 time with offset" },
+        reason: { type: "string", minLength: 1, maxLength: 120 },
+      }, required: ["start", "end", "reason"] },
+      validate: (input) => validate(input, ["start", "end", "reason"], ["start", "end", "reason"]),
+      run: async (input) => viaApi(() => setQuiet(actor, input)),
+    }),
+    end_quiet: write({
+      description: "End one of your active or upcoming quiet windows early. The history remains.",
+      inputSchema: named("id", "Quiet window ID from quiet_now"),
+      validate: (input) => validate(input, ["id"], ["id"]),
+      run: async (input) => viaApi(() => endQuiet(actor, input)),
     }),
     mark_alarm: write({
       description: "Mark a check as an alarm about the real world. Its failures then read as an alarm about the real world, and fix jobs work on the cause instead of the check.",
@@ -713,14 +829,12 @@ export function toolsFor(actor: Actor): ToolRegistry {
       run: async (input) => viaApi(async () => ({ on: await setAgentFirst(actor, input.on as boolean) })),
     }),
     sync_connection: write({
-      description: "Start a re-read of one connected account. Returns at once; check list_connections for progress. Fails if a sync is already running or the connection is not active.",
+      description: "Re-read install crons when applicable, then start a connected account sync. Check list_connections for progress. Fails if a sync is already running or the connection is not active.",
       inputSchema: idSchema("connection_id", "Connection ID from list_connections"),
       validate: idInput("connection_id", "connection"),
       run: async (input) => viaApi(async () => {
-        const c = await getConnection(input.connection_id as string, userId).catch(() => null);
-        if (!c) throw new ApiError(404, "not_found", "Connection not found");
-        const run = await startSync(c, actor.label);
-        return { started: true, syncRunId: run.syncRunId };
+        const run = await resyncConnection(userId, input.connection_id as string, actor.label);
+        return { started: true, ...run };
       }),
     }),
     add_alert_channel: write({

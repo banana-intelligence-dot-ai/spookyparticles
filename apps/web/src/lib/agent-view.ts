@@ -6,7 +6,7 @@
 import { isIP } from "node:net";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
-import { pinnedGet, resolvePublic } from "@/lib/net-safety";
+import { monitorHeaders, pinnedGet, resolvePublic } from "@/lib/net-safety";
 import { readNodes } from "@/lib/node-reads";
 import { siteTargets } from "@/lib/vercel-monitor";
 
@@ -30,7 +30,7 @@ const PAGE_LIMIT = 3 * 1024 * 1024;
 const MARKDOWN_LIMIT = 1024 * 1024;
 const LLMS_LIMIT = 256 * 1024;
 const MAX_SITES = 20;
-const UA = "SpookyParticles-AgentView/1.0 (+https://spookyparticles.com)";
+
 
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: "\"", apos: "'", nbsp: " " };
 function decode(text: string): string {
@@ -98,7 +98,7 @@ export async function safeGet(url: URL, knownHosts: Set<string>, headers: Record
     const addresses = await resolvePublic(host, left, deps.resolve).catch(() => null);
     if (!addresses) return null;
     const get = deps.get ?? ((u, address, family, h, l, t) => pinnedGet(u, { address, family }, t, h, l));
-    const page = await get(at, addresses[0].address, addresses[0].family, { "user-agent": UA, ...headers }, limit, deadline - Date.now()).catch(() => null);
+    const page = await get(at, addresses[0].address, addresses[0].family, monitorHeaders(headers), limit, deadline - Date.now()).catch(() => null);
     if (!page) return null;
     if (page.status >= 300 && page.status < 400 && page.location) {
       try { at = new URL(page.location, at); } catch { return null; }

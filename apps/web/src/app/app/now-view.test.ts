@@ -52,13 +52,15 @@ describe("the pair's line", () => {
 
 describe("the rail", () => {
   it("lights exactly one place for every page", () => {
-    const pages = ["/app", "/app/history", "/app/projects/octocat/ledger-api", "/app/agents", "/app/settings", ...MORE.map((m) => m.href)];
+    const pages = ["/app", "/app/history", "/app/projects/octocat/ledger-api", "/app/agents", "/app/factories", "/app/settings", ...MORE.map((m) => m.href)];
     for (const page of pages) expect(RAIL_ITEMS.filter((i) => isActive(i.href, page)).length, page).toBe(1);
   });
   it("keeps Now for /app only, and gives Settings the pages it links to", () => {
     expect(isActive("/app", "/app/history")).toBe(false);
     expect(isActive("/app/settings", "/app/jobs")).toBe(true);
     expect(isActive("/app/settings", "/app/check/abc")).toBe(true);
+    expect(isActive("/app/factories", "/app/factories")).toBe(true);
+    expect(isActive("/app/settings", "/app/factories")).toBe(false);
   });
   it("shows Agent feedback with the open count only when the queue answers 200", () => {
     expect(feedbackNav(200, 3)).toEqual({ href: "/app/feedback", label: "Agent feedback", count: 3 });

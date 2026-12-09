@@ -2,7 +2,7 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Actor } from "@/lib/actor";
 import { appendAudit } from "@/lib/audit";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 import { ignoredKeys } from "@/lib/ignores";
 import { muteFor, mutesFor } from "@/lib/mutes";
 import { CHECK_CATALOG } from "./catalog";
@@ -86,12 +86,12 @@ export async function takeNext(actor: Actor, retried = false, only: string | nul
 }
 
 export async function reportAttempt(actor: Actor, input: { findingId: string; outcome: Outcome; prUrl?: unknown; note?: unknown }) {
+  if (!["pr_opened", "told_person", "could_not_fix", "not_a_problem"].includes(input.outcome)) throw new ApiError(400, "invalid_outcome", "Choose a valid outcome");
   const { checks, nodes, attempts } = await context(actor.userId);
   const row = checks.rows.find((r) => r.id === input.findingId);
   if (!row) throw new ApiError(404, "no_attempt", "No finding or in-progress attempt with that ID");
   const attempt = [...attempts].reverse().find((a) => a.checkId === row.id && row.firstOpenAt && a.takenAt >= row.firstOpenAt && inProgress(a, new Date()));
   if (!attempt) throw new ApiError(409, "no_attempt", "No in-progress attempt for this finding");
-  if (!["pr_opened", "told_person", "could_not_fix", "not_a_problem"].includes(input.outcome)) throw new ApiError(400, "invalid_outcome", "Choose a valid outcome");
   const project = nodes.find((n) => n.id === row.nodeId);
   const repo = project ? linkedRepo(project) : null;
   if (input.outcome === "pr_opened" && !CHECK_KEYS.includes(row.check as CheckKey)) throw new ApiError(400, "invalid_check", "Unknown check");

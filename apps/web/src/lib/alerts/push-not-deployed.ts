@@ -7,7 +7,7 @@ import { alertMuted } from "@/lib/mutes";
 import { ignoredKeys } from "@/lib/ignores";
 import { pushAlertKey } from "@/lib/push-no-deploy";
 import type { LinkedPushFinding } from "@/lib/push-no-deploy-store";
-import { deliverToAll } from "./channels";
+import { deliverToPerson } from "./person";
 import { deployFailedEnabled, optOutUrl } from "./deploy-failed";
 
 export async function notifyPushNotDeployed(userId: string, f: LinkedPushFinding): Promise<"sent" | "skipped" | "failed"> {
@@ -28,7 +28,7 @@ export async function notifyPushNotDeployed(userId: string, f: LinkedPushFinding
     const [row] = await db.insert(schema.alerts).values({ userId, kind: "push_not_deployed", key, channel: "channels", to: person?.email ?? "", subject, payload: { project: f.project, sha: f.sha, message: f.message, at: f.at, branch: f.branch, cause } })
       .onConflictDoNothing({ target: [schema.alerts.userId, schema.alerts.key] }).returning({ id: schema.alerts.id });
     if (!row) return "skipped";
-    const results = await deliverToAll(userId, { subject, text, priority: "high" }, f.project);
+    const results = await deliverToPerson(userId, { subject, text, priority: "high" }, { source: "push_not_deployed", project: f.project, kind: "push_not_deployed" });
     const sent = results.some((r) => r.ok);
     await db.update(schema.alerts).set(sent ? { sentAt: new Date() } : { error: (results.map((r) => `${r.kind}: ${r.reason ?? "failed"}`).join("; ") || "no channel").slice(0, 200) }).where(eq(schema.alerts.id, row.id));
     await appendAudit({ actor: "system:alerts", userId, action: sent ? "alert.sent" : "alert.failed", target: `alert:${row.id}`, after: { kind: "push_not_deployed", project: f.project, channels: results.map((r) => `${r.kind}:${r.ok ? "ok" : "failed"}`) } });

@@ -6,16 +6,12 @@
  * the link tag the person first arrived with (?ref=x-launch, ?ref=hn, utm_source and
  * utm_campaign). Nothing here sets a cookie or stores an IP, a user agent or an email.
  */
+import { isAdminId } from "@/lib/admin";
 import { and, desc, eq, gte, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
+import { cleanRef } from "./ref";
 
-/** Link tags: lowercase letters, digits and hyphens, 2 to 40 characters. */
-export const REF_RE = /^[a-z0-9][a-z0-9-]{1,39}$/;
-
-export function cleanRef(raw: string | null | undefined): string | null {
-  const v = (raw ?? "").trim().toLowerCase();
-  return REF_RE.test(v) ? v : null;
-}
+export { cleanRef, REF_RE } from "./ref";
 
 export type Arrival = { ref: string | null; utmSource: string | null; utmCampaign: string | null; path: string | null };
 
@@ -145,10 +141,7 @@ export async function usageStats(days = 30): Promise<{
   };
 }
 
-/** Admins read site-wide counts. Set SP_ADMIN_EMAILS to a comma-separated list; empty means nobody. */
+/** Admins read site-wide counts. One rule for admin: src/lib/admin.ts (on SP_ADMIN_EMAILS and verified). */
 export async function isAdmin(userId: string): Promise<boolean> {
-  const allowed = (process.env.SP_ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-  if (!allowed.length) return false;
-  const [u] = await getDb().select({ email: schema.user.email }).from(schema.user).where(and(eq(schema.user.id, userId))).limit(1);
-  return Boolean(u && allowed.includes(u.email.toLowerCase()));
+  return isAdminId(userId);
 }

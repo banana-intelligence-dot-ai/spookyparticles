@@ -22,6 +22,8 @@ export const INCIDENT = {
   },
   fixed: {
     commit: "d0c7f6c",
+    /** The fix commit's committer date in git (14:40:10 -08:00). */
+    committedAt: "22:40:10",
     readyAt: "22:40:43",
   },
   /** failed.failedAt to fixed.readyAt: 1794264043457 - 1794263455777 ms. */
@@ -61,3 +63,7 @@ export const BUILD_LOG: { text: string; cause?: true; npm?: true }[] = [
   { text: "npm error command sh -c next build", npm: true },
   { text: 'Error: [BUILD_UTILS_SPAWN_1] Command "npm run build" exited with 1', npm: true },
 ];
+
+/** The final four real lines through the picked cause. Later detail and npm's summary stay out. */
+const causeIndex = BUILD_LOG.findIndex((line) => line.cause);
+export const REPLAY_BUILD_LOG = BUILD_LOG.slice(Math.max(0, causeIndex - 3), causeIndex + 1);

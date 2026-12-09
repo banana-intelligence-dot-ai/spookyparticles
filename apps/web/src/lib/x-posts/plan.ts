@@ -12,8 +12,9 @@ import queueFile from "./queue.json";
  * The switch. Daily posting is a reviewed commit, made only after the first post went out clean.
  * Before that, posting is on for the one day of the first post and off every other day.
  * Since Nov 23 each day's post is the overnight count (overnight.ts); the queue fills days it cannot be computed.
+ * Paused Dec 8 (D40, Nate: "yes pause it") until the read-only X test H1 reads out on Dec 15 and he says otherwise.
  */
-export const X_POSTING_DAILY = true;
+export const X_POSTING_DAILY = false;
 export const X_FIRST_POST_DAY = "2026-11-21";
 export function xPostingOn(nowMs: number): boolean {
   return X_POSTING_DAILY || pacificDay(nowMs) === X_FIRST_POST_DAY;

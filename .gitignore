@@ -26,3 +26,8 @@ app/dist/
 
 # macOS
 .DS_Store
+__pycache__/
+
+# Playwright e2e output (apps/web/e2e)
+test-results/
+playwright-report/

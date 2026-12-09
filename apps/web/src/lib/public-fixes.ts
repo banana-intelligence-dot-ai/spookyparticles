@@ -1,10 +1,11 @@
 /**
- * The public fix feed on the homepage: breaks fixed after Spooky alerted someone, anonymized. Each row is only a time, a
- * kind of break and how long the fix took: never a project, repo, person, error text or commit.
+ * The public fix feed on the homepage: breaks fixed after Spooky alerted someone, anonymized. Each row has an opaque id,
+ * a time, a kind of break and how long the fix took: never a project, repo, person, error text or commit.
  * On by default for accounts created on or after the privacy policy that says so (section 6);
  * accounts from before it stay off until the owner turns it on, as section 14 promises. Anyone can
  * turn it off. The choice is kept as events (latest wins) and every change is audited.
  */
+import { createHash } from "node:crypto";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { appendAudit } from "./audit";
@@ -38,8 +39,9 @@ const WHAT: Record<CatchKind, string> = {
   check: "Project check failed",
 };
 
-/** One anonymous row: when the fix landed, the kind of break, and how many minutes it took. */
-export type PublicFix = { at: string; what: string; minutes: number };
+/** One anonymous row: an opaque row id, when the fix landed, its kind and how many minutes it took. */
+export type PublicFix = { id: string; at: string; what: string; minutes: number };
+type FixDetails = Omit<PublicFix, "id">;
 export type PublicFeed = {
   fixed: number;
   medianMinutes: number | null;
@@ -48,10 +50,10 @@ export type PublicFeed = {
   more: boolean;
   checkedAt: string;
 };
-export type AccountFix = { userId: string; fix: PublicFix };
+export type AccountFix = { userId: string; fix: FixDetails };
 
 /** One account's catches, reduced to anonymous rows: fixed after an alert, with both times known. */
-export function publicFixes(catches: Catch[]): PublicFix[] {
+export function publicFixes(catches: Catch[]): FixDetails[] {
   return catches
     .filter((c) => c.status === "fixed" && c.fixedAt && fixedAfterAlert(c))
     .map((c) => {
@@ -64,24 +66,28 @@ export function publicFixes(catches: Catch[]): PublicFix[] {
     .filter((f, i, all) => all.findIndex((g) => g.at === f.at && g.what === f.what && g.minutes === f.minutes) === i);
 }
 
-const fixKey = (fix: PublicFix) => `${fix.at}|${fix.what}|${fix.minutes}`;
+const fixKey = (fix: FixDetails) => `${fix.at}|${fix.what}|${fix.minutes}`;
+const publicFixId = (userId: string, fix: FixDetails) =>
+  createHash("sha256").update(userId).update("\0").update(fixKey(fix)).digest("base64url").slice(0, 22);
 
 /** Keep only current feed accounts, and dedupe stored and fresh rows within each account. */
 export function mergeStored(users: string[], stored: AccountFix[], fresh: AccountFix[]): PublicFix[][] {
   const allowed = new Set(users);
-  const rows = new Map(users.map((userId) => [userId, new Map<string, PublicFix>()]));
+  const rows = new Map(users.map((userId) => [userId, new Map<string, FixDetails>()]));
   for (const { userId, fix } of [...stored, ...fresh]) {
     if (allowed.has(userId)) rows.get(userId)?.set(fixKey(fix), fix);
   }
-  return users.map((userId) => [...(rows.get(userId)?.values() ?? [])]);
+  return users.map((userId) => [...(rows.get(userId)?.values() ?? [])].map((fix) => ({ id: publicFixId(userId, fix), ...fix })));
 }
 
 /** Merge every account's rows, newest first. Totals and median always use the full history. */
-export function buildFeed(lists: PublicFix[][], now: Date, opts: { before?: string; limit?: number } = {}): PublicFeed {
-  const all = lists.flat().sort((a, b) => b.at.localeCompare(a.at));
+export function buildFeed(lists: PublicFix[][], now: Date, opts: { before?: string; beforeId?: string; limit?: number } = {}): PublicFeed {
+  const all = lists.flat().sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   const median = medianFixMinutes(all.map((f) => ({ fixedAt: f.at, caughtAt: new Date(Date.parse(f.at) - f.minutes * 60_000).toISOString() })));
   const beforeMs = opts.before === undefined ? null : Date.parse(opts.before);
-  const eligible = beforeMs !== null && Number.isFinite(beforeMs) ? all.filter((fix) => Date.parse(fix.at) < beforeMs) : all;
+  const eligible = beforeMs !== null && Number.isFinite(beforeMs)
+    ? all.filter((fix) => Date.parse(fix.at) < beforeMs || (Date.parse(fix.at) === beforeMs && opts.beforeId !== undefined && fix.id.localeCompare(opts.beforeId) < 0))
+    : all;
   const requested = opts.limit ?? DEFAULT_LIMIT;
   const limit = Number.isFinite(requested) ? Math.min(MAX_LIMIT, Math.max(1, Math.trunc(requested))) : DEFAULT_LIMIT;
   return {
@@ -133,14 +139,14 @@ export async function setPublicFeed(actor: { userId: string; label: string }, on
   return on;
 }
 
-function storedFix(properties: Record<string, unknown>): PublicFix | null {
+function storedFix(properties: Record<string, unknown>): FixDetails | null {
   const { at, what, minutes } = properties;
   if (typeof at !== "string" || !Number.isFinite(Date.parse(at)) || typeof what !== "string" || typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) return null;
   return { at, what, minutes };
 }
 
 /** The whole feed. Reads each opted-in account the same way its Today page does. */
-export async function publicFeed(opts: { before?: string; limit?: number } = {}): Promise<PublicFeed> {
+export async function publicFeed(opts: { before?: string; beforeId?: string; limit?: number } = {}): Promise<PublicFeed> {
   const { catchesFor } = await import("./catches");
   const [all, rows] = await Promise.all([accounts(), choices()]);
   const users = inFeed(all, rows);
@@ -152,7 +158,7 @@ export async function publicFeed(opts: { before?: string; limit?: number } = {})
         .then((c) => publicFixes(c.catches))
         .catch((err) => {
           console.error("[public-feed] skipped an account", (err as Error).message);
-          return [] as PublicFix[];
+          return [] as FixDetails[];
       }),
     ),
   );

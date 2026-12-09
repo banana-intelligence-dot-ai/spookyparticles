@@ -7,17 +7,18 @@
  * stopping go through /api/v1/notices/clear and /api/v1/mutes, the same calls an agent makes.
  */
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { buttonStyles, Chevron, ErrorLine } from "@/components/ui";
 import { apiSend, useApi } from "@/components/use-api";
+import { signedInSaved } from "@/lib/analytics/client";
 import { duration } from "@/lib/fix-stats";
 import type { OpenItem, OpenReport, Prevent, RecentFix } from "@/lib/open-items";
 import { type Connection, isRunning } from "./connection-model";
 import { agentButton, CopyForAgent } from "./copy-for-agent";
 import { absoluteTime } from "./data-model";
 import { MarketingAsk } from "./marketing-emails";
-import { AGENT_START, Onboarding, onboardingComplete } from "./onboarding";
+import { AGENT_START, arrivalCheckKind, Onboarding, onboardingComplete, type CheckKind } from "./onboarding";
 import { Pair, pairLength } from "./pair";
 import { ago, projectHref } from "./project-model";
 
@@ -34,8 +35,21 @@ export type NowActions = {
 
 const err = (r: { ok: boolean; error?: string }) => (r.ok ? null : (r.error ?? "That didn't save. Try again."));
 
-export function NowView() {
+/** `firstRef` and `hasJobs` are read on the server (page.tsx): the link tag they arrived with, and whether a watched, non-retired job exists. */
+export function NowView({ firstRef = null, hasJobs = false, installUrl = null }: { firstRef?: string | null; hasJobs?: boolean; installUrl?: string | null }) {
   const params = useSearchParams();
+  const router = useRouter();
+  // On the very first load the tag is saved a moment after render: read it again once the signed_in touch lands.
+  useEffect(() => {
+    if (firstRef || hasJobs) return;
+    let live = true;
+    void signedInSaved().then((hadTag) => {
+      if (live && hadTag) router.refresh();
+    });
+    return () => {
+      live = false;
+    };
+  }, [firstRef, hasJobs, router]);
   const conns = useApi<{ connections: Connection[] }>("/api/v1/connections", {
     pollMs: (d) => (d?.connections.some((c) => isRunning(c.sync)) ? 5000 : null),
   });
@@ -70,6 +84,7 @@ export function NowView() {
   return (
     <NowScreen
       ready={Boolean(conns.data) && Boolean(open.data) && now !== null}
+      connectionsReady={Boolean(conns.data)}
       report={open.data}
       connections={conns.data?.connections ?? []}
       params={params}
@@ -77,6 +92,9 @@ export function NowView() {
       now={now ?? 0}
       actions={actions}
       ask={<MarketingAsk />}
+      goal={hasJobs ? null : arrivalCheckKind(firstRef)}
+      hasJobs={hasJobs}
+      installUrl={installUrl}
     />
   );
 }
@@ -109,6 +127,7 @@ type Done = { item: OpenItem; stage: "cleared" | "stopped"; busy: boolean; error
 /** Presentational, so the dev preview draws the real screen against fixtures. */
 export function NowScreen({
   ready,
+  connectionsReady,
   report,
   connections,
   params,
@@ -116,8 +135,12 @@ export function NowScreen({
   now,
   actions,
   ask,
+  goal = null,
+  hasJobs = false,
+  installUrl = null,
 }: {
   ready: boolean;
+  connectionsReady: boolean;
   report: OpenReport | null | undefined;
   connections: Connection[];
   params: URLSearchParams;
@@ -126,6 +149,11 @@ export function NowScreen({
   actions: NowActions;
   /** The one-time product email ask. Under the setup card, or at the bottom when setup is done. */
   ask?: React.ReactNode;
+  /** The check they came for, while they have no jobs: one line on the setup card. */
+  goal?: CheckKind | null;
+  /** A watched job that is not retired: setup is done with one, whatever the host (#90). */
+  hasJobs?: boolean;
+  installUrl?: string | null;
 }) {
   // Items the owner just cleared stay on screen, at the top, until they leave or undo.
   const [done, setDone] = useState<Record<string, Done>>({});
@@ -156,9 +184,9 @@ export function NowScreen({
   };
 
   const s = report?.summary;
-  const setup = ready && !onboardingComplete(connections);
+  const setup = ready && !onboardingComplete(connections, hasJobs ? 1 : 0);
   const empty = Boolean(s && nowIsEmpty(s));
-  const onboarding = <Onboarding connections={connections} params={params} now={now} agents={s ? s.agents : null} />;
+  const onboarding = <Onboarding connections={connections} params={params} now={now} agents={s ? s.agents : null} goal={goal} />;
   const lead = s ? nowLead(s) : null;
   const held = Object.values(done);
   const [first, ...queue] = (report?.onYou ?? []).filter((i) => !done[i.id]);
@@ -170,6 +198,13 @@ export function NowScreen({
   return (
     <>
       <h1 className="sr-only">Now</h1>
+      {connectionsReady && installUrl && !connections.some((c) => c.provider === "vercel") ? (
+        <section className="mb-8 rounded-2xl border border-line-2 bg-raised p-5 sm:p-6">
+          <h2 className="text-[20px] font-medium text-fg">Watch your Vercel crons</h2>
+          <p className="mt-2 text-[14px] text-fg-2">Install Spooky on Vercel and every cron is watched.</p>
+          <a href={installUrl} className={`mt-5 ${buttonStyles.primary}`}>Install on Vercel</a>
+        </section>
+      ) : null}
       {error ? <ErrorLine message={error} /> : null}
       {!ready && !error ? <p className="text-[16px] text-fg-2">Loading…</p> : null}
       {setup && empty ? onboarding : null}

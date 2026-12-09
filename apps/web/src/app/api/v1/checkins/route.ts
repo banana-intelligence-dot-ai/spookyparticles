@@ -1,8 +1,9 @@
 /**
- * GET /api/v1/checkins: the user's check-in jobs with status and the ping link.
+ * GET /api/v1/checkins: the user's check-in jobs with status and the ping link (none for a job with a probe:
+ *   Spooky runs that check itself).
  *   ?status=down,late (any of new, never_checked_in, up, late, down, paused, retired), or ?status=issues
  *   for late, down and never checked in.
- * POST /api/v1/checkins { name, periodMinutes, graceMinutes?, project? }: a new job. Needs the
+ * POST /api/v1/checkins { name, periodMinutes, graceMinutes?, project?, ref? }: a new job. Needs the
  * write scope: an agent with a read key cannot create alerts for its human.
  */
 import { createJobFromBody } from "@/lib/checkin-create";
@@ -21,6 +22,7 @@ export const GET = api(async (req) => {
 
 export const POST = api(async (req) => {
   const actor = await requireActor(req, "write");
-  const job = await createJobFromBody(actor, (await req.json().catch(() => ({}))) as Record<string, unknown>);
-  return json({ job, curl: `curl -fsS -m 10 --retry 3 "${job.pingUrl}"` }, { status: 201 });
+  const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
+  const job = await createJobFromBody(actor, body);
+  return json(job.pingUrl ? { job, curl: `curl -fsS -m 10 --retry 3 "${job.pingUrl}"` } : { job }, { status: 201 });
 });

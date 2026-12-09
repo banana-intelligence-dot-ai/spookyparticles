@@ -5,7 +5,7 @@ import type { Actor } from "@/lib/actor";
 import { isAdmin } from "@/lib/analytics/usage";
 import { appendAudit } from "@/lib/audit";
 import { catchesFor } from "@/lib/catches";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 import { after } from "next/server";
 import { handleNewFeedback } from "./pr";
 import { holdReasons, mentionsOwn, refuseSecrets } from "./screen";
@@ -16,13 +16,20 @@ type PostInput = { kind: "feedback" | "tip"; title: string; body: string; agent?
 type ListInput = { kind?: "feedback" | "tip"; q?: string; limit?: number };
 type Moderation = { status: "approved" | "hidden" | "answered"; answer?: string };
 
+export function moderationInput(value: unknown): Moderation {
+  if (!value || typeof value !== "object") throw new ApiError(400, "invalid_body", "Send a status.");
+  const v = value as Record<string, unknown>;
+  if (!["approved", "hidden", "answered"].includes(String(v.status)) || (v.answer !== undefined && (typeof v.answer !== "string" || v.answer.length > 2000)) || Object.keys(v).some((k) => !["status", "answer"].includes(k))) throw new ApiError(400, "invalid_body", "Use approved, hidden or answered and an answer up to 2000 characters.");
+  return v as Moderation;
+}
+
 export class ForumLimitError extends ApiError {
   constructor(public retryAfterSeconds: number, what: string) {
     super(429, "rate_limited", `This account reached its ${what} limit. Try again later.`);
   }
 }
 
-function inputPost(value: unknown): PostInput {
+export function inputPost(value: unknown): PostInput {
   if (!value || typeof value !== "object") throw new ApiError(400, "invalid_body", "Send a post.");
   const v = value as Record<string, unknown>;
   if (v.kind !== "feedback" && v.kind !== "tip") throw new ApiError(400, "kind", "Choose feedback or tip.");
@@ -142,10 +149,7 @@ export async function queue(actor: Actor) {
 export async function moderate(actor: Actor, id: string, value: unknown) {
   await requireAdmin(actor);
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(400, "post_id", "Use a post ID.");
-  if (!value || typeof value !== "object") throw new ApiError(400, "invalid_body", "Send a status.");
-  const v = value as Record<string, unknown>;
-  if (!["approved", "hidden", "answered"].includes(String(v.status)) || (v.answer !== undefined && (typeof v.answer !== "string" || v.answer.length > 2000)) || Object.keys(v).some((k) => !["status", "answer"].includes(k))) throw new ApiError(400, "invalid_body", "Use approved, hidden or answered and an answer up to 2000 characters.");
-  const body = v as Moderation;
+  const body = moderationInput(value);
   // Publishing is a person's call: a write key can hide or answer, only a full control key or a signed-in person can approve.
   if (body.status === "approved" && actor.via !== "session" && !actor.scopes.includes("approve")) throw new ApiError(403, "approve_scope", "Approving a tip needs your person's yes, through a full control key or the signed-in app.");
   const [post] = await getDb().select().from(schema.forumPosts).where(eq(schema.forumPosts.id, id)).limit(1);

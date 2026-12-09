@@ -2,6 +2,16 @@
 
 Claude Code works with Vercel three ways: Vercel's MCP server, the Vercel CLI and the Vercel plugin. Add the MCP server with one command, then ask Claude Code about your deployments and logs. Spooky Particles adds one thing: it hands a failed deploy's log to Claude Code.
 
+For the proactive path, see how to [monitor Vercel from an agent](/monitor-vercel-from-an-agent).
+
+After a push, see [how to check if a Vercel deployment is live](/check-vercel-deploy-is-live).
+
+To check an API response on a schedule, [monitor a JSON endpoint value](/monitor-json-endpoint).
+
+To let an agent handle setup, see [a setup.md file for coding agents](/setup-md).
+
+For an agent's own recurring work, see how to [monitor AI agent scheduled jobs](/monitor-ai-agent-jobs).
+
 ## How do I connect Claude Code to Vercel?
 
 Vercel's [MCP server docs](https://vercel.com/docs/agent-resources/vercel-mcp) list Claude Code as a supported client. Run this in your project folder:
@@ -35,3 +45,5 @@ To turn it on, give your agent [setup.md](/setup.md). The [quickstart](/docs/qui
 ## Price
 
 Free, requires your own coding agent.
+
+For Spooky's monitoring tools, see the [Vercel monitoring MCP server](/vercel-monitoring-mcp).

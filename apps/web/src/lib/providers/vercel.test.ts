@@ -13,7 +13,8 @@ describe("listProjectSchedules", () => {
         : { data: [{ name: "hourly", timezone: "UTC", expression: { type: "cron", cron: "0 * * * *" }, target: { type: "path", path: "/api/hourly", requestMethod: "get" }, state: "active" }], cursor: null }), { status: 200 });
     }));
     const got = await listProjectSchedules("token", { kind: "team", id: "team_1", slug: "team", name: "Team" }, "prj_1");
-    expect(got.map((schedule) => schedule.name)).toEqual(["daily", "hourly"]);
+    expect(got.schedules.map((schedule) => schedule.name)).toEqual(["daily", "hourly"]);
+    expect(got.incomplete).toBe(false);
     expect(calls).toHaveLength(2);
     expect(calls[0].url.origin).toBe("https://vercel-schedules.com");
     expect(Object.fromEntries(calls[0].url.searchParams)).toEqual({ projectId: "prj_1", teamId: "team_1", namespace: "default", limit: "100" });
@@ -21,12 +22,45 @@ describe("listProjectSchedules", () => {
     expect(calls.every((call) => call.init.method === "GET")).toBe(true);
   });
 
-  it("caps cursor reads at five pages and omits teamId for personal scopes", async () => {
-    const fetcher = vi.fn(async (_url: URL) => new Response(JSON.stringify({ data: [], cursor: "again" }), { status: 200 }));
+  it("keeps schedules read before the five-page cursor cap and marks them incomplete", async () => {
+    let page = 0;
+    const fetcher = vi.fn(async (_url: URL) => {
+      page++;
+      return new Response(JSON.stringify({ data: [{ name: `page-${page}`, expression: { type: "cron", cron: "0 0 * * *" }, target: { type: "path", path: `/api/page-${page}` }, state: "active" }], cursor: "again" }), { status: 200 });
+    });
     vi.stubGlobal("fetch", fetcher);
-    await listProjectSchedules("token", { kind: "user", id: "user_1", slug: "person", name: "Person" }, "prj_1");
+    const got = await listProjectSchedules("token", { kind: "user", id: "user_1", slug: "person", name: "Person" }, "prj_1");
+    expect(got).toMatchObject({ incomplete: true });
+    expect(got.schedules.map((schedule) => schedule.path)).toEqual(["/api/page-1", "/api/page-2", "/api/page-3", "/api/page-4", "/api/page-5"]);
     expect(fetcher).toHaveBeenCalledTimes(5);
     expect(new URL(fetcher.mock.calls[0][0] as URL).searchParams.has("teamId")).toBe(false);
+  });
+
+  it("keeps schedules read before a non-array later page and marks them incomplete", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ name: "daily", expression: { type: "cron", cron: "0 0 * * *" }, target: { type: "path", path: "/api/daily" }, state: "active" }], cursor: "next" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 200 }));
+    vi.stubGlobal("fetch", fetcher);
+    const got = await listProjectSchedules("token", { kind: "user", id: "user_1", slug: "person", name: "Person" }, "prj_1");
+    expect(got).toMatchObject({ incomplete: true });
+    expect(got.schedules.map((schedule) => schedule.path)).toEqual(["/api/daily"]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps schedules read before a later HTTP failure and marks them incomplete", async () => {
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(new Response(JSON.stringify({ data: [{ name: "daily", expression: { type: "cron", cron: "0 0 * * *" }, target: { type: "path", path: "/api/daily" }, state: "active" }], cursor: "next" }), { status: 200 }))
+      .mockResolvedValueOnce(new Response("{}", { status: 503 }));
+    vi.stubGlobal("fetch", fetcher);
+    const got = await listProjectSchedules("token", { kind: "user", id: "user_1", slug: "person", name: "Person" }, "prj_1");
+    expect(got).toMatchObject({ incomplete: true });
+    expect(got.schedules.map((schedule) => schedule.path)).toEqual(["/api/daily"]);
+    expect(fetcher).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not treat a malformed first schedules response as an empty cron list", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 200 })));
+    await expect(listProjectSchedules("token", { kind: "user", id: "user_1", slug: "person", name: "Person" }, "prj_1")).rejects.toThrow("response incomplete");
   });
 });
 
@@ -76,6 +110,20 @@ describe("listProjects schedules refusal", () => {
     expect(result.projects.map((project) => project.schedulesKnown)).toEqual([true, false, true]);
     expect(result).toMatchObject({ schedulesRead: true, schedulesRefused: true });
     expect(scheduleProjects).toEqual(["prj_1", "prj_2", "prj_3"]);
+  });
+
+  it("keeps projects and schedules from earlier pages when a later projects page fails", async () => {
+    const fetcher = vi.fn(async (url: URL) => {
+      const u = new URL(url);
+      if (u.origin === "https://vercel-schedules.com") return new Response(JSON.stringify({ data: [{ name: "daily", expression: { type: "cron", cron: "0 0 * * *" }, target: { type: "path", path: "/api/daily" }, state: "active" }], cursor: null }), { status: 200 });
+      if (u.searchParams.has("until")) return new Response("{}", { status: 503 });
+      return new Response(JSON.stringify({ projects: [{ id: "prj_1", name: "site" }], pagination: { next: 123 } }), { status: 200 });
+    });
+    vi.stubGlobal("fetch", fetcher);
+    const result = await listProjects("token", { kind: "team", id: "team_1", slug: "team", name: "Team" });
+    expect(result).toMatchObject({ truncated: true, projectsPageFailed: true, schedulesRead: true });
+    expect(result.projects.map((project) => [project.id, project.schedules?.[0]?.path])).toEqual([["prj_1", "/api/daily"]]);
+    expect(fetcher).toHaveBeenCalledTimes(3);
   });
 });
 

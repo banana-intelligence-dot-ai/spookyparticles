@@ -50,4 +50,8 @@ Using Claude Code with Vercel? See [Claude Code with Vercel: MCP, CLI and plugin
 
 Using Codex? See [deploy to Vercel with Codex](/codex-vercel-deploy).
 
+How the whole loop works, from break to green check: [the fix loop](/fix-loop).
+
+To watch a number from each run, [alert when the job's value crosses a limit](/alert-on-job-value).
+
 Nate Peace, Banana Intelligence, November 2026.

@@ -24,16 +24,31 @@ export type WorkflowRun = {
   head_commit?: { message?: string | null } | null;
 };
 
+export type WorkflowDef = { path: string; state: string };
+
 export type WorkflowJob = {
   id: number;
   name: string;
   status: string | null;
   conclusion: string | null;
   html_url: string | null;
+  check_run_url?: string | null;
+  message?: string | null;
+  annotations?: WorkflowAnnotation[];
   steps?: { name: string; status: string | null; conclusion: string | null; number: number }[];
 };
 
-/** The newest run per workflow file on the default branch, newest first. Pushes and manual runs only. */
+export type WorkflowAnnotation = { message?: string | null; raw_details?: string | null; title?: string | null };
+
+export const GITHUB_BILLING_CAUSE = "GitHub did not start this run: billing. Check Actions billing or spending limit.";
+
+/** Billing blocks use a few stable messages across workflow jobs and check annotations. */
+export function githubBillingBlocked(lines: (string | null | undefined)[]): boolean {
+  const text = lines.filter((line): line is string => typeof line === "string").join("\n");
+  return /recent account payments have failed|spending limit needs to be increased|account is locked due to a billing issue/i.test(text);
+}
+
+/** The newest run per workflow file on the default branch, newest first. */
 export function latestRunPerWorkflow(runs: WorkflowRun[], defaultBranch: string): WorkflowRun[] {
   const byPath = new Map<string, WorkflowRun>();
   for (const r of runs) {
@@ -67,6 +82,11 @@ export function stateOfRun(run: Pick<WorkflowRun, "status" | "conclusion">): str
   }
 }
 
+/** A known workflow state other than active means GitHub will not run it. */
+export function sourceDisabled(workflowState: string | undefined): boolean {
+  return workflowState !== undefined && workflowState !== "active";
+}
+
 /** Workflows that put code somewhere, by name or path. Others are checks; both matter, this one labels. */
 export function looksLikeDeploy(run: Pick<WorkflowRun, "name" | "path">): boolean {
   return /deploy|release|publish|ship|supabase|netlify|vercel|pages|functions|prod/i.test(`${run.name ?? ""} ${run.path}`);
@@ -74,7 +94,7 @@ export function looksLikeDeploy(run: Pick<WorkflowRun, "name" | "path">): boolea
 
 /** The failing job and its first failed step, for the alert's one line. */
 export function failingStep(jobs: WorkflowJob[]): { job: WorkflowJob; step: string | null } | null {
-  const job = jobs.find((j) => j.conclusion === "failure" || j.conclusion === "timed_out") ?? jobs.find((j) => j.conclusion && j.conclusion !== "success" && j.conclusion !== "skipped") ?? null;
+  const job = jobs.find((j) => j.conclusion === "failure" || j.conclusion === "timed_out" || j.conclusion === "startup_failure") ?? jobs.find((j) => j.conclusion && j.conclusion !== "success" && j.conclusion !== "skipped") ?? null;
   if (!job) return null;
   const step = job.steps?.find((s) => s.conclusion === "failure" || s.conclusion === "timed_out")?.name ?? null;
   return { job, step };

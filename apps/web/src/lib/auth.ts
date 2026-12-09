@@ -10,20 +10,26 @@
  * "Email addresses: read" so private emails resolve at sign-in.
  */
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { getDb, schema } from "@/db";
 import { track } from "./analytics/server";
+import { e2eAuthorizeEndpoints, e2eOAuthOrigin, installE2EFetchRewrite } from "./auth-e2e";
 import { appUrl, vercelSignInConfig } from "./env";
+import { withSignInFacts } from "./sign-in-notice";
 
 function createAuth() {
   const vercelConfig = vercelSignInConfig();
+  // Test-only (src/lib/auth-e2e.ts): null unless SPOOKY_E2E=1, and throws anywhere production-like.
+  const e2e = e2eOAuthOrigin(process.env);
+  const e2eAuthorize = e2e ? e2eAuthorizeEndpoints(e2e) : null;
+  if (e2e) installE2EFetchRewrite(process.env);
   return betterAuth({
     baseURL: appUrl(),
     secret: process.env.BETTER_AUTH_SECRET,
     database: drizzleAdapter(getDb(), {
       provider: "pg",
-      // neon-http has no interactive transactions.
       transaction: false,
       schema: {
         user: schema.user,
@@ -37,10 +43,12 @@ function createAuth() {
       encryptOAuthTokens: true,
       accountLinking: {
         enabled: true,
-        // Vercel may omit email_verified. Trust it for explicit linking, but
-        // never link an existing account implicitly during sign-in.
+        // Never link an existing account implicitly during sign-in, in every environment (preview
+        // included): a same-email sign-in with another provider gets account_not_linked instead.
+        // Explicit linking from Settings needs the signed-in session, so email is not what joins them.
+        disableImplicitLinking: true,
         allowDifferentEmails: true,
-        ...(vercelConfig ? { trustedProviders: ["vercel"], disableImplicitLinking: true } : {}),
+        ...(vercelConfig ? { trustedProviders: ["vercel"] } : {}),
       },
     },
     socialProviders: {
@@ -49,7 +57,7 @@ function createAuth() {
         clientSecret: process.env.GITHUB_CLIENT_SECRET ?? "",
         disableDefaultScope: true,
         scope: ["read:user", "user:email"],
-        ...(vercelConfig ? { disableSignUp: true } : {}),
+        ...(e2eAuthorize ? { authorizationEndpoint: e2eAuthorize.github } : {}),
       },
       google: {
         clientId: process.env.GOOGLE_CLIENT_ID ?? "",
@@ -57,7 +65,7 @@ function createAuth() {
         disableDefaultScope: true,
         scope: ["openid", "email", "profile"],
         prompt: "select_account",
-        ...(vercelConfig ? { disableSignUp: true } : {}),
+        ...(e2eAuthorize ? { authorizationEndpoint: e2eAuthorize.google } : {}),
       },
       ...(vercelConfig ? {
         vercel: {
@@ -70,16 +78,46 @@ function createAuth() {
     databaseHooks: {
       user: {
         create: {
-          // The first server-side funnel step. Provider is unknown here; the click before it carried it.
+          // No account on an email the provider did not verify: GitHub can return an unverified primary
+          // email, and a stranger must not hold an admin's address. Better Auth sends the person back
+          // with ?error=email_unverified.
+          before: async (user) => {
+            if (user.emailVerified !== true) {
+              throw new APIError("FORBIDDEN", { code: EMAIL_UNVERIFIED, message: "The provider has not verified this email." });
+            }
+          },
+          // The first server-side funnel step.
           after: async (user, context) => {
-            const provider = context?.path?.startsWith("/callback/") ? context.path.split("/").pop() ?? null : null;
-            await track(user.id, "signed_up", { provider });
+            await track(user.id, "signed_up", { provider: providerFrom(context) });
           },
         },
       },
     },
+    hooks: {
+      // A refused sign-in comes back with ?error=. Add only the way they just tried. The existing account's
+      // sign-in ways are never looked up or named: the notice is the same for every account_not_linked.
+      after: createAuthMiddleware(async (ctx) => {
+        if (!ctx.path.startsWith("/callback")) return;
+        const location = ctx.context.responseHeaders?.get("location");
+        if (!location || !location.includes("error=")) return;
+        const to = withSignInFacts(location, providerFrom(ctx));
+        if (to !== location) throw ctx.redirect(to);
+      }),
+    },
     plugins: [nextCookies()],
   });
+}
+
+/** The ?error= code a sign-up on an unverified email comes back with (src/lib/sign-in-notice.ts). */
+export const EMAIL_UNVERIFIED = "email_unverified";
+
+type HookContext = { path?: string; params?: Record<string, string | undefined>; request?: { url: string } } | null | undefined;
+
+/** context.path is the route template ("/callback/:id"), so the provider comes from the route params, else the real request path. */
+function providerFrom(context: HookContext): string | null {
+  const fromUrl = context?.request?.url ? new URL(context.request.url).pathname.split("/").pop() : undefined;
+  const raw = context?.path?.startsWith("/callback/") ? (context.params?.id ?? fromUrl) : fromUrl;
+  return raw && !raw.startsWith(":") ? raw : null;
 }
 
 type Auth = ReturnType<typeof createAuth>;

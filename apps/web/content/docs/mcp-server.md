@@ -10,6 +10,16 @@ claude mcp add --transport http spooky https://spookyparticles.com/api/mcp --hea
 
 Cursor and Codex can use the server too. Read the key from `SPOOKY_API_KEY` in their environment. Never copy it into their config.
 
+To let an agent handle setup, see [setup.md: what it is and how it works](/setup-md).
+
+To verify a push, see [how to check if a Vercel deployment is live](/check-vercel-deploy-is-live).
+
+To check expected JSON values on a schedule, see [how to monitor a JSON endpoint](/monitor-json-endpoint).
+
+For the full flow, see [monitoring Vercel from an agent](/monitor-vercel-from-an-agent).
+
+For an agent's recurring work, see [AI agent scheduled job monitoring](/monitor-ai-agent-jobs).
+
 ## What each key can do
 
 - A read key can look at account data.
@@ -45,3 +55,5 @@ Every change is recorded in the audit log. Call `help` to see the tools your key
 - Full control: `list_api_keys`, `create_api_key`, `revoke_api_key`, `approve_agent_sign_in`
 
 This is a short list. `help` has the full one.
+
+For Vercel monitoring questions, see the [Vercel monitoring MCP server](/vercel-monitoring-mcp).

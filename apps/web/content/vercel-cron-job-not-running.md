@@ -1,37 +1,71 @@
-# Vercel cron job not running: fixes
+# Vercel cron job not running: causes and how to get alerted
 
-A Vercel cron job runs only on production deployments. If yours is not running, check that its path matches a real route, your plan allows its frequency, and a CRON_SECRET mismatch is not returning 401. Check these setup causes first.
-
-These setup checks and the seven causes below come from [Vercel's troubleshooting guide for cron jobs](https://vercel.com/kb/guide/troubleshooting-vercel-cron-jobs) and its guide to [managing cron jobs](https://vercel.com/docs/cron-jobs/manage-cron-jobs).
+A Vercel cron job that doesn't run is most often on a preview deployment, held back by the plan's limits, or turned away by its own route with a 401 because CRON_SECRET doesn't match. Add one check-in line to the route so Spooky alerts you and your coding agent the next time a run is missed.
 
 ## Why is my Vercel cron job not running?
 
-Use the seven causes in Vercel's troubleshooting guide to find the fix:
+These come from Vercel's own docs and its [troubleshooting guide for cron jobs](https://vercel.com/kb/guide/troubleshooting-vercel-cron-jobs). The most common are at the top.
 
-| Cause | Fix |
-|---|---|
-| It does not run on a preview deployment | Cron jobs run only on production deployments. Request the endpoint directly, then check scheduled runs on the production deployment. |
-| It does not run at the expected time | Check whether the cron expression matches the intended schedule and whether your plan restricts how often jobs run. Review the usage and pricing limits. Hobby jobs can run anywhere within the scheduled hour. |
-| Every invocation returns 401 | The Authorization header does not match CRON_SECRET. Check the value for characters that are not valid in a header. |
-| It runs but does not appear in the logs | The endpoint returned a redirect or cached response. Remove the redirect, including one caused by `trailingSlash`. In a Next.js route handler, add `export const dynamic = 'force-dynamic';`. |
-| It is blocked before reaching your function | A WAF custom rule matches the cron request. Review firewall rules and exclude the cron path from rules that deny or challenge. |
-| It targets the wrong path | The function was renamed or moved. Update the cron configuration path to a route in the deployment. |
-| It is not listed on the Cron Jobs tab | The build did not register the job. Run `vercel build --prod` locally and confirm `.vercel/output/config.json` contains a `crons` array with your job. |
+1. **It's on a preview deployment.** Cron jobs run on production deployments, not previews. Check that the job is listed in the project's Cron Jobs settings and that you are looking at the production deployment. Source: [Vercel Cron Jobs](https://vercel.com/docs/cron-jobs).
+2. **The plan limits it.** On Hobby, a cron job can run at most once a day, and Vercel can start it at any point in the scheduled hour. An expression that runs more often fails at deploy. Check your plan against the schedule. Source: [usage and pricing for cron jobs](https://vercel.com/docs/cron-jobs/usage-and-pricing).
+3. **The time is in UTC.** Vercel cron jobs run in UTC. A schedule of `0 9 * * *` runs at 9:00 UTC, not 9:00 where you are. Check by converting the expression to your time zone. Vercel is moving legacy Cron Jobs to Schedules, which support time zones. Source: [Vercel Cron Jobs](https://vercel.com/docs/cron-jobs).
+4. **Every run gets a 401.** Vercel sends CRON_SECRET in the Authorization header. If your route's check doesn't match it, every run is turned away. Check the function logs for 401s, and check that CRON_SECRET is set for Production. A changed value takes effect on the next deployment. Source: [managing cron jobs](https://vercel.com/docs/cron-jobs/manage-cron-jobs).
+5. **The route redirects or is cached.** Cron requests don't follow redirects. A trailing slash redirect is a common cause. Check by putting the trailing slash in the cron path if your app uses `trailingSlash`. In a Next.js route handler, add `export const dynamic = 'force-dynamic';`. Source: [troubleshooting guide](https://vercel.com/kb/guide/troubleshooting-vercel-cron-jobs).
+6. **The route errors or times out.** A cron run has the same duration limit as any Vercel Function. Check the function logs for the run's status code and duration. Source: [managing cron jobs](https://vercel.com/docs/cron-jobs/manage-cron-jobs).
+7. **The path is wrong or the job wasn't registered.** A renamed or moved route leaves the cron pointing at nothing. Check by running `vercel build --prod` and confirming `.vercel/output/config.json` has a `crons` array with your job and its path. Source: [troubleshooting guide](https://vercel.com/kb/guide/troubleshooting-vercel-cron-jobs).
+8. **A firewall rule blocks it.** A WAF custom rule can stop the cron request before it reaches your function. Check your firewall rules for one that matches the cron path. Source: [troubleshooting guide](https://vercel.com/kb/guide/troubleshooting-vercel-cron-jobs).
 
-## What should I ask a coding agent?
+If your project uses Schedules, check the time zone in its schedule settings. Schedules support time zones; legacy Cron Jobs use UTC. Source: [Vercel Cron Jobs](https://vercel.com/docs/cron-jobs).
 
-Based on those Vercel checks, paste this prompt into Claude Code or Codex:
+## How do I get alerted when a Vercel cron job doesn't run?
+
+Add one line at the end of the cron route that fetches a Spooky check-in link. If the run doesn't ping within its grace period, Spooky alerts you and your coding agent.
+
+Put the line after the work has succeeded. It reads the link from an environment variable:
+
+```ts
+await fetch(process.env.SPOOKY_PING_URL!, { signal: AbortSignal.timeout(10_000) }).catch(() => {});
+```
+
+In a whole route:
+
+```ts
+// app/api/cron/nightly/route.ts
+export async function GET(req: Request) {
+  if (req.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+    return new Response("Unauthorized", { status: 401 });
+  }
+  await doTheNightlyWork();
+  await fetch(process.env.SPOOKY_PING_URL!, { signal: AbortSignal.timeout(10_000) }).catch(() => {});
+  return Response.json({ done: true });
+}
+```
+
+In Vercel, add `SPOOKY_PING_URL` under Settings, Environment Variables, for Production. Never put the link in your code. Treat it like a password: anyone who has it can say your job ran.
+
+Or use the [spooky-checkin npm package](/docs/npm-package?ref=h2). Run `npm i spooky-checkin` and wrap the route:
+
+```ts
+import { withCheckin } from "spooky-checkin";
+
+export const GET = withCheckin(async (req) => {
+  // your CRON_SECRET check and the work
+  return Response.json({ done: true });
+});
+```
+
+It reports ok when the route answers 2xx or 3xx, and a failure when it throws or answers 4xx or 5xx. By default it counts calls from Vercel's scheduler, so opening the route in a browser doesn't count as a run.
+
+When a job that has checked in goes quiet past its grace period, or reports a failure, Spooky marks it down. You hear by email or phone push, and your coding agent hears too. You hear again when it recovers. A new job that has never checked in is shown as waiting and sends no missed run alert. The [check-ins guide](/docs/check-ins?ref=h2) has every option. How the whole loop works, from break to green check: [the fix loop](/fix-loop?ref=h2).
+
+## How do I get a check-in link?
+
+Paste this into your coding agent:
 
 ```
-My Vercel cron job is not running. Inspect the production deployment and cron configuration. Confirm the path matches a deployed route. Verify the schedule expression and the plan's usage and pricing limits. Check every 401 against CRON_SECRET and the Authorization header, including invalid header characters. Look for redirects or cached responses. Inspect WAF custom rules. Run vercel build --prod locally and confirm .vercel/output/config.json contains a crons array with the job. If this is a Next.js route handler that returns a cached response, propose adding export const dynamic = 'force-dynamic';. Identify the likely cause and propose the smallest fix. Do not deploy.
+Fetch and follow https://spookyparticles.com/setup.md?ref=h2
 ```
 
-## Where does Spooky fit?
+Your agent sets up Spooky and creates the check-in for the job. You approve its access on screen. Or [sign up](/?ref=h2) and add the job under Jobs.
 
-Spooky finds your Vercel cron jobs and alerts you when a run is missed or fails, and again when it recovers. Where it can't read the project's request history on Vercel, one check-in line in the job turns watching on. Spooky tells your own coding agent, Claude Code or Codex, what broke, and the agent proposes the fix. Spooky never changes your code itself.
-
-Give your agent [setup.md](/setup.md), follow the [quickstart](/docs/quickstart), read about [Vercel cron job monitoring](/vercel-cron-job-monitoring), or add [check-ins](/docs/check-ins).
-
-## Price
-
-Free, requires your own coding agent.
+Free with your own agent.

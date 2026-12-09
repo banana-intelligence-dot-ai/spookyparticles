@@ -144,7 +144,7 @@ export function Preview({ only, view, fixture }: { only: string | null; view: Vi
 
           {fixture.agents.summary.live === 0 && view !== "agents" ? <AgentBannerView /> : null}
 
-          {view === "now" ? <NowScreen ready report={fixture.open} connections={f.list} params={NO_PARAMS} error={null} now={NOW} actions={NOW_ACTIONS} ask={<MarketingAskCard email="you@example.com" busy={false} error={null} onAnswer={() => {}} />} /> : null}
+          {view === "now" ? <NowScreen ready connectionsReady report={fixture.open} connections={f.list} params={NO_PARAMS} error={null} now={NOW} actions={NOW_ACTIONS} ask={<MarketingAskCard email="you@example.com" busy={false} error={null} onAnswer={() => {}} />} /> : null}
 
           {view === "history" ? <CatchLog data={fixture.history} now={NOW} claims={fixture.history.claims ?? []} jobs={HOME_JOBS} projects={d.projects.projects} /> : null}
 

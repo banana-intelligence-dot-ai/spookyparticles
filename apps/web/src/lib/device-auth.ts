@@ -19,6 +19,7 @@ import { randomToken, sha256Hex } from "./crypto";
 import { ApiError, json } from "./http";
 import { RateLimiter } from "./rate-limiter";
 import { formatUserCode, normalizeUserCode, USER_CODE_ALPHABET, USER_CODE_LENGTH } from "./device-code";
+import { cleanRef } from "./analytics/ref";
 
 export const DEVICE_TTL_SEC = 600;
 export const POLL_INTERVAL_SEC = 5;
@@ -36,6 +37,7 @@ export type DeviceRecord = {
   machine: string;
   /** Missing on requests created before write access existed; those remain read-only. */
   access?: DeviceAccess;
+  ref?: string;
   status: DeviceStatus;
   userId?: string;
   decidedAt?: string;
@@ -92,6 +94,22 @@ export function parseAccess(input: unknown): DeviceAccess | null {
   return input === "read" || input === "write" ? input : null;
 }
 
+export function deviceStartInput(body: Record<string, unknown>): { access: DeviceAccess; client: string; machine: string } {
+  const access = body.access === undefined ? "read" : parseAccess(body.access);
+  if (!access) throw new ApiError(400, "invalid_access", "access must be read or write.");
+  const client = parseClient(body.client);
+  if (!client) throw new ApiError(400, "invalid_client", "client must be 1 to 40 letters, digits, dots, dashes, underscores or spaces, like claude-code.");
+  const machine = parseMachine(body.machine);
+  if (!machine) throw new ApiError(400, "invalid_machine", "machine must be this computer's name.");
+  return { access, client, machine };
+}
+
+export function deviceApproveInput(body: Record<string, unknown>): { userCode: unknown; approve: boolean } {
+  if (typeof body.approve !== "boolean") throw new ApiError(400, "invalid_request", "approve must be true or false.");
+  if (typeof body.userCode !== "string" || !body.userCode.trim()) throw new ApiError(400, "invalid_request", "userCode is required.");
+  return { userCode: body.userCode, approve: body.approve };
+}
+
 const CLIENT_LABELS: Record<string, string> = { "claude-code": "Claude Code", codex: "Codex" };
 
 export function clientLabel(client: string): string {
@@ -142,11 +160,13 @@ export function decideTransition(record: DeviceRecord, userId: string, approve: 
 }
 
 // ---------------------------------------------------------------------------
-// Per-IP limit on start, using the shared token bucket. In memory, so it is per server
-// instance: a brake on a runaway script, not a wall.
+// Per-IP limit on start. Production counts starts in the database, so the limit holds across
+// every server instance (device-auth-db.ts). This in-memory version is for tests.
 // ---------------------------------------------------------------------------
 
 export const START_LIMIT = { count: 10, perSeconds: 600 };
+/** Write keys one person may approve in a rolling 24 hours. */
+export const WRITE_APPROVALS_PER_DAY = 10;
 
 export function createIpLimiter(opts: { count: number; perSeconds: number; now?: () => number; maxIps?: number }) {
   const buckets = new Map<string, RateLimiter>();
@@ -194,12 +214,28 @@ export type DeviceDeps = {
   requireActor: (req: Request, scope: "approve") => Promise<Actor>;
   /** Insert the requested key for the user. Returns the plaintext key once. */
   mintKey: (userId: string, name: string, access: DeviceAccess) => Promise<MintedKey>;
-  countRecentWriteApprovals: (userId: string, since: Date) => Promise<number>;
-  audit: (entry: { actor: string; userId: string; action: string; target: string; after?: unknown }) => Promise<void>;
+  /**
+   * Flip the request from `expected` to `next` and write its audit row as one step: both land or
+   * neither does. With a writeLimit, the flip is refused once `max` write approvals by that user
+   * fall inside the window, and concurrent approvals are serialized so the count is exact.
+   * "lost" means the request changed under us (retry); "limit" means the cap was reached.
+   */
+  commitDecision: (c: {
+    identifier: string;
+    expected: string;
+    next: string;
+    now: Date;
+    audit: AuditRow;
+    writeLimit?: { userId: string; since: Date; max: number };
+  }) => Promise<"ok" | "lost" | "limit">;
+  audit: (entry: AuditRow) => Promise<void>;
   trackStart: (client: string, access: DeviceAccess) => Promise<void>;
   track: (userId: string, scopes: string[]) => Promise<void>;
-  allowStart: (ip: string) => boolean;
+  rememberArrival: (userId: string, ref: string) => Promise<void>;
+  allowStart: (ip: string) => boolean | Promise<boolean>;
 };
+
+export type AuditRow = { actor: string; userId: string; action: string; target: string; after?: unknown };
 
 function tokenError(code: string, message: string) {
   return json({ error: code, message }, { status: 400 });
@@ -240,17 +276,23 @@ export function createDeviceHandlers(deps: DeviceDeps) {
       const next = decideTransition(record, actor.userId, approve, at);
       if (!next) throw new ApiError(409, "already_decided", "This code was already approved or denied.");
       const access = record.access ?? "read";
-      if (approve && access === "write") {
-        if (actor.via !== "session") {
-          throw new ApiError(403, "write_needs_screen", "Write access must be approved by a signed-in person at spookyparticles.com/link.");
-        }
-        const since = new Date(at.getTime() - 24 * 60 * 60 * 1000);
-        if ((await deps.countRecentWriteApprovals(actor.userId, since)) >= 10) {
-          throw new ApiError(429, "too_many_write_keys", "You have approved 10 write keys in the last 24 hours. Try again later.");
-        }
+      const writeApproval = approve && access === "write";
+      if (writeApproval && actor.via !== "session") {
+        throw new ApiError(403, "write_needs_screen", "Write access must be approved by a signed-in person at spookyparticles.com/link.");
       }
-      if (await deps.store.compareAndSet(identifier, row.value, JSON.stringify(next), at)) {
-        await deps.audit({ actor: actor.label, userId: actor.userId, action: approve ? "device.approved" : "device.denied", target: `device:${record.userCode}`, after: { client: record.client, machine: record.machine, access } });
+      const result = await deps.commitDecision({
+        identifier,
+        expected: row.value,
+        next: JSON.stringify(next),
+        now: at,
+        audit: { actor: actor.label, userId: actor.userId, action: approve ? "device.approved" : "device.denied", target: `device:${record.userCode}`, after: { client: record.client, machine: record.machine, access } },
+        writeLimit: writeApproval ? { userId: actor.userId, since: new Date(at.getTime() - 24 * 60 * 60 * 1000), max: WRITE_APPROVALS_PER_DAY } : undefined,
+      });
+      if (result === "limit") {
+        throw new ApiError(429, "too_many_write_keys", `You have approved ${WRITE_APPROVALS_PER_DAY} write keys in the last 24 hours. Try again later.`);
+      }
+      if (result === "ok") {
+        if (approve && actor.via === "session" && record.ref) await deps.rememberArrival(actor.userId, record.ref);
         return { status: next.status, agent: clientLabel(record.client), access };
       }
     }
@@ -260,16 +302,12 @@ export function createDeviceHandlers(deps: DeviceDeps) {
   return {
     decide,
     async start(req: Request): Promise<Response> {
-      if (!deps.allowStart(clientIp(req))) {
+      if (!(await deps.allowStart(clientIp(req)))) {
         throw new ApiError(429, "rate_limited", "Too many sign-in starts from this network. Wait a few minutes.");
       }
       const body = await readJson(req);
-      const access = body.access === undefined ? "read" : parseAccess(body.access);
-      if (!access) throw new ApiError(400, "invalid_access", "access must be read or write.");
-      const client = parseClient(body.client);
-      if (!client) throw new ApiError(400, "invalid_client", "client must be 1 to 40 letters, digits, dots, dashes, underscores or spaces, like claude-code.");
-      const machine = parseMachine(body.machine);
-      if (!machine) throw new ApiError(400, "invalid_machine", "machine must be this computer's name.");
+      const { access, client, machine } = deviceStartInput(body);
+      const ref = cleanRef(typeof body.ref === "string" ? body.ref : null);
 
       const at = now();
       await deps.store.purgeExpired(at).catch(() => undefined);
@@ -279,7 +317,7 @@ export function createDeviceHandlers(deps: DeviceDeps) {
       const deviceCode = generateDeviceCode();
       const hash = sha256Hex(deviceCode);
       const expiresAt = new Date(at.getTime() + DEVICE_TTL_SEC * 1000);
-      const record: DeviceRecord = { userCode, client, machine, access, status: "pending" };
+      const record: DeviceRecord = { userCode, client, machine, access, ...(ref ? { ref } : {}), status: "pending" };
       await deps.store.insert([
         { identifier: `device:${hash}`, value: JSON.stringify(record), expiresAt },
         { identifier: userCodeIdentifier(userCode), value: hash, expiresAt },
@@ -290,7 +328,7 @@ export function createDeviceHandlers(deps: DeviceDeps) {
         deviceCode,
         userCode,
         verificationUri,
-        verificationUriComplete: `${verificationUri}?code=${userCode}`,
+        verificationUriComplete: `${verificationUri}?code=${userCode}${ref ? `&ref=${ref}` : ""}`,
         expiresIn: DEVICE_TTL_SEC,
         interval: POLL_INTERVAL_SEC,
       });
@@ -365,9 +403,8 @@ export function createDeviceHandlers(deps: DeviceDeps) {
       if (site && site !== "same-origin") throw new ApiError(403, "cross_site", "Approve from the Spooky Particles page.");
       const actor = await requireApprover(req);
       const body = await readJson(req);
-      if (typeof body.approve !== "boolean") throw new ApiError(400, "invalid_request", "approve must be true or false.");
-      const approve = body.approve;
-      const decision = await decide(actor, body.userCode, approve);
+      const { userCode, approve } = deviceApproveInput(body);
+      const decision = await decide(actor, userCode, approve);
       return json({ status: decision.status });
     },
   };

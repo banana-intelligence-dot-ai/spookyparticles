@@ -9,7 +9,7 @@ import { and, eq, gte, inArray } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Actor } from "./actor";
 import { appendAudit } from "./audit";
-import { ApiError } from "./http";
+import { ApiError } from "@/lib/api-error";
 
 export const IGNORED = "incident.ignored";
 export const UNIGNORED = "incident.unignored";

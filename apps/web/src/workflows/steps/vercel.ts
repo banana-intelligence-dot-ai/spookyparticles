@@ -28,6 +28,7 @@ import { syncScheduleJobs } from "@/lib/vercel-watch";
 import { recordProductionDeploys } from "@/lib/commit-outcome";
 import { detectServices } from "@/lib/services/catalog";
 import { billedServices, billingWindow, parseJsonLines, rowsForAccount } from "@/lib/services/billing";
+import { runSpendPace } from "@/lib/spend-pace-store";
 import { setAccountBilling, syncBilledServices, syncProjectBills, syncProjectServices } from "@/lib/services/store";
 import { advanceRefusalProgress, ENV_LIST_REFUSED_AT, EXTERNAL_APIS_REFUSED_AT, isFreshRefusal, OBSERVABILITY_REFUSED_AT, persistNodeRefusal, SCHEDULES_REFUSED_AT, WEB_ANALYTICS_REFUSED_AT, type RefusalProgress } from "@/lib/vercel-refusals";
 import {
@@ -220,7 +221,7 @@ async function syncOneVercelProject(input: ProjectSyncInput) {
   const recent = await guarded(c, () => listDeployments(token, scope, project.id, 20));
   const { production, latest, lastFailure, newestPreview } = chooseDeployments(project, recent);
   if (project.repo) await recordProductionDeploys(userId, `${project.repo.org}/${project.repo.repo}`, recent.filter((d) => d.target === "production").map((d) => ({ id: d.id, state: d.state, createdAt: d.createdAt, sha: d.commit?.sha ?? null })));
-  await syncScheduleJobs({ userId, connectionId: c.id, projectId: project.id, projectName: project.name, scopeId: `${scope.kind}:${scope.id}`, deploymentId: project.cronDeploymentId ?? production?.id ?? null, hasProduction: Boolean(production), schedules: project.schedules ?? [], schedulesKnown: project.schedulesKnown === true });
+  if (!readVercelInstallMeta(c.scopes)) await syncScheduleJobs({ userId, connectionId: c.id, projectId: project.id, projectName: project.name, scopeId: `${scope.kind}:${scope.id}`, deploymentId: project.cronDeploymentId ?? production?.id ?? null, hasProduction: Boolean(production), schedules: project.schedules ?? [], schedulesKnown: project.schedulesKnown === true });
   const lastActivity = latest?.createdAt ?? project.updatedAt;
   const [previous] = await db.select({ attributes: schema.nodes.attributes }).from(schema.nodes).where(and(eq(schema.nodes.userId, userId), eq(schema.nodes.kind, "project"), eq(schema.nodes.externalKey, `vercel:project:${project.id}`))).limit(1);
 
@@ -258,6 +259,7 @@ async function syncOneVercelProject(input: ProjectSyncInput) {
       ...(previous?.attributes.uptime ? { uptime: previous.attributes.uptime } : {}),
       ...(previous?.attributes.errorRate ? { errorRate: previous.attributes.errorRate } : {}),
       ...(previous?.attributes.vercel_bill ? { vercel_bill: previous.attributes.vercel_bill } : {}),
+      ...(previous?.attributes.spend_pace ? { spend_pace: previous.attributes.spend_pace } : {}),
     },
     status: project.paused ? "paused" : production ? "live" : latest ? (githubStateOf(latest.state) ?? null) : "no deployments",
     lastActivityAt: lastActivity ? new Date(lastActivity) : null,
@@ -423,6 +425,8 @@ export async function syncVercelBilling(input: { connectionId: string; userId: s
   await syncBilledServices(c.userId, { key: `${input.scope.kind}:${input.scope.id}`, id: input.scope.id }, billed, period, at);
   const { unassigned, chargedCents } = await syncProjectBills(c.userId, input.scope.id, rows, period, at);
   await setAccountBilling(c.userId, input.accountNodeId, { state: "read", from: period.from, to: period.to, at, unassigned, chargedCents });
+  // Pace rides on the lines just read; a failure here must never fail the billing sync.
+  try { await runSpendPace(c.userId, input.scope.id, rows, Date.now(), { accountNodeId: input.accountNodeId }); } catch (err) { console.error("[vercel] spend pace", (err as Error).message); }
   return { services: billed.length, state: "read" as const };
 }
 

@@ -8,7 +8,7 @@ vi.mock("./email", () => ({ sendEmail: vi.fn().mockResolvedValue({ ok: true }) }
 
 describe("GitHub responders are not human destinations", () => {
   it("falls back to account email when GitHub is the only enabled channel", async () => {
-    const db = { select: () => ({ from: (table: unknown) => ({ where: () => table === schema.alertChannels ? [{ kind: "github", project: "owner/repo" }] : { limit: async () => [{ email: "person@example.com" }] } }) }) };
+    const db = { select: () => ({ from: (table: unknown) => ({ where: () => table === schema.alertChannels ? [{ kind: "github", project: "owner/repo" }] : { limit: async () => [{ email: "person@example.com", emailVerified: true }] } }) }) };
     vi.mocked(getDb).mockReturnValue(db as never);
     expect(await deliverTo("github", "owner/repo", { subject: "Down", text: "Down" })).toEqual({ ok: false, reason: "GitHub jobs are not human alert channels" });
     const result = await deliverToAll("user-1", { subject: "Down", text: "Down" }, "owner/repo");

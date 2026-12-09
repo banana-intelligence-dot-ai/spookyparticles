@@ -2,6 +2,10 @@
 
 You sign in once. Your coding agent does the rest.
 
+To learn why this works, see [the setup.md file an agent can follow](/setup-md).
+
+After a push, see [how to check if a Vercel deployment is live](/check-vercel-deploy-is-live).
+
 1. Go to [spookyparticles.com](https://spookyparticles.com) and sign in.
 2. Give your coding agent this line:
 

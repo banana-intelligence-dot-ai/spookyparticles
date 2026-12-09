@@ -5,12 +5,12 @@ import { xKeysShape, lineChecks, nearIdentical, oauthHeader, parsePostedLog, pla
 const base = { on: true, keysPresent: true, queue: QUEUE, posted: [] as string[], others: [] as string[] | null };
 
 describe("x posts", () => {
-  it("posts daily now that the first post went out clean (Nov 21)", () => {
-    expect(X_POSTING_DAILY).toBe(true);
+  it("posting is paused (D40, Dec 8): nothing posts on any day after the first", () => {
+    expect(X_POSTING_DAILY).toBe(false);
     const day = Date.parse(`${X_FIRST_POST_DAY}T17:05:00Z`);
-    expect(xPostingOn(day)).toBe(true);
-    expect(xPostingOn(day + 86_400_000)).toBe(true);
-    expect(xPostingOn(day + 30 * 86_400_000)).toBe(true);
+    expect(xPostingOn(day + 86_400_000)).toBe(false);
+    expect(xPostingOn(Date.parse("2026-12-09T17:05:00Z"))).toBe(false);
+    expect(xPostingOn(day + 30 * 86_400_000)).toBe(false);
     expect(planXPost({ ...base, on: false })).toMatchObject({ action: "skip", reason: "off" });
   });
 

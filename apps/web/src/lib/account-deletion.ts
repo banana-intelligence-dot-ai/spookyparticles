@@ -3,7 +3,7 @@ import { getDb, schema } from "@/db";
 import type { Actor } from "@/lib/actor";
 import { appendAudit } from "@/lib/audit";
 import { revokeConnection } from "@/lib/connections";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 
 const GRACE_DAYS = 7;
 const CANCEL_CUTOFF_MS = 10 * 60_000;
@@ -21,9 +21,7 @@ export async function scheduleDeletion(actor: Actor, body: { confirmEmail?: unkn
   if (actor.via === "api_key") {
     const [user] = await db.select({ email: schema.user.email }).from(schema.user).where(eq(schema.user.id, actor.userId)).limit(1);
     if (!user) throw new ApiError(404, "not_found", "User not found");
-    if (typeof body?.confirmEmail !== "string" || body.confirmEmail.trim().toLowerCase() !== user.email.trim().toLowerCase()) {
-      throw new ApiError(400, "confirm_email", "Send confirmEmail: the account's email address");
-    }
+    requireDeletionConfirmation(body, user.email);
   }
   const current = await deletionStatus(actor);
   if (current.deletion) return { deletion: current.deletion, revoked: [] };
@@ -34,6 +32,13 @@ export async function scheduleDeletion(actor: Actor, body: { confirmEmail?: unkn
   const [request] = await db.insert(schema.deletionRequests).values({ userId: actor.userId, scheduledFor }).returning();
   await appendAudit({ actor: actor.label, userId: actor.userId, action: "account.deletion_scheduled", target: `user:${actor.userId}`, after: { requestId: request.id, scheduledFor: scheduledFor.toISOString(), connectionsRevoked: revoked.length } });
   return { deletion: { id: request.id, status: request.status, scheduledFor }, revoked };
+}
+
+/** The bearer-key confirmation check shared by the deletion handler and discovery schema. */
+export function requireDeletionConfirmation(body: { confirmEmail?: unknown } | null, email: string): void {
+  if (typeof body?.confirmEmail !== "string" || body.confirmEmail.trim().toLowerCase() !== email.trim().toLowerCase()) {
+    throw new ApiError(400, "confirm_email", "Send confirmEmail: the account's email address");
+  }
 }
 
 export async function cancelDeletion(actor: Actor) {

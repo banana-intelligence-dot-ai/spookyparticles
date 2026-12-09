@@ -46,7 +46,7 @@ export function SignInWays({
       </p>
       {needsVercel ? (
         <div className="mb-5">
-          <p className="mb-3 text-[14px] text-fg-2">Vercel is becoming the only way to sign in. Add it now so you keep access.</p>
+          <p className="mb-3 text-[14px] text-fg-2">Add Vercel as another way to sign in to this account.</p>
           <button type="button" className={buttonStyles.secondary} disabled={linkingVercel} onClick={addVercel}>
             {linkingVercel ? "Redirecting…" : "Add Vercel"}
           </button>

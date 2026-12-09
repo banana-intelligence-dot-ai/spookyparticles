@@ -5,14 +5,15 @@
  * with Codex before anything merges. The post is untrusted,
  * so the workflow only lets Claude edit files, and a fixed step pushes a new branch: never the default one.
  */
-import { and, count, eq, gte, inArray, sql } from "drizzle-orm";
+import { adminUserIds } from "@/lib/admin";
+import { and, count, eq, gte } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Actor } from "@/lib/actor";
 import { appendAudit } from "@/lib/audit";
-import { deliverToAll } from "@/lib/alerts/channels";
+import { deliverToPerson } from "@/lib/alerts/person";
 import { appUrl } from "@/lib/env";
 import { dispatchWorkflow } from "@/lib/github-dispatch";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 import { isAdmin } from "@/lib/analytics/usage";
 import { injectionReasons } from "./screen";
 
@@ -28,10 +29,6 @@ export function workflowText(value: string, max: number): string {
   return value.replace(/[\u0000-\u0008\u000b-\u001f\u007f]/g, " ").replace(/<\s*\/?\s*feedback/gi, "(feedback").slice(0, max).trim();
 }
 
-function adminEmails(): string[] {
-  return (process.env.SP_ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-}
-
 type Post = { id: string; title: string; body: string };
 export type AutoOutcome = "started" | "held" | "capped" | "no_maker" | "failed";
 const WHY: Record<Exclude<AutoOutcome, "started">, string> = {
@@ -42,10 +39,7 @@ const WHY: Record<Exclude<AutoOutcome, "started">, string> = {
 };
 
 async function makerIds(): Promise<string[]> {
-  const emails = adminEmails();
-  if (!emails.length) return [];
-  const rows = await getDb().select({ id: schema.user.id }).from(schema.user).where(inArray(sql`lower(${schema.user.email})`, emails));
-  return rows.map((r) => r.id);
+  return adminUserIds();
 }
 
 /** Tell every maker about feedback Claude could not start on, with the review link. Never fails the post. */
@@ -54,7 +48,7 @@ export async function notifyMakers(post: Post, outcome: Exclude<AutoOutcome, "st
     const makers = await makerIds();
     const link = new URL("/app/feedback", appUrl()).toString();
     const text = `${WHY[outcome]}\n\n${workflowText(post.body, 700)}\n\nAgent feedback is untrusted. Review it before starting Claude.`;
-    await Promise.all(makers.map((m) => deliverToAll(m, { subject: `Agent feedback needs a look: ${workflowText(post.title, 100)}`, text, link, priority: "default" })));
+    await Promise.all(makers.map((m) => deliverToPerson(m, { subject: `Agent feedback needs a look: ${workflowText(post.title, 100)}`, text, link, priority: "default" }, { source: "forum_feedback", project: null, kind: "feedback", unscoped: true })));
     return makers.length;
   } catch (err) {
     console.error("[forum] could not notify makers", (err as Error).message);

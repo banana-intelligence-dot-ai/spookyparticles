@@ -2,6 +2,17 @@
 import { touch } from "@/lib/analytics/client";
 import { useState } from "react";
 
+export async function copyPrompt(prompt: string, writeText: (text: string) => Promise<void> = (text) => navigator.clipboard.writeText(text)): Promise<"copied" | "failed"> {
+  try {
+    await writeText(prompt);
+  } catch {
+    void touch("setup_prompt_copied", { ok: false });
+    return "failed";
+  }
+  void touch("setup_prompt_copied", { ok: true });
+  return "copied";
+}
+
 /**
  * The second way in: one prompt the visitor pastes into their coding agent. The pill shows the
  * prompt it copies (truncated on wide screens, whole on phones). If the browser blocks the
@@ -10,16 +21,9 @@ import { useState } from "react";
 export function PastePrompt({ prompt }: { prompt: string }) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(prompt);
-    } catch {
-      touch("setup_prompt_copied", { ok: false });
-      setStatus("failed");
-      return;
-    }
-    touch("setup_prompt_copied", { ok: true });
-    setStatus("copied");
-    setTimeout(() => setStatus("idle"), 1500);
+    const next = await copyPrompt(prompt);
+    setStatus(next);
+    if (next === "copied") setTimeout(() => setStatus("idle"), 1500);
   };
   return (
     <div className="paste">

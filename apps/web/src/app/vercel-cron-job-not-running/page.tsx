@@ -1,22 +1,21 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import type { Metadata } from "next";
+import { buttonStyles } from "@/components/ui";
+import { vercelIntegrationConfig } from "@/lib/env";
+import { vercelInstallStartUrl } from "@/lib/vercel-install-url";
 import { LegalPage } from "../terms/legal-page";
+import { FAQ } from "./faq";
 
-const TITLE = "Vercel cron job not running: fixes";
+const TITLE = "Vercel cron job not running: causes";
 const DESCRIPTION =
-  "Fix a Vercel cron job that is not running by checking production, route path, schedule limits, CRON_SECRET, logs, firewall rules, and build output.";
+  "Why a Vercel cron job isn't running: preview deployments, plan limits, UTC, CRON_SECRET, redirects, timeouts. Add one line so you hear next time.";
 
 export const metadata: Metadata = {
   title: TITLE,
   description: DESCRIPTION,
   alternates: { canonical: "/vercel-cron-job-not-running" },
 };
-
-const FAQ = [
-  ["Why is my Vercel cron job not running?", "Check that the job is on a production deployment, its path matches a deployed route, the schedule and plan limits permit the run, and CRON_SECRET matches the Authorization header. Then check for redirects, cached responses, WAF rules, or a build that did not register the job."],
-  ["Where does Spooky fit?", "Spooky finds Vercel cron jobs and alerts you when a run is missed or fails, and again when it recovers. Where it can't read the project's request history on Vercel, one check-in line in the job turns watching on. It tells your coding agent what broke, and the agent proposes the fix."],
-];
 
 const jsonLd = [
   {
@@ -29,10 +28,15 @@ const jsonLd = [
 /** Source text in content/vercel-cron-job-not-running.md. Keep FAQ in step with it. */
 export default function VercelCronJobNotRunningPage() {
   const md = readFileSync(path.join(process.cwd(), "content/vercel-cron-job-not-running.md"), "utf8");
+  const installEnabled = Boolean(vercelIntegrationConfig());
+  const installUrl = vercelInstallStartUrl("h7");
+  const answer = installEnabled
+    ? md.replace("Paste this into your coding agent:", `[Install on Vercel](${installUrl})\n\nPaste this into your coding agent:`)
+    : md;
   return (
     <>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
-      <LegalPage markdown={md} />
+      <LegalPage markdown={answer} afterTitle={installEnabled ? <div className="mb-5 flex flex-wrap items-center gap-3"><a href={installUrl} className={buttonStyles.primary}>Install on Vercel</a><span>Watches every cron in your Vercel projects.</span></div> : null} />
     </>
   );
 }

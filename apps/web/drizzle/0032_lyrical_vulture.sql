@@ -1,0 +1,1 @@
+ALTER TABLE "checkin_jobs" ADD COLUMN "schedule_changed_at" timestamp with time zone;

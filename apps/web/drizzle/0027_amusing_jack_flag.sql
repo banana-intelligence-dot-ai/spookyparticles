@@ -1,0 +1,1 @@
+ALTER TABLE "checkin_pings" ADD COLUMN "env" text;

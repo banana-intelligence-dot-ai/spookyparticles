@@ -12,7 +12,7 @@ import { track } from "@/lib/analytics/server";
 import { appendAudit } from "@/lib/audit";
 import { parseMasterKey } from "@/lib/crypto";
 import { appUrl } from "@/lib/env";
-import { deliverToAll } from "./channels";
+import { deliverToPerson } from "./person";
 import { alertMuted } from "../mutes";
 
 /** Failures older than this at first sight are history, not news. */
@@ -31,6 +31,7 @@ export type DeployFailure = {
   inspectorUrl: string | null;
   url: string | null;
   alarm?: { check: string; note: string | null } | null;
+  notice?: { subject: string; note: string };
 };
 
 export const alertKey = (f: Pick<DeployFailure, "deploymentId">) => `deploy_failed:${f.deploymentId}`;
@@ -39,6 +40,27 @@ const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", 
 
 /** Subject and both bodies. Pure, so the words can be tested and read in the repo. */
 export function renderDeployFailed(f: DeployFailure, opts: { todayUrl: string; unsubscribeUrl: string }) {
+  if (f.notice) {
+    const links = [
+      f.inspectorUrl ? `Open the workflow on GitHub: ${f.inspectorUrl}` : null,
+      `Open on Spooky Particles: ${opts.todayUrl}`,
+    ].filter((line): line is string => line !== null);
+    const text = [
+      f.notice.note,
+      "",
+      ...links,
+      "",
+      "Spooky Particles changed nothing.",
+      "Replies to this address are not read; write to hello@spookyparticles.com.",
+      `Stop these emails: ${opts.unsubscribeUrl}`,
+    ].join("\n");
+    const html = `<!doctype html><html><body style="margin:0;padding:24px;background:#0c0d0f;color:#e6e7e9;font:15px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif">
+<p style="margin:0 0 16px">${escapeHtml(f.notice.note)}</p>
+<p style="margin:0 0 16px">${f.inspectorUrl ? `<a href="${escapeHtml(f.inspectorUrl)}" style="color:#e6e7e9">Open the workflow on GitHub</a> &nbsp;·&nbsp; ` : ""}<a href="${escapeHtml(opts.todayUrl)}" style="color:#e6e7e9">Open on Spooky Particles</a></p>
+<p style="margin:0;color:#6f7177;font-size:13px">Spooky Particles changed nothing. Replies to this address are not read; write to hello@spookyparticles.com.<br><a href="${escapeHtml(opts.unsubscribeUrl)}" style="color:#6f7177">Stop these emails</a></p>
+</body></html>`;
+    return { subject: f.notice.subject, text, html };
+  }
   const short = f.project.split("/").pop() ?? f.project;
   const subject = f.alarm ? `${short}: alarm, ${f.alarm.check}` : `${short}: ${f.environment} deploy failed on ${f.host}`;
   const when = f.at ? new Date(f.at).toUTCString() : "just now";
@@ -138,7 +160,7 @@ export async function notifyDeployFailed(userId: string, f: DeployFailure, nowMs
       .returning({ id: schema.alerts.id });
     if (!row) return "skipped";
 
-    const results = await deliverToAll(userId, { ...rendered, priority: "high" }, f.project);
+    const results = await deliverToPerson(userId, { ...rendered, priority: "high" }, { source: f.host.startsWith("GitHub Actions") ? f.notice ? "github_workflow_inactivity" : "github_workflow_failure" : "vercel_deploy_failure", project: f.project, kind: "deploy_failed" });
     const sent = results.some((r) => r.ok);
     await db
       .update(schema.alerts)

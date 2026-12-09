@@ -7,7 +7,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Actor } from "./actor";
 import { claimFor, claimsFor } from "./claims";
-import { ApiError } from "./http";
+import { ApiError } from "@/lib/api-error";
 import { pageGithub } from "./pager";
 import { routingStatus } from "./break-guide";
 
@@ -38,12 +38,15 @@ export function sendMessage(result: { ok: boolean; reason?: string }): SendResul
 
 export async function sendToAgent(actor: Actor, input: SendInput, nowMs = Date.now()): Promise<SendResult> {
   const { project, what, jobId } = sendInput(input);
-  const claim = claimFor(await claimsFor(actor.userId, nowMs), project);
-  if (claim) return { sent: false, message: `Already taken. ${routingStatus("deploy_failed", claim, nowMs).text.replace(/^Sent to your agents\. /, "")}` };
   let job: string | null = null;
+  // The job first: a named job that is gone is a 404 even when the project is claimed, never a project-wide fix.
+  // A log_only job still sends: a person pressed the button.
   if (jobId) {
     const [row] = await getDb().select({ id: schema.checkinJobs.id }).from(schema.checkinJobs).where(and(eq(schema.checkinJobs.id, jobId), eq(schema.checkinJobs.userId, actor.userId))).limit(1);
-    job = row?.id ?? null;
+    if (!row) throw new ApiError(404, "job_not_found", "No job with that ID. Use list_jobs to find it, or send without a job ID.");
+    job = row.id;
   }
+  const claim = claimFor(await claimsFor(actor.userId, nowMs), project);
+  if (claim) return { sent: false, message: `Already taken. ${routingStatus("deploy_failed", claim, nowMs).text.replace(/^Sent to your agents\. /, "")}` };
   return sendMessage(await pageGithub(actor.userId, { id: job ?? `break:${project.toLowerCase()}`, name: what, project }, what, actor.label));
 }

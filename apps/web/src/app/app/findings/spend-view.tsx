@@ -18,7 +18,7 @@ import { isRunning, type Connection } from "../connection-model";
 import { FINDING_LABEL, absoluteTime, plural, relativeTime, shortDate, type Finding, type FindingStatus, type Findings, type Spend, type Subscription } from "../data-model";
 import { inboxNamer, type ActivityReport, type Notice } from "../project-model";
 import { ScopeControl } from "../scope-control";
-import { cadenceNote, canGo, dueDate, dueItems, money, roundMoney, repoLabeler, rowTrailer, scopeOf, viewFacets, viewSpend, type ScopeOverrides } from "../spend-model";
+import { cadenceNote, canGo, isSpendPace, spendPaceOpen, dueDate, dueItems, money, roundMoney, repoLabeler, rowTrailer, scopeOf, viewFacets, viewSpend, type ScopeOverrides } from "../spend-model";
 import { DueStrip, VendorBars } from "./spend-charts";
 
 const GMAIL_START = "/api/connect/gmail/start?next=/app/findings";
@@ -166,6 +166,9 @@ export function SpendScreen({
   const hasSpend = Boolean(spend && spend.subscriptions.length);
   const [filters, setFilters] = useSpendFilters();
   const shown = useMemo(() => (spend ? filterSpend(spend, filters) : null), [spend, filters]);
+  // Spend pace comes from the Vercel bill, not the inbox, so it shows with or without receipts.
+  const paceAll = useMemo(() => (findings ?? []).filter(isSpendPace), [findings]);
+  const pace = useMemo(() => spendPaceOpen(paceAll), [paceAll]);
 
   return (
     <>
@@ -185,6 +188,14 @@ export function SpendScreen({
       </header>
       {error ? <ErrorLine message={error} /> : null}
       {loading ? <p className="text-[16px] text-fg-2">Loading…</p> : null}
+
+      {!loading && paceAll.length ? (
+        <Section id="pace-title" title="Vercel spend pace" question="A day that cost far more than the week before it, per project, from your Vercel bill. Each one names the biggest metered line.">
+          {pace.length ? null : <p className="text-[14px] text-fg-2">Nothing open right now.</p>}
+          {/* Kept when every one is marked wrong, so each still has its Undo. */}
+          <FindingList findings={paceAll} going={pace} now={now} onMark={onMark} />
+        </Section>
+      ) : null}
 
       {!loading && !inboxes.length ? (
         <Empty
@@ -552,7 +563,7 @@ function SpendBody({
         }
       >
         {going.length ? (
-          <FindingList findings={shownFindings} going={going} now={now} onMark={onMark} />
+          <FindingList findings={shownFindings.filter((f) => !isSpendPace(f))} going={going} now={now} onMark={onMark} />
         ) : (
           <p className="text-[14px] text-fg-2">Nothing looks unused or doubled{on ? " here" : " right now"}.</p>
         )}
@@ -764,7 +775,8 @@ const confidenceWord = (c: number) => `confidence: ${c >= 0.9 ? "high" : c >= 0.
 function FindingList({ findings, going, now, onMark }: { findings: Finding[]; going: Finding[]; now: number; onMark: Mark }) {
   const [local, setLocal] = useState<Record<string, FindingStatus>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
-  const [showWrong, setShowWrong] = useState(false);
+  // With nothing open, the ones marked wrong are all there is: show them, each with its Undo.
+  const [showWrong, setShowWrong] = useState(!going.length);
   const status = (f: Finding) => local[f.id] ?? f.status;
   // A row marked wrong here stays put, struck through, until the next load: nothing jumps.
   const rows = going.length ? going : [];
@@ -783,11 +795,13 @@ function FindingList({ findings, going, now, onMark }: { findings: Finding[]; go
 
   return (
     <>
-      <ul className={`overflow-hidden ${surface}`}>
-        {rows.map((f) => (
-          <FindingRow key={f.id} f={f} status={status(f)} error={errors[f.id]} now={now} onMark={(s) => mark(f, s)} />
-        ))}
-      </ul>
+      {rows.length ? (
+        <ul className={`overflow-hidden ${surface}`}>
+          {rows.map((f) => (
+            <FindingRow key={f.id} f={f} status={status(f)} error={errors[f.id]} now={now} onMark={(s) => mark(f, s)} />
+          ))}
+        </ul>
+      ) : null}
       {dismissed.length ? (
         <>
           <button
@@ -831,6 +845,7 @@ function FindingRow({
   const panelId = `evidence-${f.id}`;
   const host = f.actionUrl ? f.actionUrl.replace(/^https?:\/\/(www\.)?/, "").split("/")[0] : null;
   const wrong = status === "dismissed";
+  const pace = isSpendPace(f);
 
   return (
     <li className={`border-b border-line-1 px-4 py-4 last:border-b-0 sm:px-5 ${wrong ? "opacity-60" : ""}`}>
@@ -838,7 +853,7 @@ function FindingRow({
         <div className="min-w-0">
           <h3 className={`text-[16px] leading-[1.35] font-medium text-balance text-fg ${wrong ? "line-through decoration-fg-3" : ""}`}>{f.title}</h3>
           <p className="mt-1 text-[12px] text-fg-2" title={`Confidence ${Math.round(f.confidence * 100)}%`}>
-            {[FINDING_LABEL[f.kind], n ? `${plural(n, "receipt", "receipts")}${ev.inbox ? ` in ${ev.inbox}` : ""}` : null, ev.repo && ev.lastActivityAt ? `last push ${relativeTime(ev.lastActivityAt, now)}` : null, confidenceWord(f.confidence)]
+            {[FINDING_LABEL[f.kind], pace ? "Vercel billing" : null, n ? `${plural(n, "receipt", "receipts")}${ev.inbox ? ` in ${ev.inbox}` : ""}` : null, ev.repo && ev.lastActivityAt ? `last push ${relativeTime(ev.lastActivityAt, now)}` : null, confidenceWord(f.confidence)]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -846,7 +861,7 @@ function FindingRow({
         {f.amountCents !== null ? (
           <p className="num shrink-0 text-right font-mono text-[16px] text-fg">
             {money(f.amountCents, f.currency)}
-            <span className="text-[12px] text-fg-3">/mo</span>
+            <span className="text-[12px] text-fg-3">{pace && f.kind !== "spend_share" ? "/day" : "/mo"}</span>
           </p>
         ) : null}
       </div>
@@ -882,7 +897,7 @@ function FindingRow({
       {error ? <p className="mt-2 text-[14px] text-red">{error}</p> : null}
 
       <div className="mt-2 flex flex-wrap items-center gap-x-1 gap-y-1">
-        {n || ev.repo ? (
+        {!pace && (n || ev.repo) ? (
           <button
             type="button"
             aria-expanded={open}

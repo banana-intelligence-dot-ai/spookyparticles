@@ -38,3 +38,5 @@ The error search gives you production requests to investigate. The trace follows
 Spooky watches deploys and whether the site answers, and tells you when one goes wrong. Cron jobs and server errors need readable Vercel request history, or a check-in for a cron job.
 
 To set it up, follow the [quickstart](/docs/quickstart) or choose one of the four monitoring guides above.
+
+How the whole loop works, from break to green check: [the fix loop](/fix-loop).

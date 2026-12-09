@@ -1,37 +1,58 @@
 "use client";
 /**
- * First run on Now: GitHub and Vercel until each has finished a first sync. The coding agent is not a
- * step here: the agent banner over every app page asks for it until one is connected. After the first source syncs, only the source step that is left shows. Gmail is not a
- * setup step; an inbox is an optional extra in Settings. A connection
- * that stops later becomes a row in the open list. Reads the same /api/v1/connections data
- * as Settings.
+ * First run on Now: connect a host, watch any URL, or paste the agent setup line; a synced host or a first job finishes
+ * setup. Installing on GitHub is the optional third step, for the fix job. The coding agent is not a step here: the agent banner
+ * over every app page asks for it until one is connected. Gmail is not a setup step; an inbox is an
+ * optional extra in Settings. A connection that stops later becomes a row in the open list. Reads the
+ * same /api/v1/connections data as Settings.
  */
 import Link from "next/link";
 import { useState, type ReactNode } from "react";
 import { Meter, SectionTitle, buttonStyles, surface } from "@/components/ui";
+import { SETUP_PROMPT } from "./agents/connect-agent";
 import { ConnectionState } from "./connection-state";
+import { CopyForAgent } from "./copy-for-agent";
 import { authClient } from "@/lib/auth-client";
+import { SETUP_HOSTS } from "@/lib/setup-status";
 import { connectError, isSynced, progressLine, runningPercent, type Connection } from "./connection-model";
 
 const GITHUB_START = "/api/connect/github/start?next=/app";
 const GMAIL_START = "/api/connect/gmail/start?next=/app";
 /** The Vercel connect form lives in Settings; ?vercel=open opens it. */
 const VERCEL_START = "/app/settings?vercel=open#vercel";
+/** Add a job, opened as Add a URL: a URL alone makes a load-only page check (#105). */
+export const URL_START = "/app/jobs?add=page";
 /** The Agents page opens its connect form (the setup prompt to paste) on ?connect=1. */
 export const AGENT_START = "/app/agents?connect=1";
 
 const live = (list: Connection[], provider: Connection["provider"]) => list.filter((c) => c.provider === provider && c.status !== "revoked");
 
-/** The connection that best represents a provider: active first, then errored. */
-function pick(list: Connection[], provider: Connection["provider"]): Connection | null {
-  const mine = live(list, provider);
-  return mine.find((c) => c.status === "active") ?? mine[0] ?? null;
+/**
+ * Setup is done with one watched job, or any active connection to a host that finished its first read.
+ * With several Vercel connections, any one synced counts, not just the newest. GitHub never holds it up.
+ */
+export function onboardingComplete(list: Connection[], jobs = 0): boolean {
+  if (jobs > 0) return true;
+  return list.some((c) => (SETUP_HOSTS as readonly string[]).includes(c.provider) && isSynced(c));
 }
 
-export function onboardingComplete(list: Connection[]): boolean {
-  const gh = pick(list, "github");
-  const vc = pick(list, "vercel");
-  return Boolean(gh && vc && isSynced(gh) && isSynced(vc));
+/** The check a new sign-up came for, read from the link tag they first arrived with. */
+export type CheckKind = "json" | "feed" | "page";
+
+/** Only a check page's tag (seo-...) names a kind; anything else names nothing. */
+export function arrivalCheckKind(ref: string | null | undefined): CheckKind | null {
+  if (!ref || !ref.startsWith("seo-")) return null;
+  if (ref.includes("json")) return "json";
+  if (ref.includes("feed") || ref.includes("rss")) return "feed";
+  if (ref.includes("page") || ref.includes("link") || ref.includes("uptime")) return "page";
+  return null;
+}
+
+const GOAL_WORDS: Record<CheckKind, string> = { json: "a JSON endpoint", feed: "a feed", page: "a page" };
+
+/** The agent setup line, with the check they came for appended. */
+export function goalPrompt(kind: CheckKind): string {
+  return `${SETUP_PROMPT} Then watch ${GOAL_WORDS[kind]} at <URL I give you>.`;
 }
 
 type StepState = "todo" | "syncing" | "done" | "errored";
@@ -147,7 +168,7 @@ const GITHUB_NOTICE: Record<string, string> = {
   confirm: "Add the GitHub account that made the install to finish. Signing in to it only proves the install is yours; the install then links on its own.",
 };
 
-export function Onboarding({ connections, params, now, agents = null }: { connections: Connection[]; params: URLSearchParams; now: number; agents?: number | null }) {
+export function Onboarding({ connections, params, now, agents = null, goal = null }: { connections: Connection[]; params: URLSearchParams; now: number; agents?: number | null; goal?: CheckKind | null }) {
   const [linking, setLinking] = useState(false);
   const gh = live(connections, "github");
   const vc = live(connections, "vercel");
@@ -155,14 +176,9 @@ export function Onboarding({ connections, params, now, agents = null }: { connec
   const vcState = stepState(connections, "vercel");
   const ghActive = gh.some((c) => c.status === "active");
   const vcActive = vc.some((c) => c.status === "active");
-  const synced = [ghState === "done", vcState === "done"].filter(Boolean).length;
-  // Once one source has synced, the card shrinks to the step that is left; the synced one lives in Settings.
-  const showGithub = !(synced === 1 && ghState === "done");
-  const showVercel = !(synced === 1 && vcState === "done");
   // Until an agent is connected, the banner above the page holds the one primary button (Connect with an agent),
   // so these steps step back to secondary.
   const showAgent = agents === 0;
-  const sources = [gh.some(isSynced), vc.some(isSynced)].filter(Boolean).length;
   // After any first sync, steps drop their per-account rows to one line; the accounts live in Settings.
   const compact = [...gh, ...vc].some(isSynced);
   const brief = (list: Connection[], full: string): ReactNode => {
@@ -190,7 +206,7 @@ export function Onboarding({ connections, params, now, agents = null }: { connec
 
   return (
     <section aria-labelledby="setup-title" className="mb-12">
-      <SectionTitle id="setup-title" count={`${sources} of 2 synced`}>
+      <SectionTitle id="setup-title">
         Setup
       </SectionTitle>
 
@@ -207,35 +223,72 @@ export function Onboarding({ connections, params, now, agents = null }: { connec
       ) : null}
 
       <div className={surface}>
-        <ol>
-          {showGithub ? (
-            <Step
-              state={ghState}
-              title="GitHub"
-              note={brief(gh, "You choose the repos on GitHub. Spooky reads them and can start your fix job.")}
-              accounts={compact ? undefined : gh}
-              now={now}
-              action={
-                <a href={GITHUB_START} className={ghActive ? buttonStyles.ghost : showAgent ? buttonStyles.secondary : buttonStyles.primary}>
-                  {ghActive ? "Add another" : "Install on GitHub"}
-                </a>
-              }
-            />
-          ) : null}
-          {showVercel ? (
-            <Step
-              state={vcState}
-              title="Vercel"
-              note={brief(vc, "Read-only. Projects, deploys and schedules join the map.")}
-              accounts={compact ? undefined : vc}
-              now={now}
-              action={
-                <Link href={VERCEL_START} className={vcActive ? buttonStyles.ghost : ghActive && !showAgent ? buttonStyles.primary : buttonStyles.secondary}>
-                  {vcActive ? "Add another" : "Connect Vercel"}
+        {goal ? (
+          // The check they came for, while the account has no jobs. The agent does it first (D2); the form is the fallback.
+          <div className="flex flex-col gap-3 border-b border-line-1 px-4 py-5 sm:flex-row sm:items-center sm:justify-between sm:gap-4 sm:px-6">
+            <p className="min-w-0 text-[16px] leading-[1.3] font-medium text-balance text-fg">You came to watch {GOAL_WORDS[goal]}.</p>
+            <CopyForAgent
+              prompt={goalPrompt(goal)}
+              label="Have your agent do it"
+              button="font-medium bg-accent text-accent-ink hover:brightness-110"
+              className="shrink-0 sm:-my-1.5"
+            >
+              {goal === "json" ? (
+                <Link href={`/app/jobs?add=${goal}`} className="text-[14px] text-fg-2 underline decoration-line-3 underline-offset-4 hover:text-fg hover:decoration-fg">
+                  Or add it here
                 </Link>
-              }
-            />
-          ) : null}
+              ) : null}
+            </CopyForAgent>
+          </div>
+        ) : null}
+        <ol>
+          <Step
+            state={vcState}
+            title="Connect a host"
+            note={brief(vc, "Vercel, read-only. Projects, deploys and schedules join the map.")}
+            accounts={compact ? undefined : vc}
+            now={now}
+            action={
+              <Link href={VERCEL_START} className={vcActive ? buttonStyles.ghost : showAgent ? buttonStyles.secondary : buttonStyles.primary}>
+                {vcActive ? "Add another" : "Connect Vercel"}
+              </Link>
+            }
+          />
+          <Step
+            state="todo"
+            title="Or watch any URL"
+            note="Any site, on any host. Spooky loads it on a schedule and tells you when it stops answering."
+            now={now}
+            action={
+              <Link href={URL_START} className={buttonStyles.secondary}>
+                Add a URL
+              </Link>
+            }
+          />
+          <Step
+            state="todo"
+            title="Or have your agent set it up"
+            note="Paste one line into your coding agent. It adds check-ins and checks on any host."
+            now={now}
+            action={<CopyForAgent prompt={SETUP_PROMPT} label="Copy the setup line" button={buttonStyles.secondary} />}
+          />
+          <Step
+            state={ghState}
+            title={
+              <>
+                Install on GitHub so your agent can fix
+                <span className="ml-2 align-baseline font-mono text-[12px] font-normal text-fg-3">Optional</span>
+              </>
+            }
+            note={brief(gh, "Setup is done without it. The fix job needs it: you choose the repos on GitHub, and Spooky can start your fix workflow there.")}
+            accounts={compact ? undefined : gh}
+            now={now}
+            action={
+              <a href={GITHUB_START} className={ghActive ? buttonStyles.ghost : buttonStyles.secondary}>
+                {ghActive ? "Add another" : "Install on GitHub"}
+              </a>
+            }
+          />
         </ol>
       </div>
     </section>

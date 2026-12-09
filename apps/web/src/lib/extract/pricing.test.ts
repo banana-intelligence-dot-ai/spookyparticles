@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { costCents } from "./pricing";
+import { costCents, tokenValueUsd, tokenValueUsdForModels } from "./pricing";
 
 describe("costCents", () => {
   it("prices all three token classes for each model", () => {
@@ -16,5 +16,24 @@ describe("costCents", () => {
 
   it("uses Haiku's long-context rate over 100,000 prompt tokens", () => {
     expect(costCents({ model: "claude-haiku-5-5", inputTokens: 100_001, outputTokens: 10_000, cacheReadTokens: 0 })).toBe(8);
+  });
+});
+
+describe("tokenValueUsd", () => {
+  it("prices cache reads and writes separately without rounding up to a cent", () => {
+    expect(tokenValueUsd({ model: "claude-opus-5-5", inputTokens: 100_000, outputTokens: 100_000, cacheReadTokens: 100_000, cacheWriteTokens: 100_000 })).toBe(2.92);
+  });
+
+  it("does not guess a dollar value for a model outside the price table", () => {
+    expect(tokenValueUsd({ model: "gpt-5.6-sol", inputTokens: 100_000, outputTokens: 100_000, cacheReadTokens: 100_000, cacheWriteTokens: 0 })).toBeNull();
+  });
+
+  it("sums known models separately and treats unknown models as no value", () => {
+    expect(tokenValueUsdForModels([
+      { model: "claude-haiku-5-5", inputTokens: 100_000, outputTokens: 100_000, cacheReadTokens: 100_000, cacheWriteTokens: 100_000 },
+      { model: "claude-opus-5-5", inputTokens: 0, outputTokens: 200_000, cacheReadTokens: 0, cacheWriteTokens: 0 },
+      { model: "future-model", inputTokens: 100_000, outputTokens: 100_000, cacheReadTokens: 100_000, cacheWriteTokens: 100_000 },
+    ])).toBe(4.3675);
+    expect(tokenValueUsdForModels([{ model: "future-model", inputTokens: 1, outputTokens: 1, cacheReadTokens: 1, cacheWriteTokens: 1 }])).toBeNull();
   });
 });

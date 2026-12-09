@@ -9,6 +9,14 @@ const base = (over: Partial<CatchInput>): CatchInput => ({ alerts: [], events: [
 const alert = (kind: string, key: string, at: string, payload: Record<string, unknown> = {}) => ({ kind, key, payload, createdAt: t(at), sentAt: t(at) });
 
 describe("buildCatches", () => {
+  it("caps the list at the limit but counts the whole window in the summary", () => {
+    const alerts = ["a", "b", "c"].map((j, i) => alert("job_quiet", `job_quiet:${j}:1:x`, `10T0${i + 1}:00:00`, { jobId: j, job: j, project: "n8peace/app" }));
+    const capped = buildCatches(base({ alerts }), NOW, 2);
+    expect(capped.catches).toHaveLength(2);
+    expect(capped.summary.caught).toBe(3);
+    expect(buildCatches(base({ alerts }), NOW, Infinity).catches).toHaveLength(3);
+  });
+
   it("folds repeated quiet alerts into one job catch, closed by the recovery", () => {
     const r = buildCatches(base({ alerts: [
       alert("job_quiet", "job_quiet:j1:1:a", "10T08:00:00", { jobId: "j1", job: "nightly", project: "n8peace/app" }),

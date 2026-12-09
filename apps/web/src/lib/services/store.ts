@@ -3,7 +3,7 @@ import { getDb, schema } from "@/db";
 import type { Actor } from "@/lib/actor";
 import { appendAudit } from "@/lib/audit";
 import { upsertEdge, upsertNode } from "@/lib/graph";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 import { BILLING_CALL, billByProject, type Bill, type BilledService, type ChargeRow } from "./billing";
 import { SERVICE_CATALOG } from "./catalog";
 import { chosenCost, mergeBilling, readCosts, recordCost } from "./cost";

@@ -24,6 +24,49 @@ describe("job settings PATCH diff", () => {
     value.owner = "new owner";
     expect(buildSettingsPatch(original, value, false)).toEqual({ owner: "new owner" });
   });
+
+  it("keeps list rules intact when editing and saving a job", () => {
+    const probe = { url: "https://example.com/outcome", expect: [
+      { path: "stories.*.visual_count", op: "share" as const, where: { op: "gte" as const, value: 3 }, value: 0.7 },
+      { path: "stories.*.at", op: "max_age_hours" as const, value: 24 },
+      { path: "lines.*", op: "unique" as const },
+      { path: "stories.*", op: "count" as const, cmp: "gte" as const, value: 2 },
+    ] };
+    const job = { ...original, probe };
+    const value = settingsFromJob(job);
+    expect(buildSettingsPatch(job, value, true)).toEqual({});
+    value.rules[0].value = "0.8";
+    expect(buildSettingsPatch(job, value, true).probe).toEqual({ ...probe, expect: [{ ...probe.expect[0], value: 0.8 }, ...probe.expect.slice(1)] });
+  });
+
+  it("round-trips string rule values exactly", () => {
+    const job: StoredJobSettings = { ...original, probe: { url: "https://example.com/outcome", expect: [
+      { path: "items.*.code", op: "share", where: { op: "eq", value: "1" }, value: 0.7 },
+      { path: "code", op: "eq", value: "1" },
+    ] } };
+    expect(buildSettingsPatch(job, settingsFromJob(job), true)).toEqual({});
+  });
+
+  it("rejects blank and out-of-range share thresholds and hours", () => {
+    for (const [op, values] of [["share", ["", " ", "-0.1", "1.1"]], ["max_age_hours", ["", "0", "8761"]], ["newest_within_hours", ["", "0", "8761"]]] as const) {
+      for (const entered of values) {
+        const value = emptyJobSettings("UTC");
+        value.probeUrl = "https://example.com/outcome";
+        value.schedule = "0 12 * * *";
+        value.rules = [{ path: "items.*", op, value: entered, whereOp: "exists" }];
+        expect(() => buildSettingsInput(value)).toThrow();
+      }
+    }
+  });
+
+  it("rejects a blank count threshold", () => {
+    for (const entered of ["", " "]) {
+      const value = emptyJobSettings("UTC");
+      value.probeUrl = "https://example.com/outcome";
+      value.rules = [{ path: "items.*", op: "count", cmp: "gte", value: entered }];
+      expect(() => buildSettingsInput(value)).toThrow("Count threshold");
+    }
+  });
 });
 
 describe("probe rule descriptions", () => {
@@ -33,6 +76,22 @@ describe("probe rule descriptions", () => {
 
   it("describes gte as at least", () => {
     expect(describeProbeRule({ path: "sentCount", op: "gte", value: 1 })).toBe("sentCount at least 1");
+  });
+
+  it("describes every list rule", () => {
+    expect(describeProbeRule({ path: "stories.*.visual_count", op: "share", where: { op: "gte", value: 3 }, value: 0.7 })).toContain("70%");
+    expect(describeProbeRule({ path: "stories.*.at", op: "max_age_hours", value: 24 })).toContain("every item within 24 hours");
+    expect(describeProbeRule({ path: "stories.*.at", op: "newest_within_hours", value: 24 })).toContain("newest within 24 hours");
+    expect(describeProbeRule({ path: "lines.*", op: "unique" })).toContain("no repeated values");
+    expect(describeProbeRule({ path: "stories.*", op: "count", cmp: "gte", value: 2 })).toContain("count at least 2");
+  });
+
+  it("shows the stored share threshold to two decimal percent places", () => {
+    const rule = { path: "items.*.ok", op: "share" as const, where: { op: "eq" as const, value: true } };
+    expect(describeProbeRule({ ...rule, value: 0.00001 })).toContain("0.001%");
+    expect(describeProbeRule({ ...rule, value: 0.6667 })).toContain("66.67%");
+    expect(describeProbeRule({ ...rule, value: 0.8 })).toContain("80%");
+    expect(describeProbeRule({ ...rule, value: 0 })).toContain("0%");
   });
 });
 

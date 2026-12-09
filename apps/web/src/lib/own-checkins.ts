@@ -3,24 +3,22 @@
  * pings its check-in by name under the admin accounts (SP_ADMIN_EMAILS), so a down or late one
  * pages us like any customer's job and starts the fix job. Never throws; never logs a link.
  */
-import { and, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, eq, inArray, ne } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { recordPingById } from "@/lib/checkins";
+import { adminEmails, adminUserIds } from "@/lib/admin";
 
-export function adminEmails(): string[] {
-  return (process.env.SP_ADMIN_EMAILS ?? "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
-}
+export { adminEmails } from "@/lib/admin";
 
 /** Ok or fail ping, with a short reason, to every non-retired check-in with this name on an admin account. */
 export async function pingOwnCheckin(name: string, ok: boolean, note: string, nowMs: number): Promise<void> {
   const tag = `[own check-in "${name}"]`;
   try {
-    const emails = adminEmails();
-    if (emails.length === 0) { console.warn(tag, "not pinged: no admin emails set"); return; }
+    if (adminEmails().length === 0) { console.warn(tag, "not pinged: no admin emails set"); return; }
     const db = getDb();
-    const users = await db.select({ id: schema.user.id }).from(schema.user).where(inArray(sql<string>`lower(${schema.user.email})`, emails));
-    const jobs = users.length === 0 ? [] : await db.select({ id: schema.checkinJobs.id }).from(schema.checkinJobs)
-      .where(and(inArray(schema.checkinJobs.userId, users.map((u) => u.id)), eq(schema.checkinJobs.name, name), ne(schema.checkinJobs.status, "retired")));
+    const ids = await adminUserIds();
+    const jobs = ids.length === 0 ? [] : await db.select({ id: schema.checkinJobs.id }).from(schema.checkinJobs)
+      .where(and(inArray(schema.checkinJobs.userId, ids), eq(schema.checkinJobs.name, name), ne(schema.checkinJobs.status, "retired")));
     if (jobs.length === 0) { console.warn(tag, "not pinged: no check-in by that name"); return; }
     for (const job of jobs) {
       const r = await recordPingById(job.id, ok ? "ok" : "fail", note.slice(0, 200), nowMs);

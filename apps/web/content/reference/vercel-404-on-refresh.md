@@ -38,6 +38,8 @@ The Vite guide says framework-based projects such as SvelteKit should prefer the
 
 For any framework, Vercel's [NOT_FOUND page](https://vercel.com/docs/errors/NOT_FOUND) lists checking the URL for typos, confirming that the deployment exists, reviewing the deployment logs, and checking permissions. The [Vercel 404 NOT_FOUND guide](/vercel-404-not-found) walks through those checks.
 
+If the custom domain itself does not load, check the [Vercel DNS issue steps](/vercel-dns-error).
+
 ## What can I paste into my coding agent?
 
 ```text
@@ -46,4 +48,4 @@ Find which router or framework this app uses and check whether the project has a
 
 ## Related
 
-For other missing-page causes, see [Vercel 404 NOT_FOUND](/vercel-404-not-found). The [Vercel deployment errors](/vercel-deployment-errors) list and [Vercel deployment failed](/vercel-deployment-failed) guide cover wider deployment problems. [Automate fixes](/automate-fixes) explains the coding-agent workflow, and [VibeOps](/vibeops) covers keeping shipped apps running.
+For other missing-page causes, see [Vercel 404 NOT_FOUND](/vercel-404-not-found) and [Vercel DEPLOYMENT_NOT_FOUND](/vercel-deployment-not-found). The [Vercel deployment errors](/vercel-deployment-errors) list and [Vercel deployment failed](/vercel-deployment-failed) guide cover wider deployment problems. [Automate fixes](/automate-fixes) explains the coding-agent workflow, and [VibeOps](/vibeops) covers keeping shipped apps running.

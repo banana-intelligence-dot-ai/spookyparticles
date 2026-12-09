@@ -51,8 +51,8 @@ describe("buildFeed", () => {
   it("merges accounts newest first with a median", () => {
     const feed = buildFeed(
       [
-        [{ at: "2026-11-14T10:00:00.000Z", what: "a", minutes: 10 }],
-        [{ at: "2026-11-14T12:00:00.000Z", what: "b", minutes: 4 }, { at: "2026-11-13T12:00:00.000Z", what: "c", minutes: 30 }],
+        [{ id: "a", at: "2026-11-14T10:00:00.000Z", what: "a", minutes: 10 }],
+        [{ id: "b", at: "2026-11-14T12:00:00.000Z", what: "b", minutes: 4 }, { id: "c", at: "2026-11-13T12:00:00.000Z", what: "c", minutes: 30 }],
       ],
       new Date("2026-11-15T00:00:00.000Z"),
     );
@@ -70,11 +70,11 @@ describe("buildFeed", () => {
 
   it("paginates without limiting all-time totals or the oldest date", () => {
     const rows = [
-      { at: "2026-11-05T00:00:00.000Z", what: "e", minutes: 50 },
-      { at: "2026-11-04T00:00:00.000Z", what: "d", minutes: 40 },
-      { at: "2026-11-03T00:00:00.000Z", what: "c", minutes: 30 },
-      { at: "2026-11-02T00:00:00.000Z", what: "b", minutes: 2 },
-      { at: "2026-11-01T00:00:00.000Z", what: "a", minutes: 1 },
+      { id: "e", at: "2026-11-05T00:00:00.000Z", what: "e", minutes: 50 },
+      { id: "d", at: "2026-11-04T00:00:00.000Z", what: "d", minutes: 40 },
+      { id: "c", at: "2026-11-03T00:00:00.000Z", what: "c", minutes: 30 },
+      { id: "b", at: "2026-11-02T00:00:00.000Z", what: "b", minutes: 2 },
+      { id: "a", at: "2026-11-01T00:00:00.000Z", what: "a", minutes: 1 },
     ];
     const first = buildFeed([rows], new Date("2026-11-15T00:00:00.000Z"), { limit: 2 });
     expect(first).toMatchObject({ fixed: 5, medianMinutes: 30, since: rows[4].at, more: true });
@@ -99,12 +99,23 @@ describe("mergeStored", () => {
       [{ userId: "on", fix: duplicate }, { userId: "off", fix: { ...duplicate, what: "Project check failed" } }],
       [],
     );
-    expect(lists).toEqual([[duplicate]]);
+    expect(lists).toMatchObject([[duplicate]]);
   });
 
   it("dedupes stored and fresh rows by key within an account", () => {
     const lists = mergeStored(["on"], [{ userId: "on", fix: duplicate }], [{ userId: "on", fix: duplicate }]);
-    expect(lists).toEqual([[duplicate]]);
+    expect(lists).toMatchObject([[duplicate]]);
+    expect(lists[0]).toHaveLength(1);
+  });
+
+  it("gives matching public details from different accounts distinct ids", () => {
+    const lists = mergeStored(
+      ["a", "b"],
+      [{ userId: "a", fix: duplicate }, { userId: "b", fix: duplicate }],
+      [],
+    );
+    expect(lists.flat()).toHaveLength(2);
+    expect(new Set(lists.flat().map((fix) => fix.id)).size).toBe(2);
   });
 });
 

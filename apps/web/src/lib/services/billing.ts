@@ -113,7 +113,7 @@ const MAX_PRODUCTS = 12;
 export const UNLISTED = "Projects no longer listed";
 
 /** The product a charge is for, in Vercel's words ("Function Invocations", "Neon Postgres"), or "Other". */
-function productOf(row: ChargeRow): string {
+export function productOf(row: ChargeRow): string {
   for (const v of [row.ServiceName, row.ServiceProviderName]) {
     const t = typeof v === "string" ? v.trim() : "";
     if (PRODUCT_NAME.test(t)) return t;

@@ -96,8 +96,8 @@ export default async function OpengraphImage() {
         <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingBottom: 30 }}>
           <div style={{ fontFamily: "Geist Mono", fontSize: 19, color: "#9b9da3" }}>“spooky action at a distance”</div>
           <div style={{ display: "flex", flexDirection: "column", alignItems: "center", marginTop: 26, fontFamily: "Geist", fontSize: 64, lineHeight: 1.04, letterSpacing: -1.6 }}>
-            <div>Fixed by the time</div>
-            <div style={{ color: "#9b9da3" }}>you realize it’s broken.</div>
+            <div>Nothing you ship</div>
+            <div style={{ color: "#9b9da3" }}>breaks quietly.</div>
           </div>
           <div style={{ marginTop: 24, fontFamily: "Geist", fontSize: 24, color: "#9b9da3" }}>Entangle your coding agent with your app.</div>
         </div>

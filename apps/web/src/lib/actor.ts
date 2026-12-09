@@ -3,7 +3,7 @@
  * `Authorization: Bearer sp_...` API key. Every /api/v1 route calls requireActor().
  * The web app has no other path to data.
  */
-import { ApiError } from "./http";
+import { ApiError } from "@/lib/api-error";
 import { sha256Hex } from "./crypto";
 import type { ApiKeyScope } from "@/db/schema";
 

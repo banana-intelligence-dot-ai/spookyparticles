@@ -7,7 +7,8 @@
 import { and, eq, gte, inArray, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { appendAudit } from "@/lib/audit";
-import { catchesFor, MAX_CATCHES, recordDeploys } from "@/lib/catches";
+import { catchesFor, recordDeploys } from "@/lib/catches";
+import { adminUserIds } from "@/lib/admin";
 import { adminEmails, pingOwnCheckin } from "@/lib/own-checkins";
 import { overnightStats, overnightText } from "./overnight";
 import { fetchPostedLog, oauthHeader, planXPost, xKeysShape, QUEUE, X_CHECKIN_NAME, X_KEY_NAMES, X_POST_HOUR_PT, pacificDay, pacificHour, xPostingOn, xRefusal, type XAnswer, type XKeys } from "./plan";
@@ -34,7 +35,7 @@ export async function postedTexts(): Promise<string[]> {
 export async function ourAccount(emails: string[], nowMs: number): Promise<string | { skipped: string }> {
   if (emails.length === 0) return { skipped: "no admin emails set" };
   const db = getDb();
-  const users = await db.select({ id: schema.user.id }).from(schema.user).where(inArray(sql<string>`lower(${schema.user.email})`, emails));
+  const users = (await adminUserIds()).map((id) => ({ id }));
   if (users.length === 0) return { skipped: "no admin account" };
   const since = new Date(nowMs - 30 * 86_400_000);
   const counts = await db.select({ userId: schema.alerts.userId, n: sql<number>`count(*)::int` }).from(schema.alerts)
@@ -63,10 +64,10 @@ export async function overnightLine(nowMs: number): Promise<{ text: string | nul
     if (typeof account !== "string") return skip(account.skipped);
     const userId = account;
     if (!(await recordDeploys(userId))) return skip("deploy failures could not be recorded");
-    const report = await catchesFor(userId, { record: false });
-    const capped = report.catches.length >= MAX_CATCHES;
-    const stats = overnightStats(report.catches, capped, nowMs);
-    if (!stats) return skip(capped ? "catches list at its cap" : "the night has not ended");
+    // The whole 30-day list, not the page's capped one: a busy month must still count.
+    const report = await catchesFor(userId, { record: false, limit: Infinity });
+    const stats = overnightStats(report.catches, nowMs);
+    if (!stats) return skip("the night has not ended");
     return { text: overnightText(stats), skipped: null };
   } catch (err) {
     return skip(`read failed: ${(err as Error).message.slice(0, 160)}`);

@@ -11,6 +11,7 @@
  */
 import posthog from "posthog-js";
 import { useEffect } from "react";
+import { authClient } from "@/lib/auth-client";
 import type { AnalyticsEventName, AnalyticsEvents } from "./events";
 import { isNoTrack } from "./notrack";
 
@@ -49,24 +50,79 @@ function captureArrival(): Arrival {
   return next;
 }
 
-function beacon(event: string, props: Record<string, string | number | boolean | null> = {}) {
-  if (isNoTrack()) return;
+/** `wait` sends with fetch instead of sendBeacon, so the caller can tell when the server has it. */
+function beacon(event: string, props: Record<string, string | number | boolean | null> = {}, wait = false): Promise<void> {
+  if (isNoTrack()) return Promise.resolve();
   const a = readArrival();
   const body = JSON.stringify({ event, ref: a.ref, utm_source: a.utm_source, utm_campaign: a.utm_campaign, path: a.path ?? window.location.pathname, props });
   try {
-    if (navigator.sendBeacon) navigator.sendBeacon("/api/t", new Blob([body], { type: "application/json" }));
-    else void fetch("/api/t", { method: "POST", body, headers: { "content-type": "application/json" }, keepalive: true });
+    if (!wait && navigator.sendBeacon) navigator.sendBeacon("/api/t", new Blob([body], { type: "application/json" }));
+    else return fetch("/api/t", { method: "POST", body, headers: { "content-type": "application/json" }, keepalive: true }).then(() => undefined, () => undefined);
   } catch {
     /* never let counting break the page */
   }
+  return Promise.resolve();
 }
 
-/** Report one of the client steps: signin_clicked, signed_in, setup_prompt_copied. */
-export function touch(event: "signin_clicked" | "signed_in" | "setup_prompt_copied" | "move_to_vercel_clicked", props: Record<string, string | number | boolean | null> = {}) {
-  if (typeof window === "undefined") return;
-  if (isNoTrack()) return;
-  beacon(event, props);
+/** Report one of the client steps: signin_clicked, signed_in, setup_prompt_copied. Resolves once sent (with `wait`, once the server answered). */
+export function touch(event: "signin_clicked" | "signed_in" | "setup_prompt_copied" | "move_to_vercel_clicked", props: Record<string, string | number | boolean | null> = {}, wait = false): Promise<void> {
+  if (typeof window === "undefined") return Promise.resolve();
+  if (isNoTrack()) return Promise.resolve();
+  const sent = beacon(event, props, wait);
   if (KEY && started) posthog.capture(event, props);
+  return sent;
+}
+
+/** Which sign-in button was used last on this browser. Only the provider word; never an address. */
+export const LAST_SIGN_IN = "sp:last-sign-in";
+export function readLastSignIn(): "github" | "google" | "vercel" | null {
+  try {
+    const v = window.localStorage.getItem(LAST_SIGN_IN);
+    return v === "github" || v === "google" || v === "vercel" ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+let saved: { promise: Promise<boolean>; resolve: (hadTag: boolean) => void } | null = null;
+function savedSignal() {
+  if (!saved) {
+    let resolve!: (hadTag: boolean) => void;
+    const promise = new Promise<boolean>((r) => (resolve = r));
+    saved = { promise, resolve };
+  }
+  return saved;
+}
+
+/** Resolves once this page's signed_in touch has reached the server; true when it carried a link tag. */
+export function signedInSaved(): Promise<boolean> {
+  return savedSignal().promise;
+}
+
+/**
+ * Once per visit after sign-in: ties this visit's link tag to the account, server side. Used by the
+ * sign-in buttons and by the /app layout, since a new sign-up lands on /app and never sees the buttons.
+ */
+export function useSignedInTouch() {
+  const { data: session, isPending } = authClient.useSession();
+  useEffect(() => {
+    if (isPending || !session) return;
+    try {
+      // The flag holds the account it was sent for, so a second sign-in in the same tab still sends its own.
+      if (window.sessionStorage.getItem("sp.signed_in") === session.user.id) return;
+      window.sessionStorage.setItem("sp.signed_in", session.user.id);
+    } catch {
+      /* fine */
+    }
+    const hadTag = Boolean(readArrival().ref);
+    void touch("signed_in", { provider: readLastSignIn() }, true).then(() => savedSignal().resolve(hadTag));
+  }, [isPending, session]);
+}
+
+/** The /app layout's mount point for the touch above. Renders nothing. */
+export function SignedInTouch() {
+  useSignedInTouch();
+  return null;
 }
 
 export function AnalyticsProvider({ children }: { children: React.ReactNode }) {

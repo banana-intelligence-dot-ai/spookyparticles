@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("next/server", () => ({ connection: async () => {} }));
 const recordPing = vi.fn();
-vi.mock("@/lib/checkins", () => ({ recordPing: (...a: unknown[]) => recordPing(...a), cleanCount: () => null }));
+vi.mock("@/lib/checkins", async (orig) => ({ ...(await orig<typeof import("@/lib/checkins")>()), recordPing: (...a: unknown[]) => recordPing(...a) }));
 
 import { pingSuffixKind } from "@/lib/ping-handler";
 import { GET, POST } from "./route";

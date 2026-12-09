@@ -2,8 +2,14 @@ import { ApiError, api, json } from "@/lib/http";
 import { handleJsonRpc } from "@/lib/mcp/protocol";
 import { toolsFor } from "@/lib/mcp/tools";
 import { requireActor } from "@/lib/require-actor";
+import { recordAgentUse } from "@/lib/agent-use";
+import { connection } from "next/server";
 
-export const GET = () => new Response(null, { status: 405, headers: { Allow: "POST", "cache-control": "no-store" } });
+export const GET = async (req: Request) => {
+  await connection();
+  recordAgentUse(req, "mcp");
+  return new Response(null, { status: 405, headers: { Allow: "POST", "cache-control": "no-store" } });
+};
 
 export const POST = api(async (req) => {
   // A cookie must never authenticate the MCP route. requireActor shares the REST key path.
@@ -24,4 +30,4 @@ export const POST = api(async (req) => {
     return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
   }
   return json(response);
-});
+}, "mcp");

@@ -54,6 +54,8 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },
+      // The show check script (public/show-check.mjs) is fetched and run with node; serve it as JavaScript everywhere.
+      { source: "/show-check.mjs", headers: [{ key: "Content-Type", value: "text/javascript; charset=utf-8" }] },
       // A page with a Markdown twin says so. (Next sets its own Vary on pages; Vercel's router picks the twin before its cache.)
       ...MARKDOWN_TWINS.map((t) => ({ source: t.path, headers: [{ key: "Link", value: `<${t.path}.md>; rel="alternate"; type="text/markdown"` }] })),
     ];

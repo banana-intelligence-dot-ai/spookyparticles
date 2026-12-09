@@ -4,65 +4,22 @@
  * user's own topic, webhook URL or address, encrypted at rest and shown masked.
  */
 import { and, count, eq, gte } from "drizzle-orm";
-import { lookup } from "node:dns/promises";
-import { isIP } from "node:net";
 import { getDb, schema } from "@/db";
 import { appendAudit } from "@/lib/audit";
 import { decrypt, encrypt } from "@/lib/crypto";
-import { sendEmail } from "./email";
 import { pagerEnabled } from "@/lib/pager";
 import { appUrl } from "@/lib/env";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 import type { Actor } from "@/lib/actor";
+import { allowedUrl } from "./address";
+import { deliverTo as sendToChannel } from "./transport";
+
+export { isRestrictedAddress } from "./address";
+export { deliverTo } from "./transport";
 
 export type ChannelKind = "ntfy" | "slack" | "teams" | "email" | "github";
 export type Notice = { subject: string; text: string; html?: string; link?: string | null; priority?: "high" | "default" | "low" };
 export type DeliveryResult = { kind: ChannelKind; label: string; ok: boolean; reason?: string };
-
-const TIMEOUT_MS = 8_000;
-const ADDRESS_REJECTED = "This address is no longer accepted. Remove it and add it again.";
-
-/** True for addresses that must never be an alert destination. */
-export function isRestrictedAddress(address: string): boolean {
-  if (address.includes(":")) {
-    const value = address.toLowerCase().split("%", 1)[0];
-    if (isIP(value) !== 6) return true;
-    const dotted = /(\d+\.\d+\.\d+\.\d+)$/.exec(value);
-    const expanded = dotted ? value.replace(dotted[1], (() => {
-      const octets = dotted[1].split(".").map(Number);
-      return `${((octets[0] << 8) | octets[1]).toString(16)}:${((octets[2] << 8) | octets[3]).toString(16)}`;
-    })()) : value;
-    const halves = expanded.split("::");
-    const left = halves[0] ? halves[0].split(":") : [];
-    const right = halves[1] ? halves[1].split(":") : [];
-    const words = [...left, ...Array(Math.max(0, 8 - left.length - right.length)).fill("0"), ...right].map((word) => parseInt(word, 16));
-    const first = words[0];
-    if (words.slice(0, 5).every((word) => word === 0) && words[5] === 0xffff) {
-      const n = words[6] * 65536 + words[7];
-      return isRestrictedAddress(`${n >>> 24}.${(n >>> 16) & 255}.${(n >>> 8) & 255}.${n & 255}`);
-    }
-    return words.every((word) => word === 0) || words.slice(0, 7).every((word) => word === 0) && words[7] === 1 ||
-      (first & 0xfe00) === 0xfc00 || (first & 0xffc0) === 0xfe80 || (first & 0xff00) === 0xff00;
-  }
-  if (isIP(address) !== 4) return true;
-  const [a, b] = address.split(".").map(Number);
-  return a === 0 || a === 10 || a === 127 || a >= 224 ||
-    (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168) ||
-    (a === 169 && b === 254) || (a === 100 && b >= 64 && b <= 127);
-}
-
-function allowedUrl(kind: Exclude<ChannelKind, "email" | "github">, value: string, legacyTopic = false): URL | null {
-  let u: URL;
-  try { u = new URL(value); } catch { return null; }
-  if (u.protocol !== "https:" || u.username || u.password || u.port || u.hash) return null;
-  if (kind === "slack") return u.hostname === "hooks.slack.com" && /^\/(services|workflows)\/[A-Za-z0-9/_-]+$/.test(u.pathname) && !u.search ? u : null;
-  if (kind === "teams") return (u.hostname.endsWith(".webhook.office.com") || u.hostname.endsWith(".logic.azure.com")) ? u : null;
-  const host = u.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, "").toLowerCase();
-  if (isIP(host) || host === "localhost" || [".local", ".internal", ".localhost", ".lan"].some((suffix) => host.endsWith(suffix))) return null;
-  const topic = u.pathname.slice(1);
-  if (!/^[A-Za-z0-9_-]{20,64}$/.test(topic) && !(legacyTopic && /^[A-Za-z0-9_-]{3,64}$/.test(topic))) return null;
-  return !u.search ? u : null;
-}
 
 /** Accept and normalize a target for a kind, or say why not. Never returns the raw secret in the error. */
 export function validateTarget(kind: ChannelKind, raw: string): { ok: true; target: string; label: string } | { ok: false; reason: string } {
@@ -94,80 +51,6 @@ export function validateTarget(kind: ChannelKind, raw: string): { ok: true; targ
     }
   }
 }
-
-async function post(url: string, init: RequestInit): Promise<{ ok: boolean; reason?: string }> {
-  const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), TIMEOUT_MS);
-  try {
-    const res = await fetch(url, { ...init, redirect: "error", signal: ctl.signal });
-    return res.ok ? { ok: true } : { ok: false, reason: `http ${res.status}` };
-  } catch (err) {
-    return { ok: false, reason: (err as Error).name === "AbortError" ? "timeout" : "request failed" };
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-/** One delivery. The target is already decrypted by the caller and never logged. */
-export async function deliverTo(kind: ChannelKind, target: string, n: Notice): Promise<{ ok: boolean; reason?: string }> {
-  if (kind === "github") return { ok: false, reason: "GitHub jobs are not human alert channels" };
-  if (kind !== "email") {
-    const url = allowedUrl(kind, target, true);
-    if (!url) return { ok: false, reason: ADDRESS_REJECTED };
-    if (kind === "ntfy") {
-      try {
-        const addresses = await lookup(url.hostname, { all: true });
-        if (!addresses.length || addresses.some((entry) => isRestrictedAddress(entry.address))) return { ok: false, reason: ADDRESS_REJECTED };
-      } catch { return { ok: false, reason: ADDRESS_REJECTED }; }
-    }
-  }
-  const body = n.link ? `${n.text}\n${n.link}` : n.text;
-  switch (kind) {
-    case "ntfy":
-      return post(target, {
-        method: "POST",
-        headers: {
-          Title: n.subject.replace(/[^\x20-\x7e]/g, "").slice(0, 200),
-          Priority: n.priority === "high" ? "high" : n.priority === "low" ? "low" : "default",
-          Tags: n.priority === "high" ? "rotating_light" : "white_check_mark",
-          ...(n.link ? { Click: n.link } : {}),
-          "Content-Type": "text/plain; charset=utf-8",
-        },
-        body: n.text,
-      });
-    case "slack":
-      return post(target, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text: `*${n.subject}*\n${body}` }) });
-    case "teams":
-      return post(target, {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({
-          type: "message",
-          attachments: [
-            {
-              contentType: "application/vnd.microsoft.card.adaptive",
-              content: {
-                $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
-                type: "AdaptiveCard",
-                version: "1.4",
-                body: [
-                  { type: "TextBlock", text: n.subject, weight: "Bolder", wrap: true },
-                  { type: "TextBlock", text: n.text, wrap: true },
-                ],
-                actions: n.link ? [{ type: "Action.OpenUrl", title: "Open", url: n.link }] : [],
-              },
-            },
-          ],
-        }),
-      });
-    case "email": {
-      const r = await sendEmail({ to: target, subject: n.subject, text: body, html: n.html ?? `<pre style="font:14px/1.5 -apple-system,Segoe UI,Helvetica,Arial,sans-serif;white-space:pre-wrap">${escapeHtml(body)}</pre>` });
-      return r.ok ? { ok: true } : { ok: false, reason: r.reason };
-    }
-  }
-}
-
-const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c] as string);
 
 export type ChannelView = { id: string; kind: ChannelKind; label: string; project: string | null; enabled: boolean; lastOkAt: string | null; lastError: string | null; createdAt: string };
 
@@ -225,12 +108,13 @@ export async function testChannel(actor: Actor, id: string) {
   const [recent] = await getDb().select({ n: count() }).from(schema.auditLog)
     .where(and(eq(schema.auditLog.userId, actor.userId), eq(schema.auditLog.action, "alert_channel.tested"), gte(schema.auditLog.createdAt, new Date(Date.now() - 3_600_000))));
   if ((recent?.n ?? 0) >= TESTS_PER_HOUR) throw new ApiError(429, "too_many_tests", `At most ${TESTS_PER_HOUR} test notices an hour. Try again later.`);
-  const r = await deliverTo(c.kind, decrypt(c.encryptedTarget), {
+  const { deliverToPerson } = await import("./person");
+  const r = await deliverToPerson(actor.userId, {
     subject: "Spooky Particles: test alert",
     text: "This is what a quiet-job or failed-deploy alert looks like here. Nothing is wrong.",
     link: new URL("/app/jobs", appUrl()).toString(),
     priority: "default",
-  });
+  }, { source: "channel_test", project: c.project, kind: "channel_test", channel: { kind: c.kind, target: decrypt(c.encryptedTarget) } });
   await getDb().update(schema.alertChannels).set(r.ok ? { lastOkAt: new Date(), lastError: null } : { lastError: (r.reason ?? "failed").slice(0, 120) }).where(eq(schema.alertChannels.id, id));
   await appendAudit({ actor: actor.label, userId: actor.userId, action: "alert_channel.tested", target: `alert_channel:${id}`, after: { ok: r.ok } });
   if (!r.ok) throw new ApiError(502, "delivery_failed", `The channel did not accept it: ${r.reason ?? "unknown"}`);
@@ -239,17 +123,24 @@ export async function testChannel(actor: Actor, id: string) {
 
 /**
  * Send to every enabled channel the user has. With none, email the account address, so an
- * alert never has nowhere to go. Returns one result per channel for the alerts row.
+ * alert never has nowhere to go, but only when that address is verified (else reason email_unverified). Returns one result per channel for the alerts row.
  */
-export async function deliverToAll(userId: string, n: Notice, project?: string | null): Promise<DeliveryResult[]> {
+export async function deliverToAll(userId: string, n: Notice, project?: string | null, channel?: { kind: ChannelKind; target: string }): Promise<DeliveryResult[]> {
+  if (channel) {
+    const r = await sendToChannel(channel.kind, channel.target, n);
+    return [{ kind: channel.kind, label: "channel test", ok: r.ok, reason: r.reason }];
+  }
   const db = getDb();
   const channels = (await db.select().from(schema.alertChannels).where(and(eq(schema.alertChannels.userId, userId), eq(schema.alertChannels.enabled, true))))
     .filter((c) => c.kind !== "github" && (c.project === null || matchesProject(c.project, project)));
   const results: DeliveryResult[] = [];
   if (!channels.length) {
-    const [u] = await db.select({ email: schema.user.email }).from(schema.user).where(eq(schema.user.id, userId)).limit(1);
-    if (u?.email) {
-      const r = await deliverTo("email", u.email, n);
+    const [u] = await db.select({ email: schema.user.email, emailVerified: schema.user.emailVerified }).from(schema.user).where(eq(schema.user.id, userId)).limit(1);
+    if (u?.email && u.emailVerified !== true) {
+      // Never mail an address the provider did not verify: it may belong to someone else.
+      results.push({ kind: "email", label: "account email", ok: false, reason: "email_unverified" });
+    } else if (u?.email) {
+      const r = await sendToChannel("email", u.email, n);
       results.push({ kind: "email", label: "account email", ok: r.ok, reason: r.reason });
     }
     return results;
@@ -262,7 +153,7 @@ export async function deliverToAll(userId: string, n: Notice, project?: string |
       results.push({ kind: c.kind, label: c.label, ok: false, reason: "could not read target" });
       continue;
     }
-    const r = await deliverTo(c.kind, target, n);
+    const r = await sendToChannel(c.kind, target, n);
     results.push({ kind: c.kind, label: c.label, ok: r.ok, reason: r.reason });
     await db
       .update(schema.alertChannels)

@@ -1,0 +1,9 @@
+name: Block list
+on:
+  schedule:
+    - cron: '0 8 * * *'
+    - cron: "0 20 * * *" # evening
+    - cron: 0 6 * * 1
+jobs:
+  run:
+    runs-on: ubuntu-latest

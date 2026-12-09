@@ -19,7 +19,20 @@ export function RoutingLine({ text, sent }: { text: string; sent: boolean }) {
   );
 }
 
-export function CopyForAgent({ prompt, children, className = "", label = "Copy for my agent" }: { prompt: string; children?: ReactNode; className?: string; label?: string }) {
+/** `button` replaces the default link look, for places where copying is the one next step. */
+export function CopyForAgent({
+  prompt,
+  children,
+  className = "",
+  label = "Copy for my agent",
+  button = "text-fg-2 underline decoration-line-3 underline-offset-4 hover:text-fg hover:decoration-fg",
+}: {
+  prompt: string;
+  children?: ReactNode;
+  className?: string;
+  label?: string;
+  button?: string;
+}) {
   const [copied, setCopied] = useState<"idle" | "done" | "failed">("idle");
   const copy = async () => {
     try {
@@ -33,7 +46,7 @@ export function CopyForAgent({ prompt, children, className = "", label = "Copy f
   return (
     <div className={className}>
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" onClick={() => void copy()} className={`${agentButton} text-fg-2 underline decoration-line-3 underline-offset-4 hover:text-fg hover:decoration-fg`}>
+        <button type="button" onClick={() => void copy()} className={`${agentButton} ${button}`}>
           {copied === "done" ? "Copied" : label}
         </button>
         <span className="sr-only" aria-live="polite">

@@ -181,6 +181,7 @@ let store: ReturnType<typeof memoryStore>;
 let deps: DeviceDeps;
 let actor: Actor | null;
 let routes: ReturnType<typeof wire>;
+let writeApprovals: number;
 
 function wire(d: DeviceDeps) {
   const h = createDeviceHandlers(d);
@@ -192,6 +193,7 @@ beforeEach(() => {
   store = memoryStore();
   actor = session;
   let n = 0;
+  writeApprovals = 0;
   deps = {
     store,
     origin: () => "https://spookyparticles.com",
@@ -211,10 +213,18 @@ beforeEach(() => {
         expiresAt: access === "write" ? new Date(clock.getTime() + 90 * 86_400_000) : null,
       };
     }),
-    countRecentWriteApprovals: vi.fn(async () => 0),
+    // Mirrors the database version: the limit check, the flip and the audit row, all or nothing.
+    commitDecision: vi.fn(async (c) => {
+      if (c.writeLimit && writeApprovals >= c.writeLimit.max) return "limit";
+      if (!(await store.compareAndSet(c.identifier, c.expected, c.next, c.now))) return "lost";
+      await deps.audit(c.audit);
+      if (c.writeLimit) writeApprovals++;
+      return "ok";
+    }),
     audit: vi.fn(async () => undefined),
     trackStart: vi.fn(async () => undefined),
     track: vi.fn(async () => undefined),
+    rememberArrival: vi.fn(async () => undefined),
     allowStart: () => true,
   };
   routes = wire(deps);
@@ -268,6 +278,24 @@ describe("POST /api/v1/device/start", () => {
     expect(JSON.parse(store.rows[0].value)).toMatchObject({ client: "codex", machine: "studio", access: "write", status: "pending" });
   });
 
+  it("adds a clean ref to the verification link and drops a dirty one", async () => {
+    const good = await routes.start(post("/api/v1/device/start", { client: "codex", machine: "studio", ref: "H2" }), undefined);
+    const tagged = await good.json();
+    expect(tagged.verificationUriComplete).toBe(`https://spookyparticles.com/link?code=${tagged.userCode}&ref=h2`);
+    const bad = await routes.start(post("/api/v1/device/start", { client: "codex", machine: "studio", ref: "h2&code=BAD" }), undefined);
+    const untagged = await bad.json();
+    expect(untagged.verificationUriComplete).toBe(`https://spookyparticles.com/link?code=${untagged.userCode}`);
+  });
+
+  it("remembers the ref when a signed-in person approves, once", async () => {
+    const started = await routes.start(post("/api/v1/device/start", { client: "codex", machine: "studio", ref: "h2" }), undefined);
+    const body = await started.json();
+    expect(await decide(body.userCode, true)).toEqual({ status: 200, body: { status: "approved" } });
+    expect(deps.rememberArrival).toHaveBeenCalledWith("u_test", "h2");
+    expect((await decide(body.userCode, true)).status).toBe(409);
+    expect(deps.rememberArrival).toHaveBeenCalledTimes(1);
+  });
+
   it("rejects an invalid access level, including full control", async () => {
     for (const access of ["approve", "full", null]) {
       const res = await routes.start(post("/api/v1/device/start", { client: "codex", machine: "studio", access }), undefined);
@@ -284,6 +312,15 @@ describe("POST /api/v1/device/start", () => {
     const { res, body } = await start("codex", "\u0000");
     expect(res.status).toBe(400);
     expect(body.error.code).toBe("invalid_machine");
+    expect(store.rows).toHaveLength(0);
+  });
+
+  it("waits for a shared limiter's answer", async () => {
+    deps.allowStart = vi.fn(async () => false);
+    routes = wire(deps);
+    const res = await routes.start(post("/api/v1/device/start", { client: "codex", machine: "m" }, { "x-forwarded-for": "203.0.113.9" }), undefined);
+    expect(res.status).toBe(429);
+    expect(deps.allowStart).toHaveBeenCalledWith("203.0.113.9");
     expect(store.rows).toHaveLength(0);
   });
 
@@ -415,7 +452,7 @@ describe("approve and lookup", () => {
       code: "write_needs_screen",
       message: "Write access must be approved by a signed-in person at spookyparticles.com/link.",
     });
-    expect(deps.countRecentWriteApprovals).not.toHaveBeenCalled();
+    expect(deps.commitDecision).not.toHaveBeenCalled();
     tick(5000);
     expect((await poll(body.deviceCode)).body.error).toBe("authorization_pending");
   });
@@ -480,15 +517,48 @@ describe("approve and lookup", () => {
   });
 
   it("limits a user to ten write device keys per 24 hours", async () => {
-    vi.mocked(deps.countRecentWriteApprovals).mockResolvedValue(10);
+    writeApprovals = 10;
     const { body } = await start("codex", "studio", "write");
     const r = await decide(body.userCode, true);
     expect(r.status).toBe(429);
     expect(r.body.error.code).toBe("too_many_write_keys");
-    expect(deps.countRecentWriteApprovals).toHaveBeenCalledWith("u_test", new Date("2026-11-12T10:00:00.000Z"));
+    expect(deps.commitDecision).toHaveBeenCalledWith(
+      expect.objectContaining({ writeLimit: { userId: "u_test", since: new Date("2026-11-12T10:00:00.000Z"), max: 10 } }),
+    );
+    expect(deps.audit).not.toHaveBeenCalled();
     tick(5000);
     expect((await poll(body.deviceCode)).body.error).toBe("authorization_pending");
     expect(deps.mintKey).not.toHaveBeenCalled();
+  });
+
+  it("the eleventh write approval in a day is refused with nothing written", async () => {
+    for (let i = 0; i < 10; i++) {
+      const { body } = await start("codex", `m${i}`, "write");
+      expect((await decide(body.userCode, true)).status).toBe(200);
+    }
+    const { body } = await start("codex", "m10", "write");
+    const r = await decide(body.userCode, true);
+    expect(r.status).toBe(429);
+    expect(r.body.error.code).toBe("too_many_write_keys");
+    expect(deps.audit).toHaveBeenCalledTimes(10);
+    expect(JSON.parse(store.rows.find((x) => x.value.includes('"m10"'))!.value).status).toBe("pending");
+  });
+
+  it("read approvals and denials carry no write limit", async () => {
+    const a = await start("codex", "a");
+    await decide(a.body.userCode, true);
+    const b = await start("codex", "b", "write");
+    await decide(b.body.userCode, false);
+    for (const [call] of vi.mocked(deps.commitDecision).mock.calls) expect(call.writeLimit).toBeUndefined();
+  });
+
+  it("retries when the request changed under the commit, and gives up after four tries", async () => {
+    const { body } = await start();
+    vi.mocked(deps.commitDecision).mockResolvedValue("lost");
+    const r = await decide(body.userCode, true);
+    expect(r.status).toBe(409);
+    expect(r.body.error.code).toBe("busy");
+    expect(deps.commitDecision).toHaveBeenCalledTimes(4);
   });
 
   it("approve binds the key to the approving user", async () => {

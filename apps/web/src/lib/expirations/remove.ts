@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Actor } from "@/lib/actor";
 import { appendAudit } from "@/lib/audit";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 import { expirationId } from "./tracked";
 
 export async function removeTrackedExpiration(actor: Actor, rawId: string) {

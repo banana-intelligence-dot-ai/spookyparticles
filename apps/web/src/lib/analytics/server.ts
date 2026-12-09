@@ -3,7 +3,7 @@
  */
 import { PostHog } from "posthog-node";
 import { analyticsEnabled, type AnalyticsEventName, type AnalyticsEvents } from "./events";
-import { recordUsage } from "./usage";
+import { recordUsage, type Arrival } from "./usage";
 
 /** Events whose provider makes them separate funnel steps in the stats read. */
 const SPLIT_BY_PROVIDER = new Set<string>(["consent_granted", "consent_screen_shown", "consent_abandoned"]);
@@ -25,13 +25,14 @@ export async function track<E extends AnalyticsEventName>(
   distinctId: string,
   event: E,
   properties: AnalyticsEvents[E],
+  arrival?: Partial<Arrival>,
 ): Promise<void> {
   const p = properties as Record<string, unknown>;
   const name = SPLIT_BY_PROVIDER.has(event) && typeof p.provider === "string" ? `${event}:${p.provider}` : event;
   const small: Record<string, string | number | boolean | null> = {};
   for (const [k, v] of Object.entries(p)) if (typeof v === "string" || typeof v === "number" || typeof v === "boolean" || v === null) small[k] = typeof v === "string" ? v.slice(0, 120) : v;
   const userId = distinctId.startsWith("anon:") ? null : distinctId.startsWith("user:") ? distinctId.slice(5) : distinctId;
-  await recordUsage({ event: name, userId, props: small });
+  await recordUsage({ event: name, userId, props: small, arrival });
   const c = getClient();
   if (!c) return;
   try {

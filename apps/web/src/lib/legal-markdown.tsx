@@ -4,7 +4,7 @@
  * block quotes. Nothing else, on purpose: the documents are written to this
  * subset so they read the same in the repo and on the page.
  */
-import type { ReactNode } from "react";
+import { Fragment, type ReactNode } from "react";
 import { CodeBlock } from "@/app/docs/code-block";
 
 export type Block =
@@ -84,14 +84,14 @@ export function inline(text: string): ReactNode[] {
   return parts;
 }
 
-export function LegalDocument({ markdown }: { markdown: string }) {
+export function LegalDocument({ markdown, afterTitle }: { markdown: string; afterTitle?: ReactNode }) {
   const blocks = parseBlocks(markdown);
   return (
     <article className="max-w-[68ch] text-[16px] leading-[1.6] text-fg-2">
       {blocks.map((b, i) => {
         switch (b.kind) {
           case "heading": {
-            if (b.level === 1) return <h1 key={i} className="mb-3 text-[32px] leading-[1.15] font-medium tracking-[-0.02em] text-balance text-fg">{inline(b.text)}</h1>;
+            if (b.level === 1) return <Fragment key={i}><h1 className="mb-3 text-[32px] leading-[1.15] font-medium tracking-[-0.02em] text-balance text-fg">{inline(b.text)}</h1>{afterTitle}</Fragment>;
             if (b.level === 2) return <h2 key={i} className="mt-12 mb-3 text-[20px] leading-[1.25] font-medium tracking-[-0.01em] text-fg">{inline(b.text)}</h2>;
             return <h3 key={i} className="mt-8 mb-2 text-[16px] font-medium text-fg">{inline(b.text)}</h3>;
           }

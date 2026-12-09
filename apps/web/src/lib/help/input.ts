@@ -3,7 +3,7 @@
  * characters each, starting with a person's turn and ending with one.
  * Anything malformed is a 400 before a model is called.
  */
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 
 export const HELP_MAX_MESSAGES = 10;
 export const HELP_MAX_CHARS = 2_000;

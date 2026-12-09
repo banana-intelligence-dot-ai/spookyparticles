@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 import type { Actor } from "@/lib/actor";
 import { ApiError } from "@/lib/http";
+import { recordUsage } from "@/lib/analytics/usage";
 
 const m = vi.hoisted(() => ({
   listConnectionsFor: vi.fn(),
@@ -8,6 +9,10 @@ const m = vi.hoisted(() => ({
   runHistoryFor: vi.fn(),
   activityReport: vi.fn(),
   createJobFromBody: vi.fn(),
+  createJob: vi.fn(),
+  getJob: vi.fn(),
+  probeRoomLeft: vi.fn(),
+  reportRunUsage: vi.fn(),
   updateJob: vi.fn(),
   updateJobFromBody: vi.fn(),
   updateTrackedExpiration: vi.fn(),
@@ -42,12 +47,15 @@ vi.mock("@/lib/alerts/channels", () => ({ listChannels: m.listChannels }));
 vi.mock("@/lib/run-history", () => ({ runHistoryFor: m.runHistoryFor }));
 vi.mock("@/lib/activity-report", () => ({ activityReport: m.activityReport }));
 vi.mock("@/lib/checkin-create", () => ({ createJobFromBody: m.createJobFromBody }));
+vi.mock("@/lib/analytics/usage", async (orig) => ({ ...(await orig<typeof import("@/lib/analytics/usage")>()), recordUsage: vi.fn() }));
+vi.mock("@/lib/probes", async (orig) => ({ ...(await orig<typeof import("@/lib/probes")>()), probeRoomLeft: m.probeRoomLeft }));
+vi.mock("@/lib/checkin-usage", async (orig) => ({ ...(await orig<typeof import("@/lib/checkin-usage")>()), reportRunUsage: m.reportRunUsage }));
 vi.mock("@/lib/checkin-update", () => ({ updateJobFromBody: m.updateJobFromBody }));
 vi.mock("@/lib/expirations/update", () => ({ updateTrackedExpiration: m.updateTrackedExpiration }));
 vi.mock("@/lib/findings", () => ({ setVendorScope: m.setVendorScope, recomputeFindings: m.recomputeFindings }));
 vi.mock("@/lib/reading", () => ({ startReadingFor: m.startReadingFor }));
 vi.mock("@/lib/export", () => ({ buildExport: m.buildExport }));
-vi.mock("@/lib/checkins", async (orig) => ({ ...(await orig<typeof import("@/lib/checkins")>()), updateJob: m.updateJob }));
+vi.mock("@/lib/checkins", async (orig) => ({ ...(await orig<typeof import("@/lib/checkins")>()), updateJob: m.updateJob, createJob: m.createJob, getJob: m.getJob }));
 vi.mock("@/lib/ignores", async (orig) => ({ ...(await orig<typeof import("@/lib/ignores")>()), setIgnored: m.setIgnored, setCleared: m.setCleared, clearedFor: m.clearedFor }));
 vi.mock("@/lib/mutes", async (orig) => ({ ...(await orig<typeof import("@/lib/mutes")>()), mutesFor: m.mutesFor, setMuted: m.setMuted }));
 vi.mock("@/lib/alarms", async (orig) => ({ ...(await orig<typeof import("@/lib/alarms")>()), alarmsFor: m.alarmsFor, setAlarm: m.setAlarm }));
@@ -68,6 +76,7 @@ import { toolsFor } from "./tools";
 
 const actor = (scopes: Actor["scopes"]): Actor => ({ userId: "user-1", via: "api_key", scopes, apiKeyId: "k1", label: "api_key:k1" });
 const ID = "11111111-2222-3333-4444-555555555555";
+const PING_ID = "11111111-1111-4111-8111-111111111111";
 const SECRET_LINK = "https://spooky.example/api/ping/SECRETTOKEN123";
 
 async function call(scopes: Actor["scopes"], name: string, args: Record<string, unknown> = {}) {
@@ -78,9 +87,10 @@ const text = (res: unknown) => JSON.stringify(res);
 
 beforeEach(() => { vi.clearAllMocks(); });
 
-const READS = ["public_feed", "marketing_emails", "commit_outcome", "manual_input", "list_connections", "list_alert_channels", "job_history", "recent_activity", "open_items", "fix_history", "list_agents", "list_mutes", "list_alarms", "forum_read", "forum_queue", "agent_view"];
+const READS = ["factory_panel", "factory_runs", "public_feed", "marketing_emails", "commit_outcome", "manual_input", "list_connections", "list_alert_channels", "job_history", "recent_activity", "open_items", "fix_history", "list_agents", "list_mutes", "list_alarms", "quiet_now", "forum_read", "forum_queue", "agent_view", "link_check"];
 const WRITES: [string, Record<string, unknown>][] = [
   ["create_job", { name: "Nightly backup", periodMinutes: 1440 }],
+  ["report_run_usage", { pingId: PING_ID, source: "codex", matchedBy: "run_id", model: "gpt-5.6-sol", inputTokens: 10, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 0, sessionRef: "a".repeat(64) }],
   ["retire_job", { job_id: ID }],
   ["update_job", { job_id: ID, name: "Renamed" }],
   ["restore_job", { job_id: ID }],
@@ -97,6 +107,8 @@ const WRITES: [string, Record<string, unknown>][] = [
   ["restore_notice", { key: "notice-1", project: "me/app" }],
   ["mute", { project: "me/app", kind: "deploy", reason: "retired" }],
   ["unmute", { project: "me/app", kind: "deploy" }],
+  ["set_quiet", { start: "now", end: "2026-12-01T14:00:00Z", reason: "Lunch" }],
+  ["end_quiet", { id: ID }],
   ["mark_alarm", { project: "me/app", check: "Watch coverage", note: "30% floor" }],
   ["unmark_alarm", { project: "me/app", check: "Watch coverage" }],
   ["set_public_feed", { on: false }],
@@ -118,9 +130,21 @@ const WRITES: [string, Record<string, unknown>][] = [
 it("read tools are available to read keys and write tools are hidden from them", () => {
   const read = toolsFor(actor(["read"]));
   const write = toolsFor(actor(["read", "write"]));
-  expect(Object.keys(read)).toHaveLength(29);
+  expect(Object.keys(read)).toHaveLength(34);
+  expect(read).toHaveProperty("link_check");
+  expect(write).toHaveProperty("link_check");
+  expect(read.factory_runs).toBeDefined();
   for (const name of READS) { expect(read[name]).toBeDefined(); expect(read[name].annotations.readOnlyHint).toBe(true); }
   for (const [name] of WRITES) { expect(read[name]).toBeUndefined(); expect(write[name].annotations.readOnlyHint).toBe(false); }
+});
+
+it("passes factory names through MCP create and update", async () => {
+  m.createJobFromBody.mockResolvedValue({ id: ID, name: "Writer", pingUrl: SECRET_LINK });
+  await call(["read", "write"], "create_job", { name: "Writer", periodMinutes: 60, factory: "News", metricName: "rank" });
+  expect(m.createJobFromBody).toHaveBeenCalledWith(expect.anything(), { name: "Writer", periodMinutes: 60, factory: "News", metricName: "rank" });
+  m.updateJobFromBody.mockResolvedValue({ id: ID, name: "Writer", pingUrl: SECRET_LINK });
+  await call(["read", "write"], "update_job", { job_id: ID, factory: null, metricName: null });
+  expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.anything(), ID, { factory: null, metricName: null });
 });
 
 it("marketing tools read and set only the caller's own consent", async () => {
@@ -241,6 +265,66 @@ it("create_job passes the actor and never returns the token or ping URL", async 
   expect(out).toContain("web app");
 });
 
+it("report_run_usage uses the shared append-only writer", async () => {
+  const input = { pingId: PING_ID, source: "codex", matchedBy: "run_id", model: "gpt-5.6-sol", inputTokens: 10, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 0, sessionRef: "a".repeat(64) };
+  m.reportRunUsage.mockResolvedValue({ id: "usage-1", ...input, estimatedUsd: 0.001, createdAt: "2026-11-30T12:00:00.000Z" });
+  const out = text(await call(["read", "write"], "report_run_usage", input));
+  expect(m.reportRunUsage).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", label: "api_key:k1" }), input);
+  expect(out).toContain("usage-1");
+});
+
+it("report_run_usage advertises scheduled task matching", () => {
+  expect(toolsFor(actor(["read", "write"])).report_run_usage.inputSchema).toMatchObject({
+    properties: { matchedBy: { enum: ["run_id", "title", "scheduled_task"] } },
+  });
+});
+
+it("create_job and update_job accept number rules", async () => {
+  const rules = { mode: "count", cap: 100, resetText: "resets 4pm PT", dailyThreshold: 50, milestone: 10 };
+  m.createJobFromBody.mockResolvedValue({ id: ID, name: "Installs", pingUrl: SECRET_LINK });
+  await call(["read", "write"], "create_job", { name: "Installs", periodMinutes: 1440, ...rules });
+  expect(m.createJobFromBody).toHaveBeenCalledWith(expect.anything(), { name: "Installs", periodMinutes: 1440, ...rules });
+  m.updateJobFromBody.mockResolvedValue({ id: ID, name: "Installs", pingUrl: SECRET_LINK });
+  await call(["read", "write"], "update_job", { job_id: ID, ...rules });
+  expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.anything(), ID, rules);
+});
+
+it("create_job sends list rules through the real creation validator", async () => {
+  const real = await vi.importActual<typeof import("@/lib/checkin-create")>("@/lib/checkin-create");
+  m.createJobFromBody.mockImplementation(real.createJobFromBody);
+  m.createJob.mockResolvedValue({ id: ID, name: "Visual coverage", pingUrl: SECRET_LINK });
+  const invalid = { url: "https://example.com/outcome", expect: [{ path: "shows.*.stories.*.visual_count", op: "share", where: { op: "gte", value: 1 }, value: 1.1 }] };
+  expect(text(await call(["read", "write"], "create_job", { name: "Visual coverage", schedule: "0 12 * * *", timeZone: "UTC", probe: invalid }))).toContain("share must be between 0 and 1");
+  expect(m.createJob).not.toHaveBeenCalled();
+  const valid = { url: "https://example.com/outcome", expect: [{ path: "items.*.ok", op: "share", where: { op: "eq", value: true }, value: 0.8 }] };
+  m.probeRoomLeft.mockResolvedValue(true);
+  expect(text(await call(["read", "write"], "create_job", { name: "Visual coverage", schedule: "0 12 * * *", timeZone: "UTC", probe: valid }))).toContain("Visual coverage");
+  expect(m.createJob).toHaveBeenCalledWith(expect.objectContaining({ probe: valid }));
+});
+
+it("create_job accepts and cleans ref through the shared creation path", async () => {
+  const real = await vi.importActual<typeof import("@/lib/checkin-create")>("@/lib/checkin-create");
+  m.createJobFromBody.mockImplementation(real.createJobFromBody);
+  m.createJob.mockResolvedValue({ id: ID, name: "Nightly backup", pingUrl: SECRET_LINK });
+  const args = { name: "Nightly backup", periodMinutes: 60, ref: " CLI " };
+  expect(text(await call(["read", "write"], "create_job", args))).toContain("Nightly backup");
+  expect(m.createJob).toHaveBeenCalledOnce();
+  expect(recordUsage).toHaveBeenCalledWith({ event: "checkin_created", userId: "user-1", arrival: { ref: "cli" } });
+  expect(text(await call(["read", "write"], "create_job", { ...args, ref: "cli?token=private" }))).toContain("ref:");
+  expect(m.createJob).toHaveBeenCalledOnce();
+});
+
+it("update_job sends list rules through the real update validator", async () => {
+  const real = await vi.importActual<typeof import("@/lib/checkin-update")>("@/lib/checkin-update");
+  m.updateJobFromBody.mockImplementation(real.updateJobFromBody);
+  m.getJob.mockResolvedValue({ id: ID, source: "manual", schedule: "0 12 * * *", timeZone: "UTC", probe: null });
+  m.probeRoomLeft.mockResolvedValue(true);
+  m.updateJob.mockResolvedValue({ id: ID, name: "Visual coverage" });
+  const probe = { url: "https://example.com/outcome", expect: [{ path: "items.*.ok", op: "count", cmp: "gte", value: 1 }] };
+  expect(text(await call(["read", "write"], "update_job", { job_id: ID, probe }))).toContain("Visual coverage");
+  expect(m.updateJob).toHaveBeenCalledWith("user-1", ID, expect.objectContaining({ probe }), expect.anything());
+});
+
 it("create_job shows validation errors from the shared code", async () => {
   m.createJobFromBody.mockRejectedValue(new ApiError(400, "period", "periodMinutes: whole minutes, 1 to 44640"));
   expect(text(await call(["read", "write"], "create_job", { name: "Nightly backup" }))).toContain("periodMinutes");
@@ -280,7 +364,7 @@ it("add_expiration passes the actor and relays a secret refusal without echoing 
 });
 
 it("sync_connection looks the connection up by the caller's user id", async () => {
-  m.getConnection.mockResolvedValue({ id: ID, userId: "user-1", provider: "vercel", status: "active", encryptedAccessToken: "TOKEN" });
+  m.getConnection.mockResolvedValue({ id: ID, userId: "user-1", provider: "vercel", status: "active", scopes: [], encryptedAccessToken: "TOKEN" });
   m.startSync.mockResolvedValue({ syncRunId: "run-1", workflowRunId: "wf-1" });
   const out = text(await call(["read", "write"], "sync_connection", { connection_id: ID }));
   expect(m.getConnection).toHaveBeenCalledWith(ID, "user-1");

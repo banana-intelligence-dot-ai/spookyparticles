@@ -345,24 +345,35 @@ export async function getProjectChecksInput(token: string, scope: VercelScope, p
 }
 
 type RawSchedulesPage = { data?: unknown; cursor?: string | null };
+type SchedulesRead = { schedules: Schedule[]; incomplete: boolean };
 
 /** Active path cron schedules for one project, following at most five cursor pages. */
-export async function listProjectSchedules(token: string, scope: VercelScope, projectId: string, maxPages = 5): Promise<Schedule[]> {
+export async function listProjectSchedules(token: string, scope: VercelScope, projectId: string, maxPages = 5): Promise<SchedulesRead> {
   const schedules: Schedule[] = [];
   let cursor: string | undefined;
   for (let page = 1; page <= Math.min(5, maxPages); page++) {
-    const body = await vercelGet<RawSchedulesPage>(token, VERCEL_SCHEDULES_API, {
-      projectId,
-      ...teamQuery(scope),
-      namespace: "default",
-      limit: 100,
-      cursor,
-    });
+    let body: RawSchedulesPage;
+    try {
+      body = await vercelGet<RawSchedulesPage>(token, VERCEL_SCHEDULES_API, {
+        projectId,
+        ...teamQuery(scope),
+        namespace: "default",
+        limit: 100,
+        cursor,
+      });
+    } catch (err) {
+      if (page === 1) throw err;
+      return { schedules, incomplete: true };
+    }
+    if (!Array.isArray(body.data)) {
+      if (page === 1) throw new Error("Vercel schedules response incomplete");
+      return { schedules, incomplete: true };
+    }
     schedules.push(...pickVercelSchedules(body.data));
-    if (!body.cursor) break;
+    if (!body.cursor) return { schedules, incomplete: false };
     cursor = body.cursor;
   }
-  return schedules;
+  return { schedules, incomplete: true };
 }
 
 /**
@@ -373,9 +384,9 @@ export async function listProjectSchedules(token: string, scope: VercelScope, pr
 async function withProjectSchedules(token: string, scope: VercelScope, project: VercelProject, tracker: ReadTracker, skip = false): Promise<VercelProject> {
   if (skip || (tracker.refused && !tracker.read)) return { ...project, schedulesKnown: false };
   try {
-    const schedules = await listProjectSchedules(token, scope, project.id);
+    const read = await listProjectSchedules(token, scope, project.id);
     tracker.read = true;
-    return { ...project, schedules: mergeSchedules(project.schedules ?? [], schedules), schedulesKnown: true };
+    return { ...project, schedules: mergeSchedules(project.schedules ?? [], read.schedules), schedulesKnown: !read.incomplete };
   } catch (err) {
     // Status only: the response body and the token never reach the log.
     const status = err instanceof VercelApiError ? err.status : null;
@@ -388,12 +399,18 @@ async function withProjectSchedules(token: string, scope: VercelScope, project: 
 type RawProjectsPage = Record<string, unknown>[] | { projects: Record<string, unknown>[]; pagination?: { next?: number | string | null } };
 
 /** Every project in a scope, 100 per page, following pagination.next. Stops at maxPages and says so. */
-export async function listProjects(token: string, scope: VercelScope, options: VercelReadOptions = {}, maxPages = 50): Promise<{ projects: VercelProject[]; truncated: boolean; schedulesRefused: boolean; schedulesRead: boolean }> {
+export async function listProjects(token: string, scope: VercelScope, options: VercelReadOptions = {}, maxPages = 50): Promise<{ projects: VercelProject[]; truncated: boolean; schedulesRefused: boolean; schedulesRead: boolean; projectsPageFailed?: boolean }> {
   const projects: VercelProject[] = [];
   const scheduleRead = { refused: false, read: false };
   let until: number | string | undefined;
   for (let page = 1; page <= maxPages; page++) {
-    const body = await vercelGet<RawProjectsPage>(token, "/v10/projects", { ...teamQuery(scope), limit: 100, until });
+    let body: RawProjectsPage;
+    try {
+      body = await vercelGet<RawProjectsPage>(token, "/v10/projects", { ...teamQuery(scope), limit: 100, until });
+    } catch (err) {
+      if (page === 1) throw err;
+      return { projects, truncated: true, schedulesRefused: scheduleRead.refused, schedulesRead: scheduleRead.read, projectsPageFailed: true };
+    }
     const list = Array.isArray(body) ? body : body.projects;
     for (const p of list) projects.push(await withProjectSchedules(token, scope, pickProject(p), scheduleRead, options.skipSchedules === true));
     const next = Array.isArray(body) ? null : (body.pagination?.next ?? null);

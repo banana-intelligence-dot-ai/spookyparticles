@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actionsTailAndCause, failingStep, latestRunPerWorkflow, looksLikeDeploy, stateOfRun, type WorkflowRun } from "./github-actions";
+import { actionsTailAndCause, failingStep, latestRunPerWorkflow, looksLikeDeploy, sourceDisabled, stateOfRun, type WorkflowRun } from "./github-actions";
 
 const run = (over: Partial<WorkflowRun>): WorkflowRun => ({ id: 1, name: "Deploy", path: ".github/workflows/deploy.yml", head_branch: "main", head_sha: "abc", event: "push", status: "completed", conclusion: "success", created_at: "2026-11-09T20:00:00Z", updated_at: "2026-11-09T20:05:00Z", html_url: "https://github.com/o/r/actions/runs/1", ...over });
 
@@ -28,6 +28,17 @@ describe("stateOfRun and looksLikeDeploy", () => {
   it("tells deploy workflows from checks by name or path", () => {
     expect(looksLikeDeploy({ name: "Deploy Supabase functions", path: ".github/workflows/x.yml" })).toBe(true);
     expect(looksLikeDeploy({ name: "CI", path: ".github/workflows/test.yml" })).toBe(false);
+  });
+});
+
+describe("sourceDisabled", () => {
+  it("only disables workflows with a known non-active state", () => {
+    expect(sourceDisabled(undefined)).toBe(false);
+    expect(sourceDisabled("active")).toBe(false);
+    expect(sourceDisabled("deleted")).toBe(true);
+    expect(sourceDisabled("disabled_fork")).toBe(true);
+    expect(sourceDisabled("disabled_inactivity")).toBe(true);
+    expect(sourceDisabled("disabled_manually")).toBe(true);
   });
 });
 

@@ -28,3 +28,5 @@ To turn it on, give your agent [setup.md](/setup.md). The [quickstart](/docs/qui
 ## Price
 
 Free, requires your own coding agent.
+
+If the build stops on a type error instead, read [Vercel build fails on TypeScript errors](/vercel-ignore-typescript-build-errors).

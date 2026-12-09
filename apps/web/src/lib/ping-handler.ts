@@ -6,12 +6,17 @@
  * The token is the only credential. Unknown tokens answer 200 with ok: false, so a probe
  * learns nothing. Never cached; the token is never logged.
  * If Spooky cannot save the check-in (database down), it answers 503 with Retry-After.
+ * <link>/pause?until=<ISO time> keeps the job quiet until then; it records no check-in.
+ * A job with a probe is run by Spooky itself: its link answers 409 spooky_runs_this_check and records nothing.
  */
 import { connection } from "next/server";
-import { cleanCount, recordPing, type PingKind } from "@/lib/checkins";
+import { cleanName, cleanPausedUntil, pauseJobByToken, recordPing, type PingKind } from "@/lib/checkins";
+import { isKnownPingField, parsePingFields } from "@/lib/ping-metadata";
 import { pingUnavailable } from "@/lib/ping-unavailable";
 
 const KINDS = new Set<string>(["ok", "start", "fail"]);
+/** The answer on any ending of a probe job's link (ping, /fail, /<code>, /pause, /stats): Spooky runs that check itself. */
+export const PROBE_REFUSAL = JSON.stringify({ ok: false, reason: "spooky_runs_this_check", message: "Spooky runs this check itself; it takes no check-ins." });
 
 /** Pure: what a healthchecks-style ending means. Null for an ending we do not know. */
 export function pingSuffixKind(suffix: string): { kind: PingKind; note: string | null } | null {
@@ -28,26 +33,68 @@ export function pingSuffixKind(suffix: string): { kind: PingKind; note: string |
 export async function handlePing(req: Request, token: string, forced: { kind: PingKind; note: string | null } | null = null) {
   await connection();
   const url = new URL(req.url);
-  const status = (url.searchParams.get("status") ?? "ok").toLowerCase();
-  const kind: PingKind = forced?.kind ?? (KINDS.has(status) ? (status as PingKind) : "ok");
   let note = url.searchParams.get("note");
-  if (req.method === "POST" && !note) {
+  let parsedBody: Record<string, unknown> = {};
+  let bodyError: string | null = null;
+  let rawBody = "";
+  if (req.method === "POST") {
+    let body = "";
     try {
-      const body = (await req.text()).trim();
-      if (body) note = body.slice(0, 2_000);
-    } catch {
-      /* no note */
+      body = (await req.text()).trim();
+      rawBody = body;
+      if (body && req.headers.get("content-type")?.includes("application/json")) {
+        const json = JSON.parse(body) as unknown;
+        if (json && typeof json === "object" && !Array.isArray(json)) parsedBody = json as Record<string, unknown>;
+        else bodyError = "JSON object required";
+      } else if (!note && body) note = body.slice(0, 2_000);
+    } catch { bodyError = "invalid JSON"; }
+  }
+  const statusRaw = url.searchParams.get("status") ?? parsedBody.status ?? "ok";
+  const status = typeof statusRaw === "string" ? statusRaw.toLowerCase() : "";
+  const kind: PingKind = forced?.kind ?? (KINDS.has(status) ? status as PingKind : "ok");
+  const { count, value, metadata, labels, ignored } = parsePingFields(url.searchParams, parsedBody);
+  if (!note && rawBody && req.headers.get("content-type")?.includes("application/json")) {
+    if (Object.keys(parsedBody).some(isKnownPingField)) {
+      if (typeof parsedBody.note === "string") note = parsedBody.note.slice(0, 2_000);
+    } else {
+      note = rawBody.slice(0, 2_000);
     }
   }
   note = note ?? forced?.note ?? null;
-  const count = cleanCount(url.searchParams.get("count"));
+  if (bodyError) ignored.push({ field: "body", reason: bodyError });
+  if (!KINDS.has(status)) ignored.push({ field: "status", reason: "use ok, start, or fail" });
   const headers = { "content-type": "application/json", "cache-control": "no-store" };
   let r: Awaited<ReturnType<typeof recordPing>>;
   try {
-    r = await recordPing(token, kind, note, Date.now(), count);
+    r = await recordPing(token, kind, note, Date.now(), count, value, metadata, labels);
   } catch (e) {
     return pingUnavailable(e, token, headers);
   }
-  if (!r.ok) return new Response(JSON.stringify({ ok: false, reason: r.reason }), { status: 200, headers });
-  return new Response(JSON.stringify({ ok: true, job: r.job.name, status: r.job.status, nextDueAt: r.job.nextDueAt, recovered: r.recovered }), { status: 200, headers });
+  if (!r.ok && r.reason === "probe") return new Response(PROBE_REFUSAL, { status: 409, headers });
+  if (!r.ok) return new Response(JSON.stringify({ ok: false, reason: r.reason, ignored }), { status: 200, headers });
+  if (labels.factory !== null && labels.factory !== r.job.factory) ignored.push({ field: "factory", reason: `factory differs from this check-in (${r.job.factory ?? "none"}); the check-in's label is kept` });
+  const station = url.searchParams.has("station") ? url.searchParams.get("station") : parsedBody.station;
+  if (station !== undefined && (cleanName(station) ?? station) !== r.job.name) ignored.push({ field: "station", reason: `station differs from this check-in (${r.job.name}); the check-in's label is kept` });
+  if (labels.metricName !== null && labels.metricName !== r.job.metricName) ignored.push({ field: "metric_name", reason: `metric_name differs from this check-in (${r.job.metricName ?? "none"}); the check-in's label is kept` });
+  return new Response(JSON.stringify({ ok: true, job: r.job.name, status: r.job.status, nextDueAt: r.job.nextDueAt, recovered: r.recovered, ignored }), { status: 200, headers });
+}
+
+/** <link>/pause?until=<ISO time>: the job pauses itself. Same check as PATCH pausedUntil. Records no check-in. */
+export async function handlePause(req: Request, token: string) {
+  await connection();
+  const headers = { "content-type": "application/json", "cache-control": "no-store" };
+  // A missing until is checked like a bad one: the same validator, never null here.
+  const until = cleanPausedUntil(new URL(req.url).searchParams.get("until") ?? undefined);
+  if (!until.ok || !until.value) {
+    return new Response(JSON.stringify({ ok: false, reason: "bad_until", message: until.ok ? "until: required" : until.message.replace(/^pausedUntil/, "until") }), { status: 400, headers });
+  }
+  let job: Awaited<ReturnType<typeof pauseJobByToken>>;
+  try {
+    job = await pauseJobByToken(token, until.value);
+  } catch (e) {
+    return pingUnavailable(e, token, headers);
+  }
+  if (job === "probe") return new Response(PROBE_REFUSAL, { status: 409, headers });
+  if (!job) return new Response(JSON.stringify({ ok: false, reason: "unknown" }), { status: 404, headers });
+  return new Response(JSON.stringify({ ok: true, job: job.name, status: job.status, pausedUntil: job.pausedUntil }), { status: 200, headers });
 }

@@ -1,11 +1,17 @@
 import type { Actor } from "@/lib/actor";
-import { cleanCount, cleanMinutes, cleanName, cleanOwner, getJob, updateJob } from "@/lib/checkins";
-import { ApiError } from "@/lib/http";
+import { cleanCount, cleanFactory, cleanPausedUntil, cleanMetricName, cleanMinutes, cleanName, cleanOwner, cleanRuleNumber, getJob, updateJob } from "@/lib/checkins";
+import { ApiError } from "@/lib/api-error";
+import { alertModeInput } from "@/lib/checkin-alert-mode";
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
 
 /** Shared PATCH validation and audited update for REST and MCP. */
 export async function updateJobFromBody(actor: Actor, id: string, body: Record<string, unknown>) {
   const patch: Parameters<typeof updateJob>[2] = {};
+  if (body.alertMode !== undefined) {
+    const alertMode = alertModeInput(body.alertMode);
+    if (!alertMode) throw new ApiError(400, "alertMode", "alertMode: normal or fixer_only");
+    patch.alertMode = alertMode;
+  }
   if (body.schedule !== undefined || body.timeZone !== undefined || body.probe !== undefined) {
     const current = await getJob(actor.userId, id);
     if (!current) throw new ApiError(404, "not_found", "No such job");
@@ -22,6 +28,16 @@ export async function updateJobFromBody(actor: Actor, id: string, body: Record<s
     const name = cleanName(body.name);
     if (!name) throw new ApiError(400, "name", "name: 2 to 80 characters");
     patch.name = name;
+  }
+  if (body.factory !== undefined) {
+    const factory = body.factory === null ? null : cleanFactory(body.factory);
+    if (body.factory !== null && factory === null) throw new ApiError(400, "factory", "factory: 1 to 60 characters");
+    patch.factory = factory;
+  }
+  if (body.metricName !== undefined) {
+    const metricName = body.metricName === null ? null : cleanMetricName(body.metricName);
+    if (body.metricName !== null && metricName === null) throw new ApiError(400, "metricName", "metricName: 1 to 60 characters");
+    patch.metricName = metricName;
   }
   if (body.periodMinutes !== undefined) {
     const p = cleanMinutes(body.periodMinutes, null);
@@ -48,6 +64,27 @@ export async function updateJobFromBody(actor: Actor, id: string, body: Record<s
     const count = body.minCount === null ? null : cleanCount(body.minCount);
     if (body.minCount !== null && count === null) throw new ApiError(400, "min_count", "minCount: whole count, 0 to 1000000000");
     patch.minCount = count;
+  }
+  if (body.mode !== undefined) {
+    if (body.mode !== "total" && body.mode !== "count") throw new ApiError(400, "mode", "mode: total or count");
+    patch.mode = body.mode;
+  }
+  if (body.resetText !== undefined) {
+    const resetText = body.resetText === null ? null : typeof body.resetText === "string" ? body.resetText.trim().replace(/\s+/g, " ") : null;
+    if (body.resetText !== null && (resetText === null || resetText.length > 120)) throw new ApiError(400, "reset_text", "resetText: up to 120 characters");
+    patch.resetText = resetText;
+  }
+  for (const key of ["cap", "dailyThreshold", "milestone"] as const) {
+    if (body[key] === undefined) continue;
+    const value = body[key] === null ? null : cleanRuleNumber(body[key]);
+    if (body[key] !== null && value === null) throw new ApiError(400, key, `${key}: positive finite number`);
+    patch[key] = value;
+  }
+  if (body.paused === false && body.pausedUntil !== undefined && body.pausedUntil !== null) throw new ApiError(400, "paused_until", "paused false clears a timed pause; send pausedUntil null or leave it out");
+  if (body.pausedUntil !== undefined) {
+    const until = cleanPausedUntil(body.pausedUntil);
+    if (!until.ok) throw new ApiError(400, "paused_until", until.message);
+    patch.pausedUntil = until.value;
   }
   if (typeof body.paused === "boolean") patch.paused = body.paused;
   if (typeof body.retired === "boolean") patch.retired = body.retired;

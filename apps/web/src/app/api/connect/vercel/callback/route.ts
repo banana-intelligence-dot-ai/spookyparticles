@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { track } from "@/lib/analytics/server";
+import { cleanRef } from "@/lib/analytics/usage";
 import { appRedirect, readStateCookie, sessionUserId } from "@/lib/connect";
 import { appUrl, vercelIntegrationConfig } from "@/lib/env";
 import { OAUTH_COOKIE, oauthCookieOptions, verifyOAuthState } from "@/lib/oauth-state";
@@ -7,6 +8,7 @@ import { vercelGet } from "@/lib/providers/vercel";
 import { exchangeVercelCode } from "@/lib/providers/vercel-oauth";
 import { startSync } from "@/lib/sync";
 import { installDisplayName, retireCoveredTokens, saveVercelIntegration } from "@/lib/vercel-integration";
+import { watchInstalledCrons } from "@/lib/vercel-install-checkins";
 import { createPendingInstall, PENDING_COOKIE, pendingCookieOptions, verifyPendingInstall } from "@/lib/vercel-integration-state";
 
 function cookie(req: Request, name: string) {
@@ -45,7 +47,8 @@ export async function GET(req: Request) {
   // stranger's Vercel account to theirs. Until installs can start from Vercel's side
   // behind an explicit confirm step, they must start here.
   const stateCookie = readStateCookie(req);
-  if (!stateCookie || !verifyOAuthState(stateCookie, params.get("state"), userId, "vercel-integration")) {
+  const verified = verifyOAuthState(stateCookie, params.get("state"), userId, "vercel-integration");
+  if (!verified) {
     return failure("state_mismatch");
   }
   if (params.get("error")) {
@@ -86,17 +89,32 @@ export async function GET(req: Request) {
     let replaced = 0;
     try {
       replaced = await retireCoveredTokens({ userId, installRowId: row.id, installTeamId: teamId, installUserId: token.user_id, proofProjectId });
-    } catch (err) { console.error("[vercel install] token retirement failed", (err as Error).message); }
+    } catch { console.error("[vercel install] token_retirement_failed", row.id); }
     await track(userId, "consent_granted", { provider: "vercel", connection_id: row.id, via: "integration" });
+    // H7b: install connections will reconcile through syncScheduleJobs (disconnect, removed crons, schedule changes).
+    // A failed cron read never fails the install: the connection is saved and the result page shows what was watched.
+    let crons = 0;
+    let incomplete = false;
+    let capped = false;
+    try {
+      const watched = await watchInstalledCrons({ userId, connectionId: row.id, token: token.access_token, teamId, installationUserId: token.user_id });
+      crons = watched.crons.length;
+      incomplete = watched.incomplete;
+      capped = watched.capped;
+    } catch { console.error("[vercel install] cron_watch_failed", row.id); incomplete = true; }
+    const installRef = cleanRef(verified.next);
+    await track(userId, "vercel_install", { crons }, installRef ? { ref: installRef } : undefined);
     try { await startSync(row, `user:${userId}`); }
-    catch (err) { console.error("[vercel install] first sync failed", row.id, (err as Error).message); }
+    catch { console.error("[vercel install] first_sync_failed", row.id); }
     // Every install starts from our own button (state is required above), so the person comes
     // back here, not to Vercel's integration page, which would strand a first run there.
-    const destination = new URL("/app/settings?connected=vercel", appUrl());
+    const destination = new URL(`/app/settings/vercel-installed?connection=${encodeURIComponent(row.id)}`, appUrl());
     if (replaced) destination.searchParams.set("replaced", "1");
+    if (incomplete) destination.searchParams.set("incomplete", "1");
+    if (capped) destination.searchParams.set("capped", "1");
     return clear(NextResponse.redirect(destination));
-  } catch (err) {
-    console.error("[vercel install] callback failed", (err as Error).message);
+  } catch {
+    console.error("[vercel install] callback_failed");
     return failure("exchange_failed");
   }
 }

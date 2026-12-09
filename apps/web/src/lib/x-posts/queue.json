@@ -15,6 +15,11 @@
       "text": "Spooky Particles warns you up to 30 days before a Vercel Node.js runtime is retired or a domain bought through Vercel expires.",
       "checked": "2026-11-19",
       "source": "https://spookyparticles.com/llms.txt, What it does today: runtime and domain expiry notices"
+    },
+    {
+      "text": "Every agent factory on one screen: when a station fails, Spooky Particles shows what the job said, whether an agent has picked up the fix, and when it runs next.",
+      "checked": "2026-11-30",
+      "source": "https://spookyparticles.com/releases, 2026-11-30: Factories"
     }
   ]
 }

@@ -1,6 +1,7 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
 import { linkReturnTo } from "@/lib/sign-in-notice";
+import { cleanRef } from "@/lib/analytics/ref";
 
 /**
  * Optimistic gate for the app shell and the agent approve page: no session cookie, back to the
@@ -12,6 +13,8 @@ export function proxy(request: NextRequest) {
     const to = new URL("/?signin=required", request.url);
     if (request.nextUrl.pathname === "/link") {
       to.searchParams.set("returnTo", linkReturnTo(request.nextUrl.searchParams.get("code")));
+      const ref = cleanRef(request.nextUrl.searchParams.get("ref"));
+      if (ref) to.searchParams.set("ref", ref);
     }
     return NextResponse.redirect(to);
   }

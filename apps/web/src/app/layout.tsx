@@ -22,7 +22,10 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
-    <html lang="en" className={`${GeistSans.variable} ${GeistMono.variable} h-full`}>
+    <html lang="en" suppressHydrationWarning className={`${GeistSans.variable} ${GeistMono.variable} h-full`}>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: `document.documentElement.classList.add("js")` }} />
+      </head>
       <body className="min-h-full flex flex-col bg-bg text-fg">
         <AnalyticsProvider>{children}</AnalyticsProvider>
         {/* Page views, visitors, referrers and utm tags, cookieless. Enabled per project in the Vercel dashboard. ?notrack=1 skips this browser. */}

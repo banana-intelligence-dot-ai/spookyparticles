@@ -1,0 +1,10 @@
+name: Indentless sequence
+on:
+  schedule:
+  - cron: '0 8 * * *'
+  - {cron: "0 20 * * *"}
+  push:
+    branches: [main]
+jobs:
+  run:
+    cron: 'not a scheduled trigger'

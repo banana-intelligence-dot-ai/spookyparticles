@@ -233,6 +233,17 @@ export function canGo(findings: Finding[]): Finding[] {
     .sort((a, b) => (b.amountCents ?? -1) - (a.amountCents ?? -1));
 }
 
+/** Findings from the Vercel bill (spend pace), not from mail: a day that cost far more, or a share crossed. */
+export const SPEND_PACE_KINDS = new Set<Finding["kind"]>(["spend_jump", "spend_new", "spend_share"]);
+export const isSpendPace = (f: Finding) => SPEND_PACE_KINDS.has(f.kind);
+
+/** Open spend pace findings, largest first. */
+export function spendPaceOpen(findings: Finding[]): Finding[] {
+  return findings
+    .filter((f) => f.status !== "dismissed" && isSpendPace(f))
+    .sort((a, b) => (b.amountCents ?? -1) - (a.amountCents ?? -1));
+}
+
 /** "Nov 13" in the viewer's zone; date-only values (midnight UTC) stay on their own day. */
 export function dueDate(ms: number): string {
   const d = new Date(ms);

@@ -1,0 +1,1 @@
+ALTER TABLE "checkin_jobs" ADD COLUMN "paused_until" timestamp with time zone;

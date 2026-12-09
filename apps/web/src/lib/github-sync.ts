@@ -5,12 +5,12 @@
  * an agent triggers after a push (src/lib/github-refresh.ts). Kept out of the steps file so
  * the workflow bundle never pulls Node-only modules (posthog-node) into its sandbox.
  */
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, like, sql } from "drizzle-orm";
 import { RetryableError } from "workflow";
 import { getDb, schema } from "@/db";
 import { notifyDeployFailed } from "@/lib/alerts/deploy-failed";
 import { upsertEdge, upsertNode } from "@/lib/graph";
-import { actionsTailAndCause, failingStep, latestRunPerWorkflow, looksLikeDeploy, stateOfRun, type WorkflowJob, type WorkflowRun } from "@/lib/providers/github-actions";
+import { actionsTailAndCause, failingStep, GITHUB_BILLING_CAUSE, githubBillingBlocked, latestRunPerWorkflow, looksLikeDeploy, sourceDisabled, stateOfRun, type WorkflowAnnotation, type WorkflowDef, type WorkflowJob, type WorkflowRun } from "@/lib/providers/github-actions";
 import { GITHUB_API, githubHeaders } from "@/lib/providers/github-app";
 import { providerOf } from "@/lib/hosts";
 import type { ProductionDeployment } from "@/lib/move-home";
@@ -192,22 +192,43 @@ export async function syncActionsWith(t: string, input: { userId: string; repoNo
     throw err;
   }
   rateRemaining = runsRes.rateRemaining;
+  let workflowStates = new Map<string, string>();
+  try {
+    const workflowsRes = await gh<{ workflows: WorkflowDef[] }>(t, `${base}/actions/workflows?per_page=100`, { emptyOn: EMPTY_STATUSES, empty: { workflows: [] } });
+    workflowStates = new Map(workflowsRes.data.workflows.map((workflow) => [workflow.path, workflow.state]));
+    rateRemaining = smallerRateRemaining(rateRemaining, workflowsRes.rateRemaining);
+  } catch (err) {
+    if (err instanceof RetryableError) throw err;
+  }
   const latest = latestRunPerWorkflow(runsRes.data.workflow_runs, repo.defaultBranch);
   const alarms = await alarmsFor(userId);
+  const workflowPrefix = `github:workflow:${repo.id}:`;
+  const upserted = new Set<string>();
   for (const run of latest) {
-    const state = stateOfRun(run);
-    const externalKey = `github:workflow:${repo.id}:${run.path}`;
+    const workflowState = workflowStates.get(run.path);
+    const disabled = sourceDisabled(workflowState);
+    const state = disabled ? "disabled" : stateOfRun(run);
+    const externalKey = `${workflowPrefix}${run.path}`;
+    upserted.add(externalKey);
     const label = run.name ?? run.path.split("/").pop() ?? "workflow";
     const alarm = alarmFor(alarms, repo.fullName, [label, run.path]);
+    let priorWorkflow: { attributes: Record<string, unknown>; status: string | null } | undefined;
+    if (state === "failure" || workflowState === "disabled_inactivity") {
+      [priorWorkflow] = await getDb().select({ attributes: schema.nodes.attributes, status: schema.nodes.status }).from(schema.nodes)
+        .where(and(eq(schema.nodes.userId, userId), eq(schema.nodes.kind, "deployment"), eq(schema.nodes.externalKey, externalKey))).limit(1);
+    }
+    const priorAttributes = priorWorkflow?.attributes as Record<string, unknown> | undefined;
+    if (workflowState === "disabled_inactivity" && priorAttributes?.workflow_state !== "disabled_inactivity") {
+      await notifyWorkflowInactivityDisabled(userId, repo.fullName, label, String(run.id), at, run.html_url);
+    }
     let logFacts: Record<string, unknown> = {};
     if (state === "failure") {
-      const [prior] = await getDb().select({ attributes: schema.nodes.attributes }).from(schema.nodes).where(and(eq(schema.nodes.userId, userId), eq(schema.nodes.kind, "deployment"), eq(schema.nodes.externalKey, externalKey))).limit(1);
-      const p = prior?.attributes as Record<string, unknown> | undefined;
+      const p = priorAttributes;
       if (p && p.run_id === run.id && Array.isArray(p.log_tail)) {
         logFacts = { log_tail: p.log_tail, cause: p.cause ?? null, failed_job: p.failed_job ?? null, failed_step: p.failed_step ?? null, log_read_at: p.log_read_at ?? at };
       } else {
         logFacts = await readFailure(t, base, run, at);
-        rateRemaining = (logFacts.rate_remaining as number | null) ?? rateRemaining;
+        rateRemaining = smallerRateRemaining(rateRemaining, logFacts.rate_remaining as number | null);
         delete logFacts.rate_remaining;
         const fresh = Date.now() - Date.parse(run.updated_at) < 24 * 60 * 60 * 1000;
         if (fresh) {
@@ -239,6 +260,7 @@ export async function syncActionsWith(t: string, input: { userId: string; repoNo
         workflow_path: run.path,
         url: null,
         state,
+        ...(disabled ? { workflow_state: workflowState } : {}),
         conclusion: run.conclusion,
         creator: "github-actions",
         provider: "GitHub Actions",
@@ -258,24 +280,98 @@ export async function syncActionsWith(t: string, input: { userId: string; repoNo
     });
     await upsertEdge({ userId, fromNodeId: input.repoNodeId, toNodeId: depNodeId, kind: "deploys", confidence: 1, provenance: { source: "github", call: `GET ${owner}/${name}/actions/runs`, at } });
   }
+  const priorWorkflows = await getDb().select({ id: schema.nodes.id, externalKey: schema.nodes.externalKey, name: schema.nodes.name, attributes: schema.nodes.attributes, status: schema.nodes.status }).from(schema.nodes)
+    .where(and(eq(schema.nodes.userId, userId), eq(schema.nodes.kind, "deployment"), like(schema.nodes.externalKey, `${workflowPrefix}%`)));
+  for (const node of priorWorkflows) {
+    if (upserted.has(node.externalKey)) continue;
+    const workflowState = workflowStates.get(node.externalKey.slice(workflowPrefix.length));
+    if (!sourceDisabled(workflowState)) continue;
+    const attributes = node.attributes as Record<string, unknown>;
+    if (workflowState === "disabled_inactivity" && attributes.workflow_state !== "disabled_inactivity") {
+      const label = typeof attributes.environment === "string" ? attributes.environment : node.name.match(/\(([^()]*)\)\s*$/)?.[1] ?? "workflow";
+      const alertId = typeof attributes.run_id === "number" || typeof attributes.run_id === "string" ? String(attributes.run_id) : node.id;
+      await notifyWorkflowInactivityDisabled(userId, repo.fullName, label, alertId, at, typeof attributes.inspector_url === "string" ? attributes.inspector_url : null);
+    }
+    if (node.status === "disabled" && attributes.workflow_state === workflowState) continue;
+    await getDb().update(schema.nodes).set({ status: "disabled", attributes: sqlMergeAttr({ state: "disabled", workflow_state: workflowState }) }).where(eq(schema.nodes.id, node.id));
+  }
   await getDb().update(schema.nodes).set({ attributes: sqlMergeAttr({ actions_read: true }) }).where(eq(schema.nodes.id, input.repoNodeId));
   return { runs: latest.length, rateRemaining };
 }
 
-/** The failing job, its failing step and the tail of its log. Two calls, bounded. */
+const INACTIVITY_NOTE = "In public repos, GitHub stops scheduled workflows after 60 days without repo activity. Turn it back on in the Actions tab, or push a commit.";
+
+async function notifyWorkflowInactivityDisabled(userId: string, repo: string, label: string, alertId: string, at: string, inspectorUrl: string | null) {
+  await notifyDeployFailed(userId, {
+    deploymentId: `gha-inactivity-${alertId}`,
+    project: repo,
+    environment: "preview",
+    host: `GitHub Actions (${label})`,
+    at,
+    cause: null,
+    logTail: [],
+    inspectorUrl,
+    url: null,
+    notice: {
+      subject: `${repo} (${label}): GitHub turned off this scheduled job`,
+      note: INACTIVITY_NOTE,
+    },
+  });
+}
+
+function smallerRateRemaining(current: number | null, next: number | null): number | null {
+  if (current === null) return next;
+  if (next === null) return current;
+  return Math.min(current, next);
+}
+
+/** The failing job, its failing step and the tail of its log. Calls are bounded. */
 async function readFailure(t: string, base: string, run: WorkflowRun, at: string): Promise<Record<string, unknown>> {
   try {
     const jobs = await gh<{ jobs: WorkflowJob[] }>(t, `${base}/actions/runs/${run.id}/jobs?per_page=50`, { emptyOn: new Set([404]), empty: { jobs: [] } });
     const f = failingStep(jobs.data.jobs);
     if (!f) return { log_tail: [], cause: null, failed_job: null, failed_step: null, log_read_at: at, rate_remaining: jobs.rateRemaining };
+    let rateRemaining = jobs.rateRemaining;
+    const annotations = [...(f.job.annotations ?? [])];
+    const startupFailure = run.conclusion === "startup_failure" || f.job.conclusion === "startup_failure" || !f.job.steps?.length;
+    if (startupFailure && !githubBillingBlocked(billingLines(f.job, annotations))) {
+      const checkRunId = githubCheckRunId(f.job.check_run_url);
+      if (checkRunId) {
+        try {
+          const annotationsRes = await gh<WorkflowAnnotation[]>(t, `${base}/check-runs/${encodeURIComponent(checkRunId)}/annotations?per_page=100`, { emptyOn: new Set([403, 404]), empty: [] });
+          annotations.push(...annotationsRes.data);
+          rateRemaining = smallerRateRemaining(rateRemaining, annotationsRes.rateRemaining);
+        } catch (err) {
+          if (err instanceof RetryableError) throw err;
+        }
+      }
+    }
+    if (startupFailure && githubBillingBlocked(billingLines(f.job, annotations))) {
+      return { log_tail: [], cause: GITHUB_BILLING_CAUSE, failed_job: f.job.name, failed_step: f.step, log_read_at: at, rate_remaining: rateRemaining };
+    }
     // The logs endpoint redirects to a short-lived URL; fetch follows it. Read at most the last 64 KB.
     const res = await fetch(`${GITHUB_API}${base}/actions/jobs/${f.job.id}/logs`, { headers: githubHeaders(t), redirect: "follow" });
     const text = res.ok ? await res.text() : "";
     const { tail, cause } = actionsTailAndCause(text, f.step);
-    return { log_tail: tail, cause, failed_job: f.job.name, failed_step: f.step, log_read_at: at, rate_remaining: jobs.rateRemaining };
+    return { log_tail: tail, cause: startupFailure && githubBillingBlocked([text]) ? GITHUB_BILLING_CAUSE : cause, failed_job: f.job.name, failed_step: f.step, log_read_at: at, rate_remaining: rateRemaining };
   } catch (err) {
     if (err instanceof RetryableError) throw err;
     return { log_tail: [], cause: null, failed_job: null, failed_step: null, log_read_at: at, rate_remaining: null };
+  }
+}
+
+function billingLines(job: WorkflowJob, annotations: WorkflowAnnotation[]): (string | null | undefined)[] {
+  return [job.message, ...annotations.flatMap((annotation) => [annotation.title, annotation.message, annotation.raw_details])];
+}
+
+function githubCheckRunId(value: string | null | undefined): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    if (url.origin !== GITHUB_API) return null;
+    return url.pathname.match(/\/check-runs\/(\d+)$/)?.[1] ?? null;
+  } catch {
+    return null;
   }
 }
 

@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { ApiKeyScope } from "@/db/schema";
 import { API_KEY_PREFIX, type Actor } from "@/lib/actor";
@@ -6,7 +6,31 @@ import { appendAudit } from "@/lib/audit";
 import { track } from "@/lib/analytics/server";
 import { randomToken, sha256Hex } from "@/lib/crypto";
 import { dateOnlyInput } from "@/lib/expirations/tracked";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
+
+export async function findApiKeyByHash(hash: string) {
+  const [row] = await getDb()
+    .select({
+      id: schema.apiKeys.id,
+      userId: schema.apiKeys.userId,
+      scopes: schema.apiKeys.scopes,
+      revokedAt: schema.apiKeys.revokedAt,
+      expiresAt: schema.apiKeys.expiresAt,
+    })
+    .from(schema.apiKeys)
+    .where(and(eq(schema.apiKeys.hashedKey, hash), isNull(schema.apiKeys.revokedAt)))
+    .limit(1);
+  return row ?? null;
+}
+
+export async function findApiKeyOwnerByHash(hash: string) {
+  const [row] = await getDb()
+    .select({ userId: schema.apiKeys.userId })
+    .from(schema.apiKeys)
+    .where(eq(schema.apiKeys.hashedKey, hash))
+    .limit(1);
+  return row ?? null;
+}
 
 export async function listApiKeys(actor: Actor) {
   return getDb().select({ id: schema.apiKeys.id, name: schema.apiKeys.name, prefix: schema.apiKeys.prefix, scopes: schema.apiKeys.scopes, createdAt: schema.apiKeys.createdAt, lastUsedAt: schema.apiKeys.lastUsedAt, revokedAt: schema.apiKeys.revokedAt, expiresAt: schema.apiKeys.expiresAt })

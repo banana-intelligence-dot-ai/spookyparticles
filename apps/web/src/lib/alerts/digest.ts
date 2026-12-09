@@ -11,7 +11,8 @@ import { ago, listJobs, type JobView } from "@/lib/checkins";
 import { latestNumbers, pacificDay, type LatestNumber } from "@/lib/checkin-stats";
 import { webAnalyticsNumbers } from "@/lib/web-analytics-numbers";
 import { appUrl } from "@/lib/env";
-import { deliverToAll, type Notice } from "./channels";
+import type { Notice } from "./channels";
+import { deliverToPerson } from "./person";
 import { optOutUrl } from "./deploy-failed";
 
 /** 14:00 UTC: 6 am in California, 9 am in New York. */
@@ -22,6 +23,7 @@ const STATUS_WORDS: Record<string, string> = { down: "down", late: "late", never
 const KIND_WORDS: Record<string, string> = {
   job_failed: "failed runs",
   job_quiet: "quiet jobs",
+  job_value: "number alerts",
   deploy_failed: "failed deploys",
   site_down: "sites down",
   sitemap_page_dropped: "pages missing from sitemaps",
@@ -32,7 +34,7 @@ const KIND_WORDS: Record<string, string> = {
 };
 
 export type DigestInput = {
-  jobs: Pick<JobView, "name" | "project" | "status" | "lastPingAt">[];
+  jobs: (Pick<JobView, "name" | "project" | "status" | "lastPingAt"> & Partial<Pick<JobView, "id" | "alertMode">>)[];
   /** Alerts sent in the last 24 hours, by kind. */
   sent: Record<string, number>;
   todayUrl: string;
@@ -42,6 +44,33 @@ export type DigestInput = {
   /** Web Analytics reads the host refused this morning. */
   refused?: number;
 };
+
+type ModeAudit = { target: string; action: string; createdAt: Date; before: unknown; after: unknown };
+
+function modeIn(value: unknown): "normal" | "fixer_only" | "log_only" | null {
+  if (!value || typeof value !== "object" || !("alertMode" in value)) return null;
+  const mode = value.alertMode;
+  return mode === "normal" || mode === "fixer_only" || mode === "log_only" ? mode : null;
+}
+
+export function alertModeAt(jobId: string, at: Date, history: readonly ModeAudit[], jobs: readonly Pick<JobView, "id" | "alertMode">[]): "normal" | "fixer_only" | "log_only" {
+  const changes = history.filter((entry) => entry.target === `checkin:${jobId}` &&
+    (entry.action === "checkin.created" || entry.action === "checkin.updated") && modeIn(entry.after))
+    .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+  const previous = changes.filter((entry) => entry.createdAt <= at).at(-1);
+  if (previous) return modeIn(previous.after)!;
+  if (changes.length) return modeIn(changes[0].before) ?? "normal";
+  return jobs.find((job) => job.id === jobId)?.alertMode ?? "normal";
+}
+
+export function digestSentCounts(recent: { kind: string; payload: Record<string, unknown>; createdAt: Date }[], jobs: readonly Pick<JobView, "id" | "alertMode">[], history: readonly ModeAudit[] = []): Record<string, number> {
+  const counts: Record<string, number> = {};
+  for (const alert of recent) {
+    if (typeof alert.payload.jobId === "string" && alertModeAt(alert.payload.jobId, alert.createdAt, history, jobs) !== "normal") continue;
+    counts[alert.kind] = (counts[alert.kind] ?? 0) + 1;
+  }
+  return counts;
+}
 
 function dayLabel(day: string, options: Intl.DateTimeFormatOptions): string {
   return new Intl.DateTimeFormat("en-US", { timeZone: "UTC", ...options }).format(new Date(`${day}T12:00:00Z`)).replace(",", "");
@@ -56,10 +85,13 @@ export function numbersSummary(d: Pick<DigestInput, "numbers" | "refused" | "now
 
 /** Pure: the message, or null when there is nothing to report on (no live jobs, no alerts). */
 export function renderDigest(d: DigestInput): Notice | null {
-  const live = d.jobs.filter((j) => j.status !== "retired" && j.status !== "paused");
+  const live = d.jobs.filter((j) => (j.alertMode ?? "normal") === "normal" && j.status !== "retired" && j.status !== "paused");
+  const normalLabels = new Set(d.jobs.filter((j) => (j.alertMode ?? "normal") === "normal").map((j) => j.project ?? j.name));
+  const fixerLabels = new Set(d.jobs.filter((j) => (j.alertMode ?? "normal") !== "normal" && !normalLabels.has(j.project ?? j.name)).map((j) => j.project ?? j.name));
+  const numbers = d.numbers && { apps: d.numbers.apps.filter((app) => !fixerLabels.has(app.app)), uncounted: d.numbers.uncounted.filter((app) => !fixerLabels.has(app)) };
   const alertKinds = Object.entries(d.sent).filter(([k, n]) => n > 0 && KIND_WORDS[k]);
   const refused = d.refused ?? 0;
-  const summary = numbersSummary(d);
+  const summary = numbersSummary({ ...d, numbers });
   const hasNumbers = summary.expected;
   if (!live.length && !alertKinds.length && !hasNumbers) return null;
   const needs = live.filter((j) => NEEDS_YOU.has(j.status));
@@ -87,15 +119,15 @@ export function renderDigest(d: DigestInput): Notice | null {
     const yesterday = pacificDay(d.nowMs, -1);
     const format = (n: number) => n.toLocaleString("en-US");
     lines.push(`Numbers for ${dayLabel(yesterday, { weekday: "long" })} (Pacific):`);
-    const fresh = (d.numbers?.apps ?? []).filter((app) => app.day >= yesterday).sort((a, b) => b.mainValue - a.mainValue || a.app.localeCompare(b.app));
+    const fresh = (numbers?.apps ?? []).filter((app) => app.day >= yesterday).sort((a, b) => b.mainValue - a.mainValue || a.app.localeCompare(b.app));
     if (fresh.length) lines.push(`Top: ${fresh.slice(0, 3).map((app) => `${app.app} ${format(app.mainValue)} ${app.mainName}`).join(", ")}`);
-    for (const app of [...(d.numbers?.apps ?? [])].sort((a, b) => a.app.localeCompare(b.app))) {
+    for (const app of [...(numbers?.apps ?? [])].sort((a, b) => a.app.localeCompare(b.app))) {
       const week = app.week === null ? "" : ` (week ${format(app.week)})`;
       const counts = Object.entries(app.counts).sort(([a], [b]) => a.localeCompare(b)).map(([name, value]) => `, ${name} ${format(value)}`).join("");
       const stale = app.day < yesterday ? `  stale, last from ${dayLabel(app.day, { weekday: "short", month: "short", day: "numeric" })}` : "";
       lines.push(`- ${app.app}: ${app.mainName} ${format(app.mainValue)}${week}${counts}${app.utcDay ? " (UTC day)" : ""}${stale}`);
     }
-    const uncounted = d.numbers?.uncounted ?? [];
+    const uncounted = numbers?.uncounted ?? [];
     if (uncounted.length) {
       const more = uncounted.length - 10;
       lines.push(`- Not counted yet: ${uncounted.slice(0, 10).join(", ")}${more > 0 ? `, and ${more} more` : ""}`);
@@ -149,13 +181,17 @@ async function sendDigest(userId: string, nowMs: number, since: Date): Promise<"
   const db = getDb();
   const [setting] = await db.select({ on: schema.alertSettings.dailyDigest }).from(schema.alertSettings).where(eq(schema.alertSettings.userId, userId)).limit(1);
   if (setting && !setting.on) return "skipped";
-  const recent = await db.select({ kind: schema.alerts.kind }).from(schema.alerts).where(and(eq(schema.alerts.userId, userId), gte(schema.alerts.createdAt, since)));
-  const sentByKind: Record<string, number> = {};
-  for (const a of recent) sentByKind[a.kind] = (sentByKind[a.kind] ?? 0) + 1;
+  const jobs = await listJobs(userId);
+  const fixerIds = new Set(jobs.filter((job) => (job.alertMode ?? "normal") !== "normal").map((job) => job.id));
+  const recent = await db.select({ kind: schema.alerts.kind, payload: schema.alerts.payload, createdAt: schema.alerts.createdAt }).from(schema.alerts).where(and(eq(schema.alerts.userId, userId), gte(schema.alerts.createdAt, since)));
+  const targets = [...new Set(recent.map((alert) => alert.payload.jobId).filter((id): id is string => typeof id === "string").map((id) => `checkin:${id}`))];
+  const history = targets.length ? await db.select({ target: schema.auditLog.target, action: schema.auditLog.action, createdAt: schema.auditLog.createdAt, before: schema.auditLog.before, after: schema.auditLog.after })
+    .from(schema.auditLog).where(and(eq(schema.auditLog.userId, userId), inArray(schema.auditLog.target, targets), inArray(schema.auditLog.action, ["checkin.created", "checkin.updated"]))) : [];
+  const sentByKind = digestSentCounts(recent, jobs, history);
   const web = await webAnalyticsNumbers(userId, nowMs).catch(() => ({ rows: [], refused: 0 }));
   const input: DigestInput = {
-    jobs: await listJobs(userId),
-    numbers: mergeNumbers(await latestNumbers(userId), web.rows),
+    jobs,
+    numbers: mergeNumbers(await latestNumbers(userId, fixerIds), web.rows),
     refused: web.refused,
     sent: sentByKind,
     todayUrl: new URL("/app/jobs", appUrl()).toString(),
@@ -163,7 +199,9 @@ async function sendDigest(userId: string, nowMs: number, since: Date): Promise<"
     nowMs,
   };
   const notice = renderDigest(input);
-  const numbers = { ...numbersSummary(input), refused: web.refused };
+  const normalLabels = new Set(jobs.filter((job) => (job.alertMode ?? "normal") === "normal").map((job) => job.project ?? job.name));
+  const fixerLabels = new Set(jobs.filter((job) => (job.alertMode ?? "normal") !== "normal" && !normalLabels.has(job.project ?? job.name)).map((job) => job.project ?? job.name));
+  const numbers = { ...numbersSummary({ ...input, numbers: { apps: input.numbers!.apps.filter((app) => !fixerLabels.has(app.app)), uncounted: input.numbers!.uncounted.filter((app) => !fixerLabels.has(app)) } }), refused: web.refused };
   if (!notice) return "skipped";
   const [person] = await db.select({ email: schema.user.email }).from(schema.user).where(eq(schema.user.id, userId)).limit(1);
   const key = digestKey(nowMs);
@@ -173,7 +211,7 @@ async function sendDigest(userId: string, nowMs: number, since: Date): Promise<"
     .onConflictDoNothing({ target: [schema.alerts.userId, schema.alerts.key] })
     .returning({ id: schema.alerts.id });
   if (!row) return "skipped";
-  const results = await deliverToAll(userId, notice);
+  const results = await deliverToPerson(userId, notice, { source: "daily_digest", project: null, kind: "daily_digest", unscoped: true });
   const anyOk = results.some((r) => r.ok);
   await db
     .update(schema.alerts)

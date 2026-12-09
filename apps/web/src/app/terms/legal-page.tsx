@@ -4,7 +4,7 @@ import { Footer, Wordmark } from "@/components/brand";
 import { LegalDocument } from "@/lib/legal-markdown";
 
 /** Shared frame for /privacy and /terms: wordmark, the document, footer. */
-export function LegalPage({ markdown, above }: { markdown: string; above?: ReactNode }) {
+export function LegalPage({ markdown, above, afterTitle }: { markdown: string; above?: ReactNode; afterTitle?: ReactNode }) {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 sm:px-8">
       <header className="flex h-16 items-center justify-between">
@@ -16,9 +16,9 @@ export function LegalPage({ markdown, above }: { markdown: string; above?: React
       </header>
       <main className="flex-1 py-12">
         {above ? <div className="mb-10">{above}</div> : null}
-        <LegalDocument markdown={markdown} />
+        <LegalDocument markdown={markdown} afterTitle={afterTitle} />
       </main>
-      <footer className="flex min-h-16 items-center border-t border-line-1 py-2">
+      <footer className="flex min-h-16 flex-wrap items-center border-t border-line-1 py-2">
         <Footer />
       </footer>
     </div>

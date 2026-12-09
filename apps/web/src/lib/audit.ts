@@ -5,7 +5,7 @@
  *
  * Never put token values or env var values in before/after.
  */
-import { getDb, schema } from "@/db";
+import { getDb, schema, type Db } from "@/db";
 
 export type AuditEntry = {
   actor: string;
@@ -16,9 +16,9 @@ export type AuditEntry = {
   after?: unknown;
 };
 
-/** The insert itself, unsent, so a caller can batch it with the change it records (one transaction). */
-export function auditInsert(entry: AuditEntry) {
-  return getDb()
+/** The insert itself, unsent, so a caller can run it with the change it records in one transaction. */
+export function auditInsert(entry: AuditEntry, db: Pick<Db, "insert"> = getDb()) {
+  return db
     .insert(schema.auditLog)
     .values({
       actor: entry.actor,

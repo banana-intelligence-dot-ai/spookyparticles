@@ -9,7 +9,7 @@ import { getDb, schema } from "@/db";
 import type { Actor } from "./actor";
 import { appendAudit } from "./audit";
 import { sameProject } from "./break-guide";
-import { ApiError } from "./http";
+import { ApiError } from "@/lib/api-error";
 
 export const ALARM_SET = "check.alarm_set";
 export const ALARM_CLEARED = "check.alarm_cleared";

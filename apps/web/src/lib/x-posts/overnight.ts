@@ -40,8 +40,7 @@ export type OvernightStats = { night: number; nightGreen: number; caught: number
  * Counts from the catches list. A catch is one episode, so repeats inside it count once. Retired and
  * ignored catches are left out, and so are private projects. Null when the list may be cut short.
  */
-export function overnightStats(catches: Catch[], capped: boolean, nowMs: number): OvernightStats | null {
-  if (capped) return null;
+export function overnightStats(catches: Catch[], nowMs: number): OvernightStats | null {
   const { start, end, label } = nightWindow(nowMs);
   if (nowMs < end) return null;
   // The catches list keeps anything fixed in the last 30 days; the post counts only what was caught in them.

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { dueProbeOccurrence, judge, judgePage, pageLinks, todayInTimeZone, validateOutcomeInput } from "./probes";
+import { dueProbeOccurrence, judge, judgePage, pageLinks, todayInTimeZone, validateOutcomeInput, replyReason } from "./probes";
 
 const schedule = "35 7 * * 1-5";
 const zone = "America/New_York";
@@ -120,10 +120,26 @@ describe("page checks", () => {
     const ok = validateOutcomeInput("*/5 * * * *", "UTC", { url: "https://www.site.test/", page });
     expect(ok.probe).toEqual({ url: "https://www.site.test/", page });
     const bad = (p: unknown) => () => validateOutcomeInput("*/5 * * * *", "UTC", { url: "https://www.site.test/", page: p });
-    expect(bad({})).toThrow("links or answer required");
+    expect(bad({ links: "x" })).toThrow("probe.page.links");
     expect(bad({ answer: ["not a host"] })).toThrow("host names required");
     expect(bad({ links: [{ text: "x", hrefStartsWith: "javascript:alert(1)" }] })).toThrow("hrefStartsWith");
     expect(bad({ answer: Array.from({ length: 11 }, (_, i) => `a${i}.com`) })).toThrow("1 to 10 hosts");
     expect(() => validateOutcomeInput("*/5 * * * *", "UTC", { url: "https://www.site.test/", page, expect: [{ path: "ok", op: "exists" }] })).toThrow("not both");
+  });
+});
+
+describe("why a check failed, in the reply's own words", () => {
+  it("reads a JSON error and an overdue list", () => {
+    expect(replyReason('{"ok":false,"overdue":[],"error":"job runs unreadable"}')).toBe("job runs unreadable");
+    expect(replyReason('{"ok":false,"error":"Neon: Your account or project has exceeded the quota (402)"}')).toBe("Neon: Your account or project has exceeded the quota (402)");
+    expect(replyReason('{"ok":false,"overdue":["send","admit"],"jobs":[]}')).toBe("overdue: send, admit");
+    expect(replyReason('{"error":{"message":"db down"}}')).toBe("db down");
+  });
+  it("gives a plain-text first line, nothing for HTML or junk, and caps the length", () => {
+    expect(replyReason("Service Unavailable\nmore")).toBe("Service Unavailable");
+    expect(replyReason("<html><title>503</title></html>")).toBeNull();
+    expect(replyReason("{not json")).toBeNull();
+    expect(replyReason("")).toBeNull();
+    expect(replyReason(JSON.stringify({ error: "x".repeat(400) }))!.length).toBe(140);
   });
 });

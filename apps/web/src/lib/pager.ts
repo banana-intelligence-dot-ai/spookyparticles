@@ -6,7 +6,9 @@ import { decrypt } from "@/lib/crypto";
 import { appUrl } from "@/lib/env";
 import { dispatchWorkflow } from "@/lib/github-dispatch";
 import { CLAIMED } from "@/lib/claims";
-import { deliverToAll, matchesProject } from "@/lib/alerts/channels";
+import { matchesProject } from "@/lib/alerts/channels";
+import { deliverToPerson } from "@/lib/alerts/person";
+import { insertJobAlert } from "@/lib/alerts/job-alert";
 import { ignoredKeys } from "@/lib/ignores";
 import { alertMuted } from "@/lib/mutes";
 import { alarmFor, alarmLine, alarmsFor, normCheck } from "@/lib/alarms";
@@ -22,7 +24,11 @@ export function pagerEnabled(): boolean {
   return process.env.SPOOKY_PAGER_GITHUB === "on";
 }
 
-export type PagerJob = { id: string; name: string; project: string | null; lastNote?: string | null; alertKey?: string };
+/**
+ * `channelId`, when the caller passes it, is the one GitHub channel to use (null: the caller found
+ * none, so nothing is sent). Without it the channel is matched by project name.
+ */
+export type PagerJob = { id: string; name: string; project: string | null; lastNote?: string | null; alertKey?: string; channelId?: string | null };
 export type PageResult = { ok: boolean; reason?: string };
 
 /** Keep untrusted job text short and safe for workflow inputs. */
@@ -66,7 +72,9 @@ export async function pageGithub(userId: string, job: PagerJob, what: string, ac
   const target = JOB_ID.test(job.id) ? `checkin_job:${job.id}` : job.id.slice(0, 160);
   try {
     const channels = await db.select().from(schema.alertChannels).where(and(eq(schema.alertChannels.userId, userId), eq(schema.alertChannels.kind, "github"), eq(schema.alertChannels.enabled, true)));
-    channel = channels.find((c) => c.project && matchesProject(c.project, job.project));
+    channel = job.channelId !== undefined
+      ? channels.find((c) => job.channelId !== null && c.id === job.channelId)
+      : channels.find((c) => c.project && matchesProject(c.project, job.project));
     if (!channel) return result;
     repo = decrypt(channel.encryptedTarget);
     // The pager stops after three rounds; a person sending it by hand still can.
@@ -131,12 +139,13 @@ export async function escalatePages(nowMs = Date.now()): Promise<number> {
     if (!job || (await alertMuted(p.userId, job.project, "job_quiet")) || (await ignoredKeys(p.userId)).has(p.alertKey)) continue;
     const key = `pager_escalated:${p.jobId}:${p.at}`;
     const [person] = await db.select({ email: schema.user.email }).from(schema.user).where(eq(schema.user.id, p.userId)).limit(1);
-    const [row] = await db.insert(schema.alerts).values({ userId: p.userId, kind: "job_quiet", key, channel: "channels", to: person?.email ?? "", subject: `${job.name}: still broken after 15 min`, payload: { jobId: job.id, project: job.project, pagedAt: p.at } })
-      .onConflictDoNothing({ target: [schema.alerts.userId, schema.alerts.key] }).returning({ id: schema.alerts.id });
-    if (!row) continue;
+    // One statement decides: no row if the job is gone or log_only by now, so nobody is told.
+    const { id } = await insertJobAlert(db, { userId: p.userId, jobId: job.id, kind: "job_quiet", key, to: person?.email ?? "", subject: `${job.name}: still broken after 15 min`, payload: { jobId: job.id, project: job.project, pagedAt: p.at } });
+    if (!id) continue;
+    const row = { id };
     await db.insert(schema.events).values({ userId: p.userId, name: "pager.escalated", properties: { jobId: p.jobId, pagedAt: p.at }, createdAt: new Date(nowMs) });
     const hhmm = new Date(p.at).toISOString().slice(11, 16);
-    const results = await deliverToAll(p.userId, { subject: `${job.name}: still broken after 15 min`, text: `Spooky paged a GitHub job at ${hhmm} UTC. It hasn't fixed it yet. Your agent machines can take it now.${job.lastNote ? `\n${job.lastNote}` : ""}`, link: new URL("/app/jobs", appUrl()).toString(), priority: "high" }, job.project);
+    const results = await deliverToPerson(p.userId, { subject: `${job.name}: still broken after 15 min`, text: `Spooky paged a GitHub job at ${hhmm} UTC. It hasn't fixed it yet. Your agent machines can take it now.${job.lastNote ? `\n${job.lastNote}` : ""}`, link: new URL("/app/jobs", appUrl()).toString(), priority: "high" }, { source: "github_pager_escalation", project: job.project, jobId: job.id, kind: "job_quiet" });
     const ok = results.some((r) => r.ok);
     await db.update(schema.alerts).set({ sentAt: ok ? new Date(nowMs) : null, error: ok ? null : "no channel", payload: { jobId: job.id, project: job.project, pagedAt: p.at, deliveries: results } }).where(eq(schema.alerts.id, row.id));
     sent += 1;

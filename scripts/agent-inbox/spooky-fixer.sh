@@ -178,7 +178,13 @@ sign_in() {
   [ -n "$si_machine" ] || si_machine=computer
   si_access=${SPOOKY_DEVICE_ACCESS:-read}
   case "$si_access" in read|write) ;; *) si_access=read ;; esac
-  si_start=$(printf '{"client":"%s","machine":"%s","access":"%s"}' "$si_client" "$si_machine" "$si_access" \
+  si_ref=${SPOOKY_REF:-}
+  case "$si_ref" in
+    '') si_ref_json= ;;
+    *[!A-Za-z0-9-]*|?|'') si_ref_json= ;;
+    *) if [ "${#si_ref}" -le 40 ]; then si_ref_json=,\"ref\":\"$si_ref\"; else si_ref_json=; fi ;;
+  esac
+  si_start=$(printf '{"client":"%s","machine":"%s","access":"%s"%s}' "$si_client" "$si_machine" "$si_access" "$si_ref_json" \
     | curl -fsS -m 30 -X POST -H 'Content-Type: application/json' -d @- "$base_url/api/v1/device/start" 2>/dev/null) || return 2
   si_code=$(printf '%s' "$si_start" | json_get deviceCode)
   si_user=$(printf '%s' "$si_start" | json_get userCode)

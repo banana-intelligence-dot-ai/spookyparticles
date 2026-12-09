@@ -18,6 +18,7 @@ import {
   date,
   index,
   integer,
+  doublePrecision,
   jsonb,
   primaryKey,
   pgEnum,
@@ -571,7 +572,7 @@ export const alerts = pgTable(
   {
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-    kind: text("kind").$type<"deploy_failed" | "push_not_deployed" | "job_quiet" | "job_failed" | "job_recovered" | "channel_test" | "server_errors" | "server_errors_recovered" | "site_down" | "site_recovered" | "sitemap_page_dropped" | "sitemap_page_down" | "sitemap_unreadable" | "sitemap_resolved" | "expiration" | "daily_digest">().notNull(),
+    kind: text("kind").$type<"deploy_failed" | "push_not_deployed" | "job_quiet" | "job_failed" | "job_recovered" | "job_value" | "channel_test" | "server_errors" | "server_errors_recovered" | "site_down" | "site_recovered" | "sitemap_page_dropped" | "sitemap_page_down" | "sitemap_unreadable" | "sitemap_resolved" | "expiration" | "daily_digest" | "spend_pace">().notNull(),
     /** Stable per event, e.g. deploy_failed:<deployment id>. Unique per user. */
     key: text("key").notNull(),
     channel: text("channel").$type<"email" | "ntfy" | "slack" | "teams" | "channels">().notNull(),
@@ -641,6 +642,8 @@ export const checkinJobs = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     name: text("name").notNull(),
+    factory: text("factory"),
+    metricName: text("metric_name"),
     token: text("token").notNull(),
     /** Expected gap between check-ins. */
     periodMinutes: integer("period_minutes").notNull(),
@@ -649,14 +652,20 @@ export const checkinJobs = pgTable(
     /** "owner/repo" or a project name the job belongs to, for the Today row. */
     project: text("project"),
     owner: text("owner"),
+    alertMode: text("alert_mode").$type<"normal" | "fixer_only" | "log_only">(),
     maxRunMinutes: integer("max_run_minutes"),
     minCount: integer("min_count"),
+    valueMode: text("value_mode").$type<"total" | "count">().notNull().default("total"),
+    valueCap: doublePrecision("value_cap"),
+    valueReset: text("value_reset"),
+    dailyThreshold: doublePrecision("daily_threshold"),
+    milestone: doublePrecision("milestone"),
     source: text("source").$type<"manual" | "vercel">().notNull().default("manual"),
     externalRef: text("external_ref"),
     path: text("path"),
     schedule: text("schedule"),
     timeZone: text("time_zone"),
-    probe: jsonb("probe").$type<{ url: string; expect: { path: string; op: "eq" | "gte" | "lte" | "gt" | "lt" | "exists"; value?: string | number | boolean }[] } | { url: string; page: { links?: { text: string; hrefStartsWith: string }[]; answer?: string[] } }>(),
+    probe: jsonb("probe").$type<{ url: string; expect: import("@/lib/probes").ExpectRule[] } | { url: string; page: { links?: { text: string; hrefStartsWith: string }[]; answer?: string[] } } | { url: string; feed: import("@/lib/probes").FeedRules }>(),
     requestMethod: text("request_method"),
     vercelConnectionId: uuid("vercel_connection_id"),
     vercelProjectId: text("vercel_project_id"),
@@ -670,10 +679,35 @@ export const checkinJobs = pgTable(
     lastNote: text("last_note"),
     nextDueAt: timestamp("next_due_at", { withTimezone: true }),
     missCount: integer("miss_count").notNull().default(0),
+    /** Quiet until this time, then watched again by itself. Read against the clock; nothing flips it back. */
+    pausedUntil: timestamp("paused_until", { withTimezone: true }),
+    /** Last real schedule or time zone change, set only by updateJob. A probe never catches up a slot from before it. */
+    scheduleChangedAt: timestamp("schedule_changed_at", { withTimezone: true }),
     createdAt: now("created_at"),
     updatedAt: now("updated_at"),
   },
   (t) => [uniqueIndex("checkin_jobs_token_uq").on(t.token), uniqueIndex("checkin_jobs_user_external_ref_uq").on(t.userId, t.externalRef), index("checkin_jobs_user_idx").on(t.userId), index("checkin_jobs_due_idx").on(t.status, t.nextDueAt)],
+);
+
+/**
+ * Production breaks the owner reported, and who noticed first. The scoreboard for "Spooky
+ * notices first". checkJobId is the outcome check saved with the report, proven to fail on
+ * the broken output before it was kept. The broken output itself is never stored.
+ */
+export const breaks = pgTable(
+  "breaks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    what: text("what").notNull(),
+    howToSee: text("how_to_see").notNull(),
+    noticedBy: text("noticed_by").$type<"spooky" | "agent" | "person" | "user">().notNull(),
+    noticedAt: timestamp("noticed_at", { withTimezone: true }).notNull(),
+    project: text("project"),
+    checkJobId: uuid("check_job_id").references(() => checkinJobs.id, { onDelete: "set null" }),
+    createdAt: now("created_at"),
+  },
+  (t) => [index("breaks_user_noticed_idx").on(t.userId, t.noticedAt)],
 );
 
 /** Each check-in, briefly: kind ok, start or fail, and a short note the job sent. Pruned after 30 days. */
@@ -687,9 +721,42 @@ export const checkinPings = pgTable(
     kind: text("kind").$type<"ok" | "start" | "fail">().notNull(),
     note: text("note"),
     count: integer("count"),
+    value: doublePrecision("value"),
+    model: text("model"),
+    env: text("env").$type<"dev" | "prod">(),
+    inputTokens: integer("input_tokens"),
+    outputTokens: integer("output_tokens"),
+    runId: text("run_id"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    finishedAt: timestamp("finished_at", { withTimezone: true }),
+    estimatedUsd: doublePrecision("estimated_usd"),
+    traceId: text("trace_id"),
     at: now("at"),
   },
   (t) => [index("checkin_pings_job_at_idx").on(t.jobId, t.at)],
+);
+
+/** Usage recovered from local agent session logs. Append-only; a ping's own telemetry wins. */
+export const checkinPingUsage = pgTable(
+  "checkin_ping_usage",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    pingId: uuid("ping_id")
+      .notNull()
+      .references(() => checkinPings.id, { onDelete: "cascade" }),
+    source: text("source").$type<"claude" | "codex">().notNull(),
+    matchedBy: text("matched_by").$type<"run_id" | "title" | "scheduled_task">().notNull(),
+    model: text("model").notNull(),
+    inputTokens: integer("input_tokens").notNull(),
+    outputTokens: integer("output_tokens").notNull(),
+    cacheReadTokens: integer("cache_read_tokens").notNull(),
+    cacheWriteTokens: integer("cache_write_tokens").notNull(),
+    estimatedUsd: doublePrecision("estimated_usd"),
+    /** SHA-256 of the local session id. Never a path, title or message text. */
+    sessionRef: text("session_ref").notNull(),
+    createdAt: now("created_at"),
+  },
+  (t) => [uniqueIndex("checkin_ping_usage_ping_source_uq").on(t.pingId, t.source)],
 );
 
 export const checkinStats = pgTable(
@@ -786,6 +853,25 @@ export const events = pgTable(
     createdAt: now("created_at"),
   },
   (t) => [index("events_name_idx").on(t.name, t.createdAt)],
+);
+
+/** A person's scheduled pause on heavy agent work. Ending early keeps the row. */
+export const quietWindows = pgTable(
+  "quiet_windows",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull(),
+    startsAt: timestamp("starts_at", { withTimezone: true }).notNull(),
+    endsAt: timestamp("ends_at", { withTimezone: true }).notNull(),
+    reason: text("reason").notNull(),
+    createdAt: now("created_at"),
+    createdBy: text("created_by").notNull(),
+    endedAt: timestamp("ended_at", { withTimezone: true }),
+  },
+  (t) => [
+    index("quiet_windows_user_starts_idx").on(t.userId, t.startsAt),
+    check("quiet_windows_reason_check", sql`char_length(${t.reason}) between 1 and 120`),
+  ],
 );
 
 export const forumKind = pgEnum("forum_kind", ["feedback", "tip"]);

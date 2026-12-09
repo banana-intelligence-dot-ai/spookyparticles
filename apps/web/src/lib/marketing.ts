@@ -7,7 +7,7 @@
 import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { auditInsert } from "./audit";
-import { ApiError } from "./http";
+import { ApiError } from "@/lib/api-error";
 
 export const MARKETING_OPT_IN = "account.marketing_opt_in";
 export const MARKETING_OPT_OUT = "account.marketing_opt_out";
@@ -65,17 +65,17 @@ export async function setMarketing(actor: { userId: string; label: string }, opt
   if (!change) return view(row);
   // One transaction: consent never changes without its audit row, and never the other way round.
   const db = getDb();
-  await db.batch([
-    db.update(schema.user).set(change).where(eq(schema.user.id, actor.userId)),
-    auditInsert({
+  await db.transaction(async (tx) => {
+    await tx.update(schema.user).set(change).where(eq(schema.user.id, actor.userId));
+    await auditInsert({
       actor: actor.label,
       userId: actor.userId,
       action: optIn ? MARKETING_OPT_IN : MARKETING_OPT_OUT,
       target: "account:marketing_emails",
       before: { optedIn: marketingOptedIn(row) },
       after: { optedIn: optIn },
-    }),
-  ]);
+    }, tx);
+  });
   const next = {
     ...row,
     optInAt: change.marketingOptInAt ?? row.optInAt,

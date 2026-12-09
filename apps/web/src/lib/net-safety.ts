@@ -47,6 +47,21 @@ export async function resolvePublic(host: string, timeoutMs: number, resolver: (
   } finally { clearTimeout(timer); }
 }
 
+/**
+ * Every request Spooky sends to someone's site (uptime, page checks, link and sitemap checks, the
+ * agent view) carries this one User-Agent and header, so any app can drop Spooky from its visit
+ * counts. Documented at /bot and in /agents.md: change them together.
+ */
+export const MONITOR_USER_AGENT = "SpookyParticles-Monitor/1.0 (+https://spookyparticles.com/bot)";
+export const MONITOR_HEADER = "x-spooky-monitor";
+
+/** The caller's headers with Spooky's monitor marks set last, so no caller can drop them. */
+export function monitorHeaders(headers: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(headers)) if (k.toLowerCase() !== "user-agent" && k.toLowerCase() !== MONITOR_HEADER) out[k] = v;
+  return { ...out, "user-agent": MONITOR_USER_AGENT, [MONITOR_HEADER]: "1" };
+}
+
 /** One pinned HTTPS GET. The caller decides whether a redirect is allowed. */
 export function pinnedGet(url: URL, address: PublicAddress, timeoutMs: number, headers: Record<string, string>, limit = 0): Promise<{ status: number; location?: string; type?: string; body: string; capped: boolean }> {
   return new Promise((resolve, reject) => {
@@ -60,7 +75,7 @@ export function pinnedGet(url: URL, address: PublicAddress, timeoutMs: number, h
       clearTimeout(timer);
       if (result instanceof Error) reject(result); else resolve(result);
     };
-    const req = request(url, { method: "GET", headers, lookup: pinnedLookup(address) }, (res) => {
+    const req = request(url, { method: "GET", headers: monitorHeaders(headers), lookup: pinnedLookup(address) }, (res) => {
       const type = res.headers["content-type"];
       if (limit === 0) { finish({ status: res.statusCode ?? 0, location: res.headers.location, body: "", capped: false }); res.destroy(); return; }
       res.on("error", (err) => { if (!capped) finish(err); });

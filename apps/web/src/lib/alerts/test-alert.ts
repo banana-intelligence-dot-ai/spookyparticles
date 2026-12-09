@@ -1,8 +1,8 @@
 import type { Actor } from "@/lib/actor";
 import { appendAudit } from "@/lib/audit";
 import { notifyDeployFailed } from "./deploy-failed";
-import { mailerConfigured } from "./email";
-import { ApiError } from "@/lib/http";
+import { mailerConfigured } from "./email-config";
+import { ApiError } from "@/lib/api-error";
 
 export async function sendTestAlert(actor: Actor) {
   if (!mailerConfigured()) throw new ApiError(503, "not_configured", "Email is not set up on this deployment yet.");

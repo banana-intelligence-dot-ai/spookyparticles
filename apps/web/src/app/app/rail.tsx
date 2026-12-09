@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { useEffect, useRef } from "react";
 import { Footer, Wordmark } from "@/components/brand";
 import { HelpPanel } from "@/components/help-panel";
 import { useApi } from "@/components/use-api";
@@ -8,14 +9,15 @@ import { authClient } from "@/lib/auth-client";
 import type { OpenReport } from "@/lib/open-items";
 
 /**
- * Five places, in the order the owner asks about them: what is open now, what got fixed, the
- * projects, the agents, and the settings. Everything else is a page Settings links to.
+ * Six places, in the order the owner asks about them: what is open now, what got fixed, the
+ * projects, the agents, their factories, and the settings. Everything else is a page Settings links to.
  */
 export const RAIL_ITEMS = [
   { href: "/app", label: "Now" },
   { href: "/app/history", label: "History" },
   { href: "/app/projects", label: "Projects" },
   { href: "/app/agents", label: "Agents" },
+  { href: "/app/factories", label: "Factories" },
   { href: "/app/settings", label: "Settings" },
 ] as const;
 
@@ -72,6 +74,14 @@ export function Rail() {
 export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOut }: { pathname: string; email: string | null; onYou?: number; feedback?: ReturnType<typeof feedbackNav>; onSignOut: () => void }) {
   const items: { href: string; label: string; count: number }[] = RAIL_ITEMS.map((i) => ({ ...i, count: i.href === "/app" ? onYou : 0 }));
   if (feedback) items.push(feedback);
+  const nav = useRef<HTMLElement>(null);
+  // Phones scroll the rail sideways: bring the current page's tab into view so it is never cut off.
+  useEffect(() => {
+    const el = nav.current;
+    const current = el?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!el || !current || el.scrollWidth <= el.clientWidth) return;
+    el.scrollLeft = Math.max(0, current.offsetLeft - (el.clientWidth - current.offsetWidth) / 2);
+  }, [pathname]);
   return (
     <aside className="flex shrink-0 flex-col border-b border-line-1 bg-bg-deep md:sticky md:top-0 md:h-dvh md:w-56 md:border-r md:border-b-0">
       <div className="flex h-14 items-center justify-between pr-1 pl-4 md:h-16 md:px-5">
@@ -81,7 +91,7 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
           <HelpPanel />
         </div>
       </div>
-      <nav className="flex gap-0.5 overflow-x-auto px-2 pb-2 [scrollbar-width:none] md:flex-col md:gap-1 md:overflow-visible md:px-3 md:pb-0" aria-label="App">
+      <nav ref={nav} className="relative flex gap-0.5 overflow-x-auto px-2 pb-2 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_85%,transparent)] md:flex-col md:[mask-image:none] md:gap-1 md:overflow-visible md:px-3 md:pb-0" aria-label="App">
         {items.map((item) => {
           const active = item.href === FEEDBACK_ITEM.href ? under(item.href, pathname) : isActive(item.href, pathname);
           const count = item.count;
@@ -119,7 +129,7 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
         <button type="button" className="self-start text-[14px] text-fg-2 hover:text-fg" onClick={onSignOut}>
           Sign out
         </button>
-        <Footer className="text-[12px]" />
+        <Footer className="text-[12px]" studio={false} />
       </div>
     </aside>
   );

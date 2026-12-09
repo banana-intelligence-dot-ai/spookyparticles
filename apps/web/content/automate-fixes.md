@@ -4,6 +4,28 @@ To automate fixes, connect Vercel and GitHub to Spooky Particles and add one Git
 
 The agent gets what failed, with the cause when Spooky can find it. It ships directly only where your repo's own rules allow. This is one part of [VibeOps](/vibeops), the work of keeping shipped apps running.
 
+To let an agent set up Spooky, see [how an agent runs setup from a setup.md file](/setup-md).
+
+Before routing a failure, see [how to check if a Vercel deployment is live](/check-vercel-deploy-is-live).
+
+To judge the result of scheduled work, [monitor a JSON endpoint value](/monitor-json-endpoint).
+
+For a missed or failed run, see how to [automatically fix a failed cron job](/fix-failed-cron-job-automatically).
+
+For a failed build, see how to [automatically fix a failed Vercel deploy](/fix-failed-vercel-deploy-automatically).
+
+To start with alerts, see [Vercel monitoring for coding agents](/monitor-vercel-from-an-agent).
+
+For jobs run by the agent itself, see how to [monitor AI agent scheduled jobs](/monitor-ai-agent-jobs).
+
+Before a demo or call, [pause scheduled jobs with a quiet window](/pause-jobs-during-demo).
+
+To stop two agents taking the same bug, [claim the break before fixing it](/claim-a-break-before-fixing).
+
+To watch a number from each run, [alert when the job's value crosses a limit](/alert-on-job-value).
+
+For webhook handlers, see how to [know when your webhook handler stops working](/monitor-webhook-handler).
+
 For the plain review flow, see [bug fixing for Vercel apps](/automatic-bug-fixing-vercel).
 
 If a deployment stays queued or initializing, use the [Vercel deployment stuck fixes](/vercel-deployment-stuck).
@@ -59,3 +81,7 @@ Vercel Agent, in public beta, reviews code and investigates production issues in
 
 To have Claude Code look at your Vercel projects when you ask, see [Claude Code with Vercel](/claude-code-vercel).
 Using Codex? See [how to deploy to Vercel with Codex](/codex-vercel-deploy).
+
+To inspect failures before a fix, use the [Vercel monitoring MCP server](/vercel-monitoring-mcp).
+
+How the whole loop works, from break to green check: [the fix loop](/fix-loop).

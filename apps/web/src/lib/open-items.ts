@@ -70,7 +70,7 @@ export type OpenReport = {
 };
 
 type ProjectFact = Pick<ProjectView, "id" | "name" | "health" | "lastPushAt" | "kind" | "stalePush">;
-type JobFact = Pick<JobView, "id" | "name" | "project" | "status" | "lastPingAt" | "lastNote" | "nextDueAt">;
+type JobFact = Pick<JobView, "id" | "name" | "project" | "status" | "lastPingAt" | "lastNote" | "nextDueAt"> & { alertMode?: JobView["alertMode"] };
 type ConnectionFact = { id: string; provider: string; display: string; status: string; statusReason: string | null };
 export type OpenInput = {
   catches: Catch[];
@@ -107,7 +107,9 @@ export function preventFor(project: string | null, kind: CatchKind, projects: Pr
 /** Pure: every open item, split by who has it, plus the last few fixes and the numbers on top. */
 export function buildOpenItems(input: OpenInput): OpenReport {
   const { now } = input;
-  const live = input.catches.filter((c) => c.status === "open" || c.status === "waiting");
+  // Log only: the owner asked that nobody be told, so it is nobody's work. The jobs list still shows its real status.
+  const loggedOnly = new Set(input.jobs.filter((j) => j.alertMode === "log_only").map((j) => j.id));
+  const live = input.catches.filter((c) => (c.status === "open" || c.status === "waiting") && !(c.jobId && loggedOnly.has(c.jobId)));
   const items: OpenItem[] = [];
   const noAgent = "No agent is connected, so this one is on you.";
 
@@ -175,7 +177,7 @@ export function buildOpenItems(input: OpenInput): OpenReport {
   // Jobs that never checked in have no alert, so no catch: they come from the job list.
   for (const j of input.jobs) {
     const clearKey = `never:${j.id}`;
-    if (j.status !== "never_checked_in" || input.cleared.has(clearKey) || muteFor(input.mutes, j.project, "job") || items.some((i) => i.jobId === j.id)) continue;
+    if (j.status !== "never_checked_in" || loggedOnly.has(j.id) || input.cleared.has(clearKey) || muteFor(input.mutes, j.project, "job") || items.some((i) => i.jobId === j.id)) continue;
     const title = `${j.name} has not checked in yet`;
     items.push({
       id: `job:${j.id}`,

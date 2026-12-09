@@ -9,7 +9,7 @@ import { and, desc, eq, gte, inArray, isNull, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { appUrl } from "@/lib/env";
 import { appendAudit } from "./audit";
-import { deliverToAll } from "./alerts/channels";
+import { deliverToPerson } from "./alerts/person";
 import { INBOX_READ } from "./agent-listening";
 import { matchesIncidentProject } from "./incidents";
 
@@ -87,7 +87,7 @@ export async function escalateAgentAlerts(nowMs = Date.now()): Promise<{ emailed
       continue;
     }
     const text = `${typeof a.payload.text === "string" ? a.payload.text : a.subject}\nYour agent was told ${Math.round((nowMs - a.createdAt.getTime()) / 60_000)} min ago and it is still broken.`;
-    const results = await deliverToAll(a.userId, { subject: `${a.subject} (your agent hasn't fixed it)`, text, link: new URL("/app/jobs", appUrl()).toString(), priority: "high" }, job?.project ?? null);
+    const results = await deliverToPerson(a.userId, { subject: `${a.subject} (your agent hasn't fixed it)`, text, link: new URL("/app/jobs", appUrl()).toString(), priority: "high" }, { source: "agent_first_escalation", project: job?.project ?? null, jobId });
     const anyOk = results.some((r) => r.ok);
     await db
       .update(schema.alerts)

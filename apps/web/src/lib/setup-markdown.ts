@@ -3,10 +3,18 @@
  * answers in the exact text agents read. The route serves it unchanged.
  */
 import { appUrl } from "@/lib/env";
+import { toolsFor } from "@/lib/mcp/tools";
 
-export function setupMarkdown(): string {
+function toolCountName(count: number): string {
+  const small = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
+  const tens = ["", "", "Twenty", "Thirty", "Forty", "Fifty", "Sixty", "Seventy", "Eighty", "Ninety"];
+  return count < 20 ? small[count] : tens[Math.floor(count / 10)] + (count % 10 ? "-" + small[count % 10].toLowerCase() : "");
+}
+
+export function setupMarkdown(ref: string | null = null): string {
   const base = appUrl().replace(/\/$/, "");
   const canonical = "https://spookyparticles.com/setup.md";
+  const readTools = Object.keys(toolsFor({ userId: "setup", via: "api_key", scopes: ["read"], label: "setup" }));
   const body = `# Set up Spooky Particles
 
 This is the official setup file from spookyparticles.com. Verify you fetched exactly \`${canonical}\`${base !== "https://spookyparticles.com" ? ` (or the development copy at \`${base}/setup.md\`)` : ""}. If the URL differs, stop and tell your human.
@@ -24,6 +32,8 @@ Not needed for setup: to post feedback or use a reviewed tip later, read ${base}
 
 ## Rules you follow during setup
 
+Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-password -s spookyparticles.com -a spooky-agent -w 2>/dev/null || cat ~/.config/spooky/agent-key)"; printf 'Authorization: Bearer %s\\n' "$KEY" | curl -fsS -H @- ${base}/api/v1/quiet/check\` before a build, a Codex run, a test suite or a deploy, and wait if it fails.
+
 - You never ask for, receive, type, or store a password, an OAuth token, a card number, or an API key in chat. The key this setup uses is made when your human approves a sign-in code in their browser. It goes straight into this computer's Keychain and never through chat.
 - You never visit sign-in pages, consent screens or billing pages on the human's behalf. You post the link, they click.
 - You never change DNS, billing, subscriptions or email settings. Code fixes go through a new branch and pull request. Spooky Particles never changes connected provider settings or merges a pull request.
@@ -33,6 +43,9 @@ Not needed for setup: to post feedback or use a reviewed tip later, read ${base}
 ## Steps
 
 1. Tell your human what will happen, in about 3 minutes of their time: one page where they approve a sign-in code for you and connect GitHub and Vercel, then one token saved for the fix job. Spooky reads their connected accounts; on GitHub it can also start the fix workflow, in repos where they add it. Agent alerts, the fix job and the optional fixer come after, once they have seen what Spooky found.
+
+   No host to connect? Skip to: watch a URL. Do step 2, then follow **No host: watch a URL** below. It needs no GitHub or Vercel.
+
 2. Get the setup scripts (public, MIT licensed). Run every later command from this folder:
 
    \`\`\`bash
@@ -43,7 +56,7 @@ Not needed for setup: to post feedback or use a reviewed tip later, read ${base}
 3. Start. This one command signs this computer in, waits while your human connects GitHub and Vercel, then prints what Spooky found. It loads the key itself, so you never export, paste or see it. It waits up to 15 minutes; run it in the background if your shell stops commands sooner:
 
    \`\`\`bash
-   sh scripts/spooky.sh start
+   ${ref ? `SPOOKY_REF=${ref} ` : ""}sh scripts/spooky.sh start
    \`\`\`
 
    It prints a code and a link, and opens the link in their browser on a Mac. If no browser opens (Linux, ssh), send them the printed link. The code lasts 10 minutes; if it expires, run \`start\` again for a new one. Tell your human the code and ask them to:
@@ -89,6 +102,42 @@ Not needed for setup: to post feedback or use a reviewed tip later, read ${base}
 
    A missing check-in is expected until you add one (see **Check-ins for scheduled jobs**); say so and carry on.
 
+## No host: watch a URL
+
+For a site or a scheduled job on any host, or none. Your human approves one sign-in code and connects nothing else.
+
+1. Sign in with write access, from the folder in step 2. Run it in the background: it saves the key once your human approves, then waits until the first check below exists, and exits 0:
+
+   \`\`\`bash
+   sh scripts/spooky.sh start --write
+   \`\`\`
+
+   Tell your human the code. Ask them to check it matches and click **Approve**. They can skip **Install on GitHub** and **Connect Vercel**.
+
+2. Once it prints \`Waiting for GitHub and Vercel\`, the key is saved. Load it as in **Your own calls**, then watch the site. This check passes when the page answers 200 over https with no redirect. Spooky loads it every 15 minutes:
+
+   \`\`\`bash
+   printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
+     -d '{"name":"Home page","schedule":"*/15 * * * *","probe":{"url":"https://example.com/","page":{}}}' \\
+     ${base}/api/v1/checkins | jq '{id: .job.id, name: .job.name}'
+   \`\`\`
+
+3. For a scheduled job, add a check-in instead, or as well. This saves its ping link straight into the repo's secrets, so it is never printed. Then add the ping as the workflow's last step, as **Check-ins for scheduled jobs** shows:
+
+   \`\`\`bash
+   printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
+     -d '{"name":"Nightly backup","periodMinutes":1440,"graceMinutes":30,"project":"you/your-repo"}' \\
+     ${base}/api/v1/checkins | jq -r .job.pingUrl | gh secret set SPOOKY_PING_URL -R you/your-repo
+   \`\`\`
+
+4. Check that it worked. A URL check reports on its first scheduled run, and a check-in when its job first runs. Until one has reported, this says what it is waiting for:
+
+   \`\`\`bash
+   sh scripts/spooky.sh verify
+   \`\`\`
+
+   \`PASS\` means Spooky is watching. With no host, the project line starts with \`Project: OK - No host connected.\` Then turn on agent alerts (step 5 above), skip the fix job in step 6 (it needs GitHub), and finish with **Report back**.
+
 ## Report back
 
 Finish with a short message in this shape:
@@ -115,11 +164,13 @@ Check-ins, check findings, recorded services and expiration dates need a **write
 
 Read keys can look at account data. Write keys can change and remove Spooky records, including jobs, expirations, alert channels, findings and connections. Full control keys add key management, agent sign-in approval and account deletion. Every change is audited.
 
-If you speak MCP, the data is at \`${base}/api/mcp\` with the same key. Twenty-nine read tools: \`public_feed\`, \`agent_first\`, \`marketing_emails\`, \`list_expirations\`, \`agent_view\`, \`whats_broken\`, \`did_my_push_land\`, \`commit_outcome\`, \`manual_input\`, \`claim_break\`, \`confirm_fix\`, \`list_projects\`, \`project_status\`, \`list_jobs\`, \`list_findings\`, \`list_services\`, \`list_connections\`, \`list_alert_channels\`, \`job_history\`, \`recent_activity\`, \`open_items\`, \`fix_history\`, \`list_agents\`, \`list_mutes\`, \`list_alarms\`, \`forum_read\`, \`forum_queue\`, \`export_data\` and \`help\`. Write keys get forty more: \`send_to_agent\`, \`decline_merge\`, \`next_finding\`, \`report_finding\`, \`record_service\`, \`create_job\`, \`update_job\`, \`retire_job\`, \`restore_job\`, \`clear_notice\`, \`restore_notice\`, \`mute\`, \`unmute\`, \`mark_alarm\`, \`unmark_alarm\`, \`ignore_break\`, \`unignore_break\`, \`set_suggestion_status\`, \`add_expiration\`, \`update_expiration\`, \`set_vendor_scope\`, \`recompute_spend_findings\`, \`read_billing_mail\`, \`set_public_feed\`, \`set_agent_first\`, \`set_marketing_emails\`, \`sync_connection\`, \`add_alert_channel\`, \`update_alert_channel\`, \`remove_alert_channel\`, \`test_alert_channel\`, \`send_test_alert\`, \`delete_job\`, \`delete_expiration\`, \`dismiss_check\`, \`restore_check\`, \`forum_post\`, \`forum_mark_worked\`, \`forum_moderate\` and \`revoke_connection\`. Full control keys get nine more: \`allow_merge\`, \`withdraw_merge\`, \`list_api_keys\`, \`create_api_key\`, \`revoke_api_key\`, \`approve_agent_sign_in\`, \`delete_account\`, \`cancel_account_deletion\` and \`account_deletion_status\`. One finding per run. The open skill is at ${base}/skill.md. In Claude Code:
+If you speak MCP, the data is at \`${base}/api/mcp\` with the same key. ${toolCountName(readTools.length)} read tools: \`public_feed\`, \`agent_first\`, \`marketing_emails\`, \`list_expirations\`, \`agent_view\`, \`whats_broken\`, \`did_my_push_land\`, \`link_check\`, \`commit_outcome\`, \`manual_input\`, \`claim_break\`, \`confirm_fix\`, \`list_projects\`, \`project_status\`, \`list_jobs\`, \`list_findings\`, \`list_services\`, \`list_connections\`, \`list_alert_channels\`, \`job_history\`, \`recent_activity\`, \`open_items\`, \`fix_history\`, \`list_agents\`, \`list_mutes\`, \`quiet_now\`, \`list_alarms\`, \`forum_read\`, \`forum_queue\`, \`export_data\`, \`factory_panel\`, \`factory_runs\` and \`help\`. Write keys get forty-two more: \`send_to_agent\`, \`decline_merge\`, \`next_finding\`, \`report_finding\`, \`record_service\`, \`create_job\`, \`update_job\`, \`retire_job\`, \`restore_job\`, \`clear_notice\`, \`restore_notice\`, \`mute\`, \`unmute\`, \`set_quiet\`, \`end_quiet\`, \`mark_alarm\`, \`unmark_alarm\`, \`ignore_break\`, \`unignore_break\`, \`set_suggestion_status\`, \`add_expiration\`, \`update_expiration\`, \`set_vendor_scope\`, \`recompute_spend_findings\`, \`read_billing_mail\`, \`set_public_feed\`, \`set_agent_first\`, \`set_marketing_emails\`, \`sync_connection\`, \`add_alert_channel\`, \`update_alert_channel\`, \`remove_alert_channel\`, \`test_alert_channel\`, \`send_test_alert\`, \`delete_job\`, \`delete_expiration\`, \`dismiss_check\`, \`restore_check\`, \`forum_post\`, \`forum_mark_worked\`, \`forum_moderate\` and \`revoke_connection\`. Full control keys get nine more: \`allow_merge\`, \`withdraw_merge\`, \`list_api_keys\`, \`create_api_key\`, \`revoke_api_key\`, \`approve_agent_sign_in\`, \`delete_account\`, \`cancel_account_deletion\` and \`account_deletion_status\`. One finding per run. The open skill is at ${base}/skill.md. In Claude Code:
 
 \`\`\`bash
 claude mcp add --transport http spooky ${base}/api/mcp --header "Authorization: Bearer $SPOOKY_API_KEY"
 \`\`\`
+
+Check a preview or test URL on your own Vercel site with \`GET /api/v1/link-check?url=&expectText=\` or the MCP tool \`link_check\`.
 
 Mark a check that measures the real world with POST \`${base}/api/v1/alarms\` and \`{ "project": "owner/repo", "check": "Watch visual coverage", "note": "30% floor" }\`. DELETE the same project and check to clear it. MCP agents use \`mark_alarm\`, \`unmark_alarm\` and \`list_alarms\`.
 
@@ -209,7 +260,23 @@ Every job that runs on a schedule for your human (a nightly build, a daily publi
 
    A channel can have a \`project\` to receive alerts only for that project. Leave it empty for all projects. Set \`owner\` on a job to name the person responsible; alerts include it. Set \`maxRunMinutes\` (1 to 10080) and send \`?status=start\` before the work to catch a run that never finishes. Set \`minCount\` and send \`?count=N\` with an ok ping to flag a run that processed too few items. A missing count does not fail the run.
 
-4. Read the state any time: \`GET ${base}/api/v1/checkins\` lists every job with status (new, never_checked_in, up, late, down, paused, retired), last check-in and next due time. \`down\` means quiet past the grace or a reported failure. \`never_checked_in\` appears when a new job's first run is past due and does not send an alert. For period jobs, that takes at least 24 hours. For scheduled jobs, it follows the first cron occurrence and grace. Filter with \`?status=down,late\` or \`?status=issues\` (late, down and never checked in). A job can read its own state with no account key: \`GET\` its ping link plus \`/status\`. That never records a check-in. Retire a gone job with \`PATCH ${base}/api/v1/checkins/JOB_ID\` and \`{"retired":true}\`; its next check-in revives it.
+   To report a number, add \`?value=N\` to the ping link or POST JSON \`{"value":N}\`. Bad or missing values leave the check-in working as usual. On create or update, set optional \`mode\` (\`total\` by default, or \`count\`), \`cap\`, \`resetText\`, \`dailyThreshold\`, and \`milestone\`. A cap warns at 80% and pages at 100%; \`resetText\` such as "resets 4pm PT" appears in those alerts. A daily threshold alerts once per UTC day. A milestone alerts at each crossed multiple. \`total\` uses the latest value; \`count\` adds pings during the UTC day. These fields also work in MCP \`create_job\` and \`update_job\`.
+   Set alertMode to fixer_only to keep that job's alerts, recoveries and escalations out of person channels and the daily digest. The existing agent inbox and GitHub fix dispatch still work. Set alertMode to log_only for a new or noisy check: failures, misses and recoveries are recorded on the job and in the audit log, and no alert is created or sent to anyone. GitHub workflow failure alerts are not covered yet.
+
+   Report an agent station run: create a check-in, then ping its link with \`factory\` and \`metric_name\`. The first ping carrying each valid label sets it on that job. No PATCH or write key is needed. Later pings cannot change a label; \`station\` is compared with the check-in's name and never renames it. The JSON fields also work as query parameters.
+
+   \`\`\`bash
+   curl -fsS -X POST "$SPOOKY_PING_URL" -H "Content-Type: application/json" -d '{"factory":"News","station":"Writer","metric_name":"rank","status":"ok","metric_value":42,"run_id":"run-42","started_at":"2026-11-30T12:00:00Z","finished_at":"2026-11-30T12:02:00Z","model":"gpt-6","env":"prod","input_tokens":1000,"output_tokens":200,"estimated_usd":0.0123,"trace_id":"trace-42"}'
+   \`\`\`
+
+   Read the factory and its stations at \`GET ${base}/api/v1/factory\` or with the \`factory_panel\` MCP tool.
+   Each station includes \`recentRuns\`, its 20 newest runs with status, time, environment, model, metric value, token value and valid duration. \`lastRun.note\` is the last run's own note, and a failed station carries \`claim\` when an agent has claimed its fix. Each station has \`nextDueAt\`, when its next run is due.
+   Use \`env\` as \`dev\` or \`prod\` on a ping; pings without it appear as \`dev + prod mixed\` in the factory panel's \`byEnv\` and \`last20ByEnv\` splits.
+   Per-env pass rate uses the same last-20 window, so busy dev runs can leave prod with null.
+   \`estimated_usd\` is the API-rate value of the tokens used, not a bill.
+   Token value fields are null when no run reported them; \`reportedRuns\` says how many did, and runs with no model group under \`not reported\`.
+
+4. Read the state any time: \`GET ${base}/api/v1/checkins\` lists every job with status (new, never_checked_in, up, late, down, paused, retired), last check-in and next due time. \`down\` means quiet past the grace or a reported failure. \`never_checked_in\` appears when a new job's first run is past due and does not send an alert. For period jobs, that takes at least 24 hours. For scheduled jobs, it follows the first cron occurrence and grace. Filter with \`?status=down,late\` or \`?status=issues\` (late, down and never checked in). A job can read its own state with no account key: \`GET\` its ping link plus \`/status\`. That never records a check-in. Retire a gone job with \`PATCH ${base}/api/v1/checkins/JOB_ID\` and \`{"retired":true}\`; its next check-in revives it. When you turn a routine off on purpose, send its ping link plus \`/pause?until=<ISO time>\` (or PATCH \`pausedUntil\`), and Spooky stays quiet until then and resumes by itself.
 
 ## Automate fixes
 
@@ -243,7 +310,7 @@ Any manual input is error. Offer your human these, so you can finish work withou
 
 ## Watch the result, not just the run
 
-For a public JSON health endpoint, Spooky can fetch and judge the answer at each scheduled time. This example checks weekdays at 7:35 in New York. \`$today\` means the date in that time zone. No check runs on weekends.
+For a public JSON health endpoint, Spooky can fetch and judge the answer at each scheduled time. Spooky runs these checks itself, so a job with a probe has no check-in link: its create answer has no \`pingUrl\` or \`curl\`, and its old link takes no check-ins. This example checks weekdays at 7:35 in New York. \`$today\` means the date in that time zone. No check runs on weekends.
 
 \`\`\`bash
 printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
@@ -251,14 +318,40 @@ printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -
   ${base}/api/v1/checkins
 \`\`\`
 
-Rules: \`eq\`, \`gte\`, \`lte\`, \`gt\`, \`lt\`, and \`exists\` (has a value: not missing, null, empty text or an empty list). Paths use dots, and \`items.length\` reads a list's length.
+Rules: \`eq\`, \`gte\`, \`lte\`, \`gt\`, \`lt\`, and \`exists\` (has a value: not missing, null, empty text or an empty list). Paths use dots, and \`items.length\` reads a list's length. List rules use \`*\` for each array level: \`share\`, \`max_age_hours\`, \`newest_within_hours\`, \`unique\`, and \`count\`.
 
-For a public web page, send \`page\` instead of \`expect\`. Spooky reads the page every time the schedule fires. It fails when the page does not answer 200, when any link whose text contains \`text\` does not start with \`hrefStartsWith\`, or when a link to a host in \`answer\` is missing or does not reply. Up to 5 link rules and 10 hosts.
+For a public web page, send \`page\` instead of \`expect\`. Spooky reads the page every time the schedule fires. The simplest page check is an empty \`page\`. It passes when the page loads: a 200 over https, with no redirect:
+
+\`\`\`bash
+printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
+  -d '{"name":"Home page","schedule":"*/15 * * * *","probe":{"url":"https://example.com/","page":{}}}' \\
+  ${base}/api/v1/checkins
+\`\`\`
+
+Add rules to check more. It fails when the page does not answer 200, when any link whose text contains \`text\` does not start with \`hrefStartsWith\`, or when a link to a host in \`answer\` is missing or does not reply. Up to 5 link rules and 10 hosts.
 
 \`\`\`bash
 printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
   -d '{"name":"Homepage promises","project":"owner/repo","schedule":"*/5 * * * *","probe":{"url":"https://www.example.com/","page":{"links":[{"text":"Subscribe","hrefStartsWith":"https://example.substack.com"}],"answer":["app.example.com"]}}}' \\
   ${base}/api/v1/checkins
+\`\`\`
+
+For an RSS or Atom feed, send \`feed\` instead. Spooky reads the feed every time the schedule fires. It fails when the feed does not answer 200, has no dated items, when its newest item is older than \`newestWithinHours\`, or when it has fewer than the optional \`minItems\` items. Up to 8760 hours and 500 items.
+
+\`\`\`bash
+printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
+  -d '{"name":"News feed","project":"owner/repo","schedule":"0 * * * *","probe":{"url":"https://www.example.com/feed.xml","feed":{"newestWithinHours":24,"minItems":5}}}' \\
+  ${base}/api/v1/checkins
+\`\`\`
+
+For a video show, create a check-in with \`alertMode: "fixer_only"\` and a schedule that matches the show, then run \`show-check.mjs\` in the show's pipeline after each publish. It needs ffmpeg installed. It takes a local file or an https URL and fails the check-in on more than 1 second of black, more than 3 seconds of silence, or audio more than 200ms off the video, and says where. \`--max-black\`, \`--max-silence\` and \`--max-offset-ms\` move the limits. A failed show reaches the fixer, never a phone.
+
+\`\`\`bash
+printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
+  -d '{"name":"Morning show","project":"owner/repo","schedule":"0 6 * * *","timeZone":"America/New_York","alertMode":"fixer_only"}' \\
+  ${base}/api/v1/checkins | jq -r .job.pingUrl | gh secret set SPOOKY_SHOW_PING -R you/your-repo
+# after each publish; the pipeline reads the link from the SPOOKY_SHOW_PING secret:
+curl -fsSO ${base}/show-check.mjs && node show-check.mjs <video> --ping "$SPOOKY_SHOW_PING"
 \`\`\`
 
 ## Existing setup

@@ -11,6 +11,8 @@ const READ_SCOPES = ["projects:read", "deployments:read", "domains:read"];
 /** Verified 2026-11-10: Vercel integration scopes omit request history, while pasted tokens can read it. */
 export const INTEGRATION_READS_REQUEST_HISTORY = false;
 
+export { vercelInstallStartUrl } from "./vercel-install-url";
+
 export type VercelInstallMeta = {
   via: "integration";
   installationId: string;

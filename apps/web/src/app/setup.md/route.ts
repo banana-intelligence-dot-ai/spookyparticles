@@ -6,25 +6,29 @@
  * its human approves the access on screen, and the key goes to the Keychain, never through chat.
  *
  * Served from the app so the URL on the landing page is always the current
- * version. Cached for an hour by the cache-control header.
+ * version. Privately cached for five minutes by the cache-control header.
  */
-import { after } from "next/server";
+import { after, connection } from "next/server";
 import { classifySetupReader } from "@/lib/analytics/setup-reader";
-import { recordUsage } from "@/lib/analytics/usage";
+import { cleanArrival, recordUsage } from "@/lib/analytics/usage";
+import { recordAgentUse } from "@/lib/agent-use";
 import { setupMarkdown } from "@/lib/setup-markdown";
 
-export function GET(request: Request) {
+export async function GET(request: Request) {
+  await connection();
+  recordAgentUse(request, "setup_md");
   const reader = classifySetupReader(request.headers.get("user-agent"));
+  const arrival = cleanArrival({ ref: new URL(request.url).searchParams.get("ref"), path: "/setup.md" });
   after(async () => {
     try {
-      await recordUsage({ event: "setup_md_read", props: { reader } });
+      await recordUsage({ event: "setup_md_read", arrival, props: { reader } });
     } catch {
       // Counting must never break the setup response.
     }
   });
-  const body = setupMarkdown();
+  const body = setupMarkdown(arrival.ref);
   return new Response(body, {
     status: 200,
-    headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "public, max-age=3600" },
+    headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "private, max-age=300" },
   });
 }

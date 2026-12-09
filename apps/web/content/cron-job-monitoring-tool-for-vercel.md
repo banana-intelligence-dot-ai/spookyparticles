@@ -40,6 +40,8 @@ printf 'Authorization: Bearer %s\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H
 
 Creating a job needs a key with the write scope. The create call returns a ping link. Put that link at the end of the job's script. The [REST API](/docs/api) lists keys, scopes, endpoints and errors. The [quickstart](/docs/quickstart) explains how setup gives your agent a read key and where a write key fits.
 
+To inventory both Vercel and GitHub schedules in a repository, run the [open-source schedule scanner](https://github.com/banana-intelligence-dot-ai/spookyparticles#scan-scheduled-jobs).
+
 ## Where does Spooky fit?
 
 Spooky finds your Vercel cron jobs and alerts when a run is missed or fails, and again when it recovers. Spooky tells your own coding agent, Claude Code or Codex, what broke, and the agent proposes the fix for you to review.

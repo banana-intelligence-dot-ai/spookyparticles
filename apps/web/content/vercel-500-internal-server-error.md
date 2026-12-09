@@ -30,13 +30,15 @@ My Vercel function returns HTTP 500. Inspect the application logs in the Vercel 
 
 ## See also
 
-If the function returns 504 instead, follow the [Vercel function timeout fixes](/vercel-function-timeout). If the site returns 502 from an external rewrite target, follow the [Vercel 502 bad gateway fixes](/vercel-502-bad-gateway). For other codes, use [Vercel deployment errors](/vercel-deployment-errors).
+If the function returns 413 because its request body is too big, follow the [FUNCTION_PAYLOAD_TOO_LARGE fixes](/vercel-function-payload-too-large). If the function returns 504 instead, follow the [Vercel function timeout fixes](/vercel-function-timeout). If the site returns 502 from an external rewrite target, follow the [Vercel 502 bad gateway fixes](/vercel-502-bad-gateway). For other codes, use [Vercel deployment errors](/vercel-deployment-errors).
 
 ## Where does Spooky fit?
 
 Spooky can tell your coding agent when a site's server errors rise, if it can read that project's request history on Vercel. Spooky tells your own coding agent, Claude Code or Codex, what broke, and the agent proposes the fix. Spooky never changes your code itself.
 
 Give your agent [setup.md](/setup.md), follow the [quickstart](/docs/quickstart), or use [Vercel deployment errors](/vercel-deployment-errors) to match another error to its fix.
+
+To catch a quiet webhook handler, see how to [know when your webhook handler stops working](/monitor-webhook-handler).
 
 ## Price
 

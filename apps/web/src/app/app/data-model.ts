@@ -87,7 +87,8 @@ export type Spend = {
   inboxes?: { address: string; monthlyCents: number; lines: number }[];
 };
 
-export type FindingKind = "zombie" | "duplicate_plan" | "wrong_tier" | "expiring" | "expired_card" | "orphaned_key";
+/** The spend_ kinds come from Vercel billing lines (spend pace), not mail: they carry no receipts. */
+export type FindingKind = "zombie" | "duplicate_plan" | "wrong_tier" | "expiring" | "expired_card" | "orphaned_key" | "spend_jump" | "spend_new" | "spend_share";
 export type FindingStatus = "open" | "confirmed" | "dismissed";
 
 export type Finding = {
@@ -121,6 +122,9 @@ export const FINDING_LABEL: Record<FindingKind, string> = {
   expiring: "Expiring",
   expired_card: "Card declined",
   orphaned_key: "Orphaned key",
+  spend_jump: "Spend jump",
+  spend_new: "New spend",
+  spend_share: "Over budget share",
 };
 
 export const CADENCE_LABEL: Record<Cadence, string> = {

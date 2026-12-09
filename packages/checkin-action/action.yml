@@ -1,0 +1,28 @@
+name: Spooky Particles check-in
+description: Tell Spooky Particles a scheduled workflow ran, or failed. A ping error is a warning and never fails the workflow.
+author: Spooky Particles
+branding:
+  icon: activity
+  color: green
+inputs:
+  ping-url:
+    description: The job's check-in link. Pass it from a secret, never as plain text.
+    required: true
+  status:
+    description: "success or fail. Default: success."
+    required: false
+    default: success
+  note:
+    description: A short note kept with the run, up to 200 characters. Never put a secret here.
+    required: false
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Check in with Spooky Particles
+      shell: bash
+      env:
+        SPOOKY_PING_URL: ${{ inputs.ping-url }}
+        SPOOKY_STATUS: ${{ inputs.status }}
+        SPOOKY_NOTE: ${{ inputs.note }}
+      run: bash "$GITHUB_ACTION_PATH/checkin.sh"

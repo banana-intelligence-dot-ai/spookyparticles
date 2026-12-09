@@ -18,6 +18,7 @@ import {
   type ClaimLike,
 } from "@/lib/break-guide";
 import type { Catch } from "@/lib/catches";
+import type { AlertMode } from "@/lib/checkin-alert-mode";
 import { duration as fixDuration, fixedByAgent as byAgent, fixedByWords, medianFixMinutes as medianMinutes } from "@/lib/fix-stats";
 
 export { fixedByWords };
@@ -228,6 +229,8 @@ export function extraNeeds(p: Project, ctx: Ctx & { detailsHref: string }): Need
   }
   for (const j of jobs) {
     if (mine.some((c) => c.jobId === j.id)) continue;
+    // A log_only job is recorded, not agent work (same rule as incidents.ts and open-items.ts). The jobs page still shows it.
+    if (j.alertMode === "log_only") continue;
     const href = `/app/jobs#job-${j.id}`;
     const due = j.nextDueAt ?? (j.lastPingAt ? new Date(Date.parse(j.lastPingAt) + j.periodMinutes * 60_000).toISOString() : null);
     if (j.status === "down" || j.status === "never_checked_in") {
@@ -340,4 +343,4 @@ export function projectHistory(input: { catches: Catch[]; deployments: Pick<Depl
 }
 
 /** One scheduled job as /api/v1/checkins returns it. */
-export type JobRow = { id: string; name: string; project: string | null; status: "new" | "never_checked_in" | "up" | "late" | "down" | "paused" | "retired"; lastPingAt: string | null; lastPingKind: string | null; lastNote: string | null; periodMinutes: number; missCount: number; nextDueAt?: string | null };
+export type JobRow = { id: string; name: string; project: string | null; status: "new" | "never_checked_in" | "up" | "late" | "down" | "paused" | "retired"; lastPingAt: string | null; lastPingKind: string | null; lastNote: string | null; periodMinutes: number; missCount: number; nextDueAt?: string | null; alertMode?: AlertMode };

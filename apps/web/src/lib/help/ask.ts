@@ -5,7 +5,7 @@
  */
 import type Anthropic from "@anthropic-ai/sdk";
 import { anthropic, apiReason } from "@/lib/extract/claude";
-import { ApiError } from "@/lib/http";
+import { ApiError } from "@/lib/api-error";
 import { setupMarkdown } from "@/lib/setup-markdown";
 import { helpData } from "./data";
 import { capMessages, type HelpMessage } from "./input";
