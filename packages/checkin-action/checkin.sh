@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Spooky Particles check-in. Reads SPOOKY_PING_URL, SPOOKY_STATUS and SPOOKY_NOTE from the environment.
 # The link reaches curl through a config on stdin, so it is never on a command line and never printed.
-# Always exits 0: a check-in problem is a warning, not a failed workflow.
+# Exits 0 on every check-in problem (a warning, not a failed workflow), with one exception:
+# an empty ping-url fails the step, unless SPOOKY_ALLOW_EMPTY=true keeps the old skip.
 set -u
 
 warn() { printf '::warning title=Spooky check-in::%s\n' "$1"; }
@@ -11,8 +12,12 @@ status="${SPOOKY_STATUS:-success}"
 note="${SPOOKY_NOTE:-}"
 
 if [ -z "$url" ]; then
-  warn "ping-url is empty. Pass it from a secret, for example \${{ secrets.SPOOKY_PING_URL }}."
-  exit 0
+  if [ "${SPOOKY_ALLOW_EMPTY:-false}" = "true" ]; then
+    warn "ping-url is empty. Nothing was sent (allow-empty is true)."
+    exit 0
+  fi
+  printf '::error title=Spooky check-in::Spooky check-in URL is empty: set the secret\n'
+  exit 1
 fi
 # A plain https link with no quotes, backslashes, whitespace or line breaks, safe in a curl config line.
 if [[ "$url" == *$'\n'* ]] || ! printf '%s' "$url" | grep -Eq '^https://[A-Za-z0-9._~:/?#@!$&()*+,;=%-]+$'; then

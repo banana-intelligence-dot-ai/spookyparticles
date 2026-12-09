@@ -68,6 +68,7 @@ API discovery is at \`/openapi.json\`, and MCP server discovery is at \`/.well-k
 - [Spooky Particles monitor](https://spookyparticles.com/bot): the User-Agent and X-Spooky-Monitor header on every request Spooky sends, and how to leave them out of visit counts
 - [Monitor a JSON endpoint value](https://spookyparticles.com/monitor-json-endpoint): check an API response on a schedule and alert when expected JSON values are wrong
 - [GitHub Actions schedule not running](https://spookyparticles.com/github-actions-schedule-not-running): why a scheduled workflow stops or runs late, and a check-in Action that alerts you next time
+- [Supabase pg_cron job failed silently](https://spookyparticles.com/supabase-pg-cron-job-failed-silently): wrap a pg_cron job in SQL that pings a check-in after it succeeds, so a failed or skipped run alerts you
 - [AI video quality check](https://spookyparticles.com/ai-video-quality-check): check black frames, silence, and audio offset with show-check.mjs
 - [Monitor Vercel from an AI agent](https://spookyparticles.com/monitor-vercel-from-an-agent): send open problems to Claude Code or Codex at session start, or ask through MCP or REST
 - [Monitor AI agent scheduled jobs](https://spookyparticles.com/monitor-ai-agent-jobs): add a check-in to catch a missed, failed, unfinished, or undersized run

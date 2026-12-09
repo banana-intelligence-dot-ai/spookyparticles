@@ -38,13 +38,14 @@ Pin the full commit sha, as above, not a branch.
 |---|---|---|
 | `ping-url` | required | The job's check-in link. Pass it from a secret. |
 | `status` | `success` | `success` or `fail`. `fail` sends to the link's `/fail` ending. |
+| `allow-empty` | `false` | By default an empty `ping-url` (for example a secret that is not set) fails the step with "Spooky check-in URL is empty: set the secret". Set `true` to skip quietly instead, such as on forks without the secret. |
 | `note` | none | A short note kept with the run, up to 200 characters. Longer notes are cut. Never put a secret here. |
 
 ## What it does
 
 - Sends one request with `curl -fsS --retry 3 --max-time 10`. With a note, it is a POST with the note as the body.
 - Hands the link to `curl` through its standard input, so it is never on a command line. It never prints the link.
-- Never fails your workflow. If the check-in can't reach Spooky, or an input is wrong, it prints a warning and the job carries on.
+- Never fails your workflow because Spooky is unreachable or an input is wrong: it prints a warning and the job carries on. The one exception is an empty `ping-url`, which fails the step so a missing secret is not missed (set `allow-empty: true` to skip instead).
 
 ## No action at all
 

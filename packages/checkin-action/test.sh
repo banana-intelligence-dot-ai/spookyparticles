@@ -18,7 +18,7 @@ chmod +x "$T/bin/curl"
 export T_DIR="$T"
 URL="https://spookyparticles.com/api/ping/secrettoken123"
 fails=0
-run() { PATH="$T/bin:$PATH" SPOOKY_PING_URL="$1" SPOOKY_STATUS="$2" SPOOKY_NOTE="$3" bash "$HERE/checkin.sh" > "$T/out" 2>&1; echo $?; }
+run() { PATH="$T/bin:$PATH" SPOOKY_ALLOW_EMPTY="${ALLOW_EMPTY:-}" SPOOKY_PING_URL="$1" SPOOKY_STATUS="$2" SPOOKY_NOTE="$3" bash "$HERE/checkin.sh" > "$T/out" 2>&1 && echo 0 || echo $?; }
 check() { if eval "$2"; then echo "ok   $1"; else echo "FAIL $1"; fails=$((fails + 1)); fi; }
 
 rm -f "$T/config"
@@ -53,7 +53,16 @@ unset FAKE_CURL_EXIT
 
 rm -f "$T/config"
 code=$(run "" success "")
-check "empty link exits 0 and sends nothing" '[ "$code" = 0 ] && [ ! -f "$T/config" ]'
+check "empty link fails the step with the message, sends nothing" '[ "$code" = 1 ] && [ ! -f "$T/config" ] && grep -q "Spooky check-in URL is empty: set the secret" "$T/out"'
+code=$(run "" success "")
+check "unset secret (empty string from expression) fails the same way" '[ "$code" = 1 ] && grep -q "URL is empty: set the secret" "$T/out"'
+ALLOW_EMPTY=true; export ALLOW_EMPTY
+code=$(run "" success "")
+check "allow-empty true keeps the old skip" '[ "$code" = 0 ] && [ ! -f "$T/config" ] && ! grep -q "::error" "$T/out"'
+ALLOW_EMPTY=false; export ALLOW_EMPTY
+code=$(run "" success "")
+check "allow-empty false still fails" '[ "$code" = 1 ]'
+unset ALLOW_EMPTY
 code=$(run 'https://x.test/a" -o /tmp/p' success "")
 check "a link with a quote is refused" '[ "$code" = 0 ] && [ ! -f "$T/config" ] && grep -q "not a valid" "$T/out"'
 code=$(run "$(printf 'https://x.test/a\nb')" success "")

@@ -34,6 +34,7 @@ export const PUBLIC_PAGES: {
   { path: "/bot", changeFrequency: "monthly", priority: 0.5, lastModified: "2026-11-27" },
   { path: "/monitor-json-endpoint", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-11-27" },
   { path: "/github-actions-schedule-not-running", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-08" },
+  { path: "/supabase-pg-cron-job-failed-silently", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-09" },
   { path: "/ai-video-quality-check", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-07" },
   { path: "/monitor-vercel-from-an-agent", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-11-25" },
   { path: "/monitor-ai-agent-jobs", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-11-26" },

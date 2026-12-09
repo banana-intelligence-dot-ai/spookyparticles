@@ -1,5 +1,5 @@
 name: Spooky Particles check-in
-description: Tell Spooky Particles a scheduled workflow ran, or failed. A ping error is a warning and never fails the workflow.
+description: Tell Spooky Particles a scheduled workflow ran, or failed. A ping error is a warning and never fails the workflow. An empty ping-url fails the step unless allow-empty is true.
 author: Spooky Particles
 branding:
   icon: activity
@@ -16,6 +16,10 @@ inputs:
     description: A short note kept with the run, up to 200 characters. Never put a secret here.
     required: false
     default: ""
+  allow-empty:
+    description: "Set to true to skip quietly when ping-url is empty (for example a secret not set on forks). Default: false, an empty ping-url fails the step."
+    required: false
+    default: "false"
 runs:
   using: composite
   steps:
@@ -25,4 +29,5 @@ runs:
         SPOOKY_PING_URL: ${{ inputs.ping-url }}
         SPOOKY_STATUS: ${{ inputs.status }}
         SPOOKY_NOTE: ${{ inputs.note }}
+        SPOOKY_ALLOW_EMPTY: ${{ inputs.allow-empty }}
       run: bash "$GITHUB_ACTION_PATH/checkin.sh"
