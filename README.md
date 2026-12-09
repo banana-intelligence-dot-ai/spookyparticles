@@ -38,7 +38,7 @@ Or, on Claude Code 2.1.275 or later, in one step:
 /plugin install spooky-particles --marketplace banana-intelligence-dot-ai/spookyparticles
 ```
 
-The MCP server reads your key from the `SPOOKY_API_KEY` environment variable. Make a key at [spookyparticles.com/app/connections](https://spookyparticles.com/app/connections) and export it in your shell yourself. Never paste it into chat. Privacy: [spookyparticles.com/privacy](https://spookyparticles.com/privacy).
+The MCP server reads your key from the `SPOOKY_API_KEY` environment variable. Make a key at [spookyparticles.com/app/agents](https://spookyparticles.com/app/agents) and export it in your shell yourself. Never paste it into chat. Privacy: [spookyparticles.com/privacy](https://spookyparticles.com/privacy).
 
 | # | Standard item | Skill | Spooky shows it in |
 |---|---|---|---|
@@ -67,6 +67,15 @@ npx github:banana-intelligence-dot-ai/spookyparticles#v0.1.0 scan
 
 npx downloads release v0.1.0 from GitHub. The scan then reads `vercel.json` and `.github/workflows` in the current folder, prints a table, reads local files only and needs no key.
 
+## Save a check-in link to Vercel
+
+```bash
+export SPOOKY_API_KEY=...   # a write key from spookyparticles.com/app/agents
+npx github:banana-intelligence-dot-ai/spookyparticles checkin --name "nightly sync" --every 1440 --vercel-env NIGHTLY_PING_URL
+```
+
+`spooky checkin` makes the check-in and saves its link as a production env var with your local `vercel env add`. The link is never printed. Run `vercel login` and `vercel link` in the project folder before this. A rerun with the same name reuses the check-in; to save the link again, remove the env var with `vercel env rm <NAME> production` before the rerun.
+
 ## Wrap any command
 
 `spooky run` runs a command, then pings its check-in link once. Ok when the command exits 0 and none of your `--fail-on` text showed up in its output. Fail otherwise. It exits with the command's own exit code, so cron and launchd see the real result.
@@ -86,7 +95,7 @@ SPOOKY_PING_URL=<your check-in link>
 
 ## MCP server
 
-Remote, streamable HTTP at `https://spookyparticles.com/api/mcp`, with `Authorization: Bearer <your key>`. Make a key at [spookyparticles.com/app/connections](https://spookyparticles.com/app/connections). A read key runs the read tools; a write key adds the write tools. Nothing deletes. Listed in the official MCP Registry as `io.github.banana-intelligence-dot-ai/spookyparticles`.
+Remote, streamable HTTP at `https://spookyparticles.com/api/mcp`, with `Authorization: Bearer <your key>`. Make a key at [spookyparticles.com/app/agents](https://spookyparticles.com/app/agents). A read key runs the read tools; a write key adds the write tools. Nothing deletes. Listed in the official MCP Registry as `io.github.banana-intelligence-dot-ai/spookyparticles`.
 
 ```bash
 claude mcp add --transport http spooky https://spookyparticles.com/api/mcp --header "Authorization: Bearer $SPOOKY_API_KEY"

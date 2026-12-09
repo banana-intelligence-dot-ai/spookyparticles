@@ -3,7 +3,7 @@
 import { realpathSync } from "node:fs";
 import { spawn } from "node:child_process";
 import { StringDecoder } from "node:string_decoder";
-import { readFile, readdir } from "node:fs/promises";
+import { access, readFile, readdir } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -274,7 +274,135 @@ async function runWrapped(args, options) {
   return result.code;
 }
 
+const CHECKIN_FORM = 'spooky checkin --name "<job>" --every <minutes> --vercel-env <NAME>';
+const CHECKIN_USAGE = `Usage: ${CHECKIN_FORM}
+
+Makes a check-in with your Spooky key and saves its link as a Vercel environment variable,
+in production. The link is never printed.
+
+Needs SPOOKY_API_KEY (a write key from https://spookyparticles.com/app/agents) in your environment, the Vercel CLI signed in
+(\`vercel login\` before this), and a project folder linked with \`vercel link\`. Both are checked before anything is made.
+The key goes in an Authorization header. The link goes to \`vercel env add <NAME> production\`
+on stdin, so it stays out of process lists.
+
+A rerun with the same --name reuses the existing check-in and keeps its period. To save the link again, remove the
+env var with \`vercel env rm <NAME> production\` before the rerun. Set SPOOKY_URL to use another server (https, no username or password).
+`;
+
+function parseCheckinArgs(args) {
+  const opts = { name: null, every: null, envName: null, help: false };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (arg === "--help" || arg === "-h") opts.help = true;
+    else if ((arg === "--name" || arg === "--every" || arg === "--vercel-env") && i + 1 < args.length) {
+      const value = args[++i];
+      if (arg === "--name") opts.name = value; else if (arg === "--every") opts.every = value; else opts.envName = value;
+    } else return { error: true };
+  }
+  return opts;
+}
+
+// Runs a command with no shell. Output is dropped, never forwarded. Resolves { code }, or
+// { missing: true } when the binary is not installed.
+function runQuiet(command, args, env, input) {
+  const childEnv = { ...env };
+  delete childEnv.SPOOKY_API_KEY;
+  delete childEnv.SPOOKY_PING_URL;
+  return new Promise((resolve) => {
+    let child;
+    try {
+      child = spawn(command, args, { stdio: ["pipe", "ignore", "ignore"], shell: false, env: childEnv });
+    } catch {
+      return resolve({ missing: true });
+    }
+    child.on("error", (error) => resolve(error?.code === "ENOENT" ? { missing: true } : { code: 1 }));
+    child.on("close", (code) => resolve({ code: code ?? 1 }));
+    child.stdin.on("error", () => {});
+    child.stdin.end(input ?? "");
+  });
+}
+
+async function checkinVercel(args, options) {
+  const stdout = options.stdout ?? process.stdout;
+  const stderr = options.stderr ?? process.stderr;
+  const env = options.env ?? process.env;
+  const fetchImpl = options.fetch ?? fetch;
+  const opts = parseCheckinArgs(args);
+  if (opts.help) {
+    stdout.write(CHECKIN_USAGE);
+    return 0;
+  }
+  const name = opts.name ? cleanCell(opts.name).replace(/\s+/g, " ") : "";
+  const every = Number(opts.every);
+  if (opts.error || name.length < 2 || name.length > 80 || !Number.isInteger(every) || every < 1 || every > 44640 || !/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(opts.envName ?? "")) {
+    stderr.write(CHECKIN_USAGE);
+    return 1;
+  }
+  const key = env.SPOOKY_API_KEY;
+  if (!key) {
+    stderr.write("spooky checkin: SPOOKY_API_KEY is not set. Make a write key at https://spookyparticles.com/app/agents. Nothing was made.\n");
+    return 1;
+  }
+  let base;
+  try {
+    const raw = env.SPOOKY_URL || "https://spookyparticles.com";
+    base = new URL(raw);
+    if (!validPingUrl(raw, env) || base.username || base.password) throw new Error("bad");
+  } catch {
+    stderr.write("spooky checkin: SPOOKY_URL must be an https URL with no username or password. Nothing was made.\n");
+    return 1;
+  }
+  try { await access(path.join(options.cwd ?? process.cwd(), ".vercel", "project.json")); } catch {
+    stderr.write("spooky checkin: this folder is not linked to a Vercel project. Run `vercel link` in this folder before this. Nothing was made.\n");
+    return 1;
+  }
+  const who = await runQuiet("vercel", ["whoami"], env);
+  if (who.missing) {
+    stderr.write("spooky checkin: the Vercel CLI is not installed (npm i -g vercel). Nothing was made.\n");
+    return 1;
+  }
+  if (who.code !== 0) {
+    stderr.write("spooky checkin: not signed in to Vercel. Run `vercel login`. Nothing was made.\n");
+    return 1;
+  }
+  const api = async (method, body) => {
+    const response = await fetchImpl(new URL("/api/v1/checkins", base), {
+      method,
+      redirect: "error",
+      headers: { authorization: `Bearer ${key}`, ...(body ? { "content-type": "application/json" } : {}) },
+      body: body ? JSON.stringify(body) : undefined,
+      signal: AbortSignal.timeout(PING_TIMEOUT_MS),
+    });
+    if (!response.ok) throw new Error(`Spooky answered ${response.status}`);
+    return response.json();
+  };
+  let job;
+  let reused = false;
+  try {
+    const listed = await api("GET");
+    job = (listed.jobs ?? []).find((j) => j.name === name && j.status !== "retired");
+    reused = Boolean(job);
+    if (!job) job = (await api("POST", { name, periodMinutes: every })).job;
+  } catch (error) {
+    const detail = error instanceof Error && /^Spooky answered \d+$/.test(error.message) ? error.message : "request failed";
+    stderr.write(`spooky checkin: could not reach Spooky (${detail}). Check SPOOKY_API_KEY is a write key.\n`);
+    return 1;
+  }
+  if (!job?.pingUrl) {
+    stderr.write("spooky checkin: that check-in has no ping link (Spooky runs its own probe). Nothing was saved.\n");
+    return 1;
+  }
+  const saved = await runQuiet("vercel", ["env", "add", opts.envName, "production"], env, `${job.pingUrl}\n`);
+  if (saved.code !== 0) {
+    stderr.write(`spooky checkin: could not save ${opts.envName} to Vercel. If it already exists, remove it with \`vercel env rm ${opts.envName} production\` and run this again.\n`);
+    return 1;
+  }
+  stdout.write(`${reused ? "Reused" : "Created"} check-in "${name}". Saved its link as ${opts.envName} (production).\n`);
+  return 0;
+}
+
 export async function run(args, options = {}) {
+  if (args[0] === "checkin") return checkinVercel(args.slice(1), options);
   if (args[0] === "run") return runWrapped(args.slice(1), options);
   const cwd = options.cwd ?? process.cwd();
   const stdout = options.stdout ?? process.stdout;
@@ -282,11 +410,11 @@ export async function run(args, options = {}) {
   const help = (args.length === 1 && (args[0] === "--help" || args[0] === "-h")) ||
     (args.length === 2 && args[0] === "scan" && (args[1] === "--help" || args[1] === "-h"));
   if (help) {
-    stdout.write(`Usage: spooky scan\n       ${RUN_FORM}\n`);
+    stdout.write(`Usage: spooky scan\n       ${RUN_FORM}\n       ${CHECKIN_FORM}\n`);
     return 0;
   }
   if (args.length !== 1 || args[0] !== "scan") {
-    stderr.write(`Usage: spooky scan\n       ${RUN_FORM}\n`);
+    stderr.write(`Usage: spooky scan\n       ${RUN_FORM}\n       ${CHECKIN_FORM}\n`);
     return 1;
   }
 
