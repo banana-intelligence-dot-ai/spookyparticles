@@ -50,6 +50,7 @@ Every API answer is live and needs the person's Spooky key, except these keyless
 | Check text on your own Vercel preview or test URL | \`GET /api/v1/link-check?url=&expectText=\`, MCP \`link_check\` | \`go\` |
 | Claim a break before fixing it | \`POST /api/v1/incidents/claim\`, MCP \`claim_break\` | \`go\` |
 | Ask Spooky to confirm a fix | \`POST /api/v1/incidents/confirm\`, MCP \`confirm_fix\` | \`go\` |
+| List the scheduled jobs in a repo, with no key (downloads the open-source scanner, v0.1.0) | \`npx github:banana-intelligence-dot-ai/spookyparticles#v0.1.0 scan\` in the repo | \`say back\` |
 | Watch a new scheduled job with a check-in | \`POST /api/v1/checkins\`, MCP \`create_job\` | \`say back\` |
 | Pause, retire or change a job | \`PATCH /api/v1/checkins/{id}\`, MCP \`update_job\`, \`retire_job\` | \`say back\` |
 | Keep a job quiet until a time, after turning it off on purpose | \`GET\` its ping link plus \`/pause?until=<ISO time>\`, or \`PATCH /api/v1/checkins/{id}\` with \`pausedUntil\`, MCP \`update_job\` | \`go\` |

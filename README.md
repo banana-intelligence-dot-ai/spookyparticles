@@ -57,6 +57,16 @@ The MCP server reads your key from the `SPOOKY_API_KEY` environment variable. Ma
 
 The `spooky` skill ([skills/spooky](skills/spooky/SKILL.md), also served at [spookyparticles.com/skill.md](https://spookyparticles.com/skill.md)) works through Spooky's findings one at a time and points to the skill for each item.
 
+## Scan scheduled jobs
+
+Run this in a repository to list its Vercel crons and GitHub Actions schedules:
+
+```bash
+npx github:banana-intelligence-dot-ai/spookyparticles#v0.1.0 scan
+```
+
+npx downloads release v0.1.0 from GitHub. The scan then reads `vercel.json` and `.github/workflows` in the current folder, prints a table, reads local files only and needs no key.
+
 ## MCP server
 
 Remote, streamable HTTP at `https://spookyparticles.com/api/mcp`, with `Authorization: Bearer <your key>`. Make a key at [spookyparticles.com/app/connections](https://spookyparticles.com/app/connections). A read key runs the read tools; a write key adds the write tools. Nothing deletes. Listed in the official MCP Registry as `io.github.banana-intelligence-dot-ai/spookyparticles`.

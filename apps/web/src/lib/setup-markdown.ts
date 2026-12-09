@@ -230,6 +230,8 @@ Step 6 sets it up. It runs in the foreground for 12 hours, uses their Claude or 
 
 Every job that runs on a schedule for your human (a nightly build, a daily publish, a GitHub Actions schedule, a launchd or cron job) should check in with Spooky Particles each time it runs. When you add a scheduled job or find one without a check-in, create the check-in yourself. Don't hand it to your human. If it is still quiet when the grace period ends, your human hears on their phone (ntfy) or by email, and again when it recovers. Your agent hears at the same moment. Creating a job needs a key with the **write** scope; if yours is read-only, run \`sh scripts/spooky.sh start --write\` and have your human approve write access on screen. If \`SPOOKY_API_KEY\` was already set, unset it when the script says so to use the new saved key.
 
+To list the schedules in a repo, run \`npx github:banana-intelligence-dot-ai/spookyparticles#v0.1.0 scan\` in it. It reads \`vercel.json\` crons and \`.github/workflows\` schedules, prints a table, reads local files only and needs no key. npx downloads it from GitHub, so ask your human first.
+
 1. Create the job once. Period is how often it should run, in minutes; grace is how late is still fine. For a cron job, send its \`schedule\` (and \`timeZone\`) instead of a period, so lateness follows the real run times:
 
    \`\`\`bash

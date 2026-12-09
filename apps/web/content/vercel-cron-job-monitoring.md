@@ -36,7 +36,11 @@ For the wider set of signals to watch, see [Vercel monitoring](/vercel-monitorin
 
 The [spooky-checkin package](/docs/npm-package) sends that line for a Vercel cron route, and [check-ins](/docs/check-ins) explains how a late or failed run is caught.
 
-The [open-source schedule scanner](https://github.com/banana-intelligence-dot-ai/spookyparticles#scan-scheduled-jobs) lists Vercel crons and GitHub Actions schedules in the current repository from one command.
+The [open-source schedule scanner](https://github.com/banana-intelligence-dot-ai/spookyparticles#scan-scheduled-jobs) lists Vercel crons and GitHub Actions schedules in the current repository from one command:
+
+```bash
+npx github:banana-intelligence-dot-ai/spookyparticles#v0.1.0 scan
+```
 
 If the job never starts, check the [Vercel cron job not running fixes](/vercel-cron-job-not-running).
 
