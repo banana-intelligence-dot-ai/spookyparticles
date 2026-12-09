@@ -10,7 +10,7 @@
     "packages/*"
   ],
   "dependencies": {
-    "yaml": "^2.8.1"
+    "yaml": "^2.9.1"
   },
   "scripts": {
     "dev": "npm run dev -w apps/web",
@@ -24,5 +24,17 @@
   },
   "engines": {
     "node": ">=24"
+  },
+  "overrides": {
+    "zod": "^4.6.6",
+    "@oclif/core": {
+      "minimatch": "^11.0.8"
+    },
+    "@esbuild-kit/core-utils": {
+      "esbuild": "^0.25.0"
+    },
+    "@vercel/queue": {
+      "minimatch": "^11.0.8"
+    }
   }
 }

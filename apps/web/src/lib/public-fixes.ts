@@ -39,11 +39,18 @@ const WHAT: Record<CatchKind, string> = {
   check: "Project check failed",
 };
 
-/** One anonymous row: an opaque row id, when the fix landed, its kind and how many minutes it took. */
-export type PublicFix = { id: string; at: string; what: string; minutes: number };
+/**
+ * One anonymous row: an opaque row id, when the fix landed, its kind and how many minutes it took.
+ * Two steps of the loop show only when the record proves them (privacy policy, public fix feed):
+ * `agent` when a coding agent picked up the alert, `checked` when Spooky checked production and saw
+ * it fixed. Absent means not recorded, never "no".
+ */
+export type PublicFix = { id: string; at: string; what: string; minutes: number; agent?: true; checked?: true };
 type FixDetails = Omit<PublicFix, "id">;
 export type PublicFeed = {
   fixed: number;
+  /** Rows where both steps are on record: an agent got it and Spooky checked it live. */
+  loopClosed: number;
   medianMinutes: number | null;
   since: string | null;
   fixes: PublicFix[];
@@ -59,7 +66,10 @@ export function publicFixes(catches: Catch[]): FixDetails[] {
     .map((c) => {
       const fixedMs = Date.parse(c.fixedAt as string);
       const at = new Date(Math.floor(fixedMs / 60_000) * 60_000).toISOString();
-      return { at, what: WHAT[c.kind], minutes: Math.max(1, Math.round((fixedMs - Date.parse(c.caughtAt)) / 60_000)) };
+      const fix: FixDetails = { at, what: WHAT[c.kind], minutes: Math.max(1, Math.round((fixedMs - Date.parse(c.caughtAt)) / 60_000)) };
+      if (c.heardAt) fix.agent = true;
+      if (c.confirmedAt) fix.checked = true;
+      return fix;
     })
     .filter((f) => Number.isFinite(f.minutes) && f.minutes > 0)
     // One commit that fixes two projects from the same repo is one fix to a reader.
@@ -92,6 +102,7 @@ export function buildFeed(lists: PublicFix[][], now: Date, opts: { before?: stri
   const limit = Number.isFinite(requested) ? Math.min(MAX_LIMIT, Math.max(1, Math.trunc(requested))) : DEFAULT_LIMIT;
   return {
     fixed: all.length,
+    loopClosed: all.filter((f) => f.agent && f.checked).length,
     medianMinutes: median === null ? null : Math.round(median),
     since: all.at(-1)?.at ?? null,
     fixes: eligible.slice(0, limit),
@@ -139,10 +150,13 @@ export async function setPublicFeed(actor: { userId: string; label: string }, on
   return on;
 }
 
-function storedFix(properties: Record<string, unknown>): FixDetails | null {
-  const { at, what, minutes } = properties;
+export function storedFix(properties: Record<string, unknown>): FixDetails | null {
+  const { at, what, minutes, agent, checked } = properties;
   if (typeof at !== "string" || !Number.isFinite(Date.parse(at)) || typeof what !== "string" || typeof minutes !== "number" || !Number.isFinite(minutes) || minutes <= 0) return null;
-  return { at, what, minutes };
+  const fix: FixDetails = { at, what, minutes };
+  if (agent === true) fix.agent = true;
+  if (checked === true) fix.checked = true;
+  return fix;
 }
 
 /** The whole feed. Reads each opted-in account the same way its Today page does. */

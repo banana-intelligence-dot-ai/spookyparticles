@@ -6,8 +6,8 @@
  */
 import { useEffect, useState, type CSSProperties } from "react";
 
-type PublicFix = { id: string; at: string; what: string; minutes: number };
-type Feed = { fixed: number; medianMinutes: number | null; since: string | null; fixes: PublicFix[]; more: boolean; checkedAt: string };
+type PublicFix = { id: string; at: string; what: string; minutes: number; agent?: true; checked?: true };
+type Feed = { fixed: number; loopClosed?: number; medianMinutes: number | null; since: string | null; fixes: PublicFix[]; more: boolean; checkedAt: string };
 
 const REFRESH_MS = 60_000;
 /** The feed's largest page. */
@@ -195,9 +195,15 @@ function FixRow({ fix }: { fix: PublicFix }) {
         {fix.what}
         {fix.minutes >= 1440 ? <span className="fix-since"> caught {day(fixed - fix.minutes * 60_000)}</span> : null}
       </span>
-      <span className="fix-pair" style={{ "--len": ly(fix.minutes).toFixed(3) } as CSSProperties} aria-hidden />
+      <span className="fix-pair" data-checked={fix.checked ? "" : undefined} style={{ "--len": ly(fix.minutes).toFixed(3) } as CSSProperties} aria-hidden>
+        {fix.agent ? <span className="fix-agent" /> : null}
+      </span>
       <span className="fix-took">
-        <span className="sr-only">fixed in {took(fix.minutes)}</span>
+        <span className="sr-only">
+          fixed in {took(fix.minutes)}
+          {fix.agent ? ", an agent got it" : null}
+          {fix.checked ? ", Spooky checked it live" : null}
+        </span>
         <span aria-hidden>{waitLabel(fix.minutes)}</span>
       </span>
     </li>
@@ -221,7 +227,13 @@ export function LiveFixes() {
           "Live fixes"
         )}
       </h2>
-      {failed ? <p className="since-sub" role="status">Could not load fixes. Retrying.</p> : isLive && feed.medianMinutes !== null ? <p className="since-sub">Half were fixed within {took(feed.medianMinutes)}.{loading ? " Updating." : null}</p> : loading ? <p className="since-sub">Updating.</p> : feed && !isLive ? <p className="since-sub">No public fixes yet.</p> : <p className="since-sub" aria-hidden>&nbsp;</p>}
+      {failed ? <p className="since-sub" role="status">Could not load fixes. Retrying.</p> : isLive && feed.medianMinutes !== null ? <p className="since-sub">Half were fixed within {took(feed.medianMinutes)}.{feed.loopClosed ? <> <span className="font-mono tabular-nums">{feed.loopClosed}</span> had an agent on it and a live check.</> : null}{loading ? " Updating." : null}</p> : loading ? <p className="since-sub">Updating.</p> : feed && !isLive ? <p className="since-sub">No public fixes yet.</p> : <p className="since-sub" aria-hidden>&nbsp;</p>}
+      {isLive && all.some((f) => f.agent || f.checked) ? (
+        <p className="fix-legend">
+          <span><span className="leg leg-agent" aria-hidden />agent got it</span>
+          <span><span className="leg leg-checked" aria-hidden />checked live</span>
+        </p>
+      ) : null}
       <div aria-busy={loading} className="mt-12 min-[821px]:mt-14">
         {isLive ? (
           <>

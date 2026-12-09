@@ -870,6 +870,43 @@ body {
   border-radius: 9999px;
   background: var(--live);
 }
+/* Loop steps on record: a hollow node where an agent got it, a ring on the green when Spooky checked it live. */
+.fix-agent {
+  position: absolute;
+  top: 0;
+  left: calc(max(8px, calc(var(--len) * (100% - 7px))) / 2 - 1px);
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid color-mix(in srgb, var(--fg) 60%, transparent);
+  border-radius: 9999px;
+  background: var(--bg-deep, #070707);
+}
+.fix-pair[data-checked]::after {
+  box-shadow: 0 0 0 2px var(--bg-deep, #070707), 0 0 0 3px var(--live);
+}
+.fix-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 20px;
+  margin-top: 14px;
+  font-size: var(--t-2);
+  color: var(--fg-2);
+}
+.fix-legend .leg {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-right: 8px;
+  border-radius: 9999px;
+  vertical-align: 1px;
+}
+.leg-agent {
+  border: 1.5px solid color-mix(in srgb, var(--fg) 60%, transparent);
+}
+.leg-checked {
+  background: var(--live);
+  box-shadow: 0 0 0 2px var(--bg-deep, #070707), 0 0 0 3px var(--live);
+}
 .fix-more {
   display: inline-flex;
   align-items: center;

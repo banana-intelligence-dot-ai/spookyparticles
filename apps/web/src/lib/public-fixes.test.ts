@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Catch } from "./catches";
-import { buildFeed, FEED_OFF, FEED_ON, inFeed, mergeStored, publicFixes } from "./public-fixes";
+import { buildFeed, FEED_OFF, FEED_ON, inFeed, mergeStored, publicFixes, storedFix } from "./public-fixes";
 
 const base: Catch = {
   id: "c1",
@@ -22,7 +22,7 @@ const base: Catch = {
 describe("publicFixes", () => {
   it("keeps only a time, a kind, minutes and who fixed it", () => {
     const [row] = publicFixes([base]);
-    expect(row).toEqual({ at: "2026-11-14T10:09:00.000Z", what: "Deploy failed", minutes: 10 });
+    expect(row).toEqual({ at: "2026-11-14T10:09:00.000Z", what: "Deploy failed", minutes: 10, agent: true });
     const text = JSON.stringify(publicFixes([base]));
     for (const leak of ["secret", "pay", "abc1234", "nate", "Claude", "TypeError"]) expect(text).not.toContain(leak);
   });
@@ -47,6 +47,35 @@ describe("publicFixes", () => {
   });
 });
 
+describe("loop steps on the public feed", () => {
+  it("marks agent only when an agent read the alert, and checked only when Spooky confirmed it fixed", () => {
+    expect(publicFixes([{ ...base, confirmedAt: "2026-11-14T10:12:00.000Z" }])[0]).toMatchObject({ agent: true, checked: true });
+    const quiet = publicFixes([{ ...base, heardAt: null, alertedAt: "2026-11-14T10:02:00.000Z", confirmedAt: null }])[0];
+    expect(quiet).not.toHaveProperty("agent");
+    expect(quiet).not.toHaveProperty("checked");
+  });
+
+  it("reads the steps back from stored rows only when they are exactly true", () => {
+    const row = { key: "k", at: "2026-11-14T10:09:00.000Z", what: "Deploy failed", minutes: 10 };
+    expect(storedFix({ ...row, agent: true, checked: true })).toEqual({ at: row.at, what: row.what, minutes: 10, agent: true, checked: true });
+    expect(storedFix({ ...row, agent: "yes", checked: 1 })).toEqual({ at: row.at, what: row.what, minutes: 10 });
+    expect(storedFix(row)).toEqual({ at: row.at, what: row.what, minutes: 10 });
+  });
+
+  it("counts the loop closed only when both steps are on record", () => {
+    const feed = buildFeed(
+      [[
+        { id: "a", at: "2026-11-14T10:00:00.000Z", what: "a", minutes: 10, agent: true, checked: true },
+        { id: "b", at: "2026-11-14T11:00:00.000Z", what: "b", minutes: 5, agent: true },
+        { id: "c", at: "2026-11-14T12:00:00.000Z", what: "c", minutes: 5, checked: true },
+      ]],
+      new Date("2026-11-15T00:00:00.000Z"),
+    );
+    expect(feed.loopClosed).toBe(1);
+    expect(feed.fixed).toBe(3);
+  });
+});
+
 describe("buildFeed", () => {
   it("merges accounts newest first with a median", () => {
     const feed = buildFeed(
@@ -65,7 +94,7 @@ describe("buildFeed", () => {
 
   it("is empty and honest with no rows", () => {
     const feed = buildFeed([], new Date("2026-11-15T00:00:00.000Z"));
-    expect(feed).toMatchObject({ fixed: 0, medianMinutes: null, since: null, fixes: [], more: false });
+    expect(feed).toMatchObject({ fixed: 0, loopClosed: 0, medianMinutes: null, since: null, fixes: [], more: false });
   });
 
   it("paginates without limiting all-time totals or the oldest date", () => {
