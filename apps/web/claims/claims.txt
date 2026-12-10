@@ -112,3 +112,13 @@ set up vercel deployment failure notifications for web and email, then use push,
 connect your coding agent to spooky over mcp, and see which tools it gets. || connect your coding agent to spooky over mcp, and see which tools it gets.
 read vercel runtime and domain dates, and see when spooky sends alerts. || read vercel runtime and domain dates, and see when spooky sends alerts.
 keys, scopes, endpoints and the error shape for the spooky api. || keys, scopes, endpoints and the error shape for the spooky api.
+
+# B22e: source-tied. Third field: `source: <module>#<export> after "<anchor>"` (the number after the anchor must equal the code's value) or `trust: <module>#<export>` (must return no violations). A key ending in " ..." stands for any sentence starting with the text before it.
+each uncached request for one page of results recomputes up to 200 accounts. || each uncached request for one page of results recomputes up to 200 accounts || source: lib/public-fixes#MAX_LIVE_ACCOUNTS after "recomputes up to"
+the mcp server at /api/mcp has thirty-four read tools: ... || the mcp server at /api/mcp has thirty-four read tools || source: lib/claims-proofs#mcpReadTools after "has"
+write keys get forty-six more: ... || write keys get forty-six more || source: lib/claims-proofs#mcpWriteTools after "get"
+full control keys get nine more: ... || full control keys get nine more || source: lib/claims-proofs#mcpFullTools after "get"
+spooky's watcher runs every 5 minutes. || spooky's watcher runs every 5 minutes || source: lib/claims-proofs#watcherMinutes after "every"
+spooky particles enforces read-only access in code with get requests and one read-only request history query. || enforces read-only access in code with get requests and one read-only request history query || trust: lib/claims-proofs#vercelWriteViolations
+responses may be cached for up to 6 minutes. || responses may be cached for up to 6 minutes || source: lib/public-fixes-cache#publicFixesMaxCacheMinutes after "up to"
+optional gmail: a read-only inbox for bills and renewals, by request. || optional gmail: a read-only inbox for bills and renewals, by request || trust: lib/claims-proofs#gmailReadOnlyViolations

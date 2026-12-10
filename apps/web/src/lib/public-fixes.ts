@@ -20,7 +20,7 @@ export const PUBLIC_FIX_FLAGS = "public_feed.fix_flags";
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 50;
 /** Accounts recomputed live per uncached first-page request; stored rows cover everyone. */
-const MAX_LIVE_ACCOUNTS = 200;
+export const MAX_LIVE_ACCOUNTS = 200;
 /** Midnight Pacific on the day the policy line took effect. Accounts created from here on start on. */
 export const DEFAULT_ON_FROM = new Date("2026-11-15T08:00:00Z");
 

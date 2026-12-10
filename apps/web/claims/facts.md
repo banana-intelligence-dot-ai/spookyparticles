@@ -80,3 +80,14 @@ Statements the live site already makes, worded as on the site. New claims are no
 - Connect your coding agent to Spooky over MCP, and see which tools it gets.
 - Read Vercel runtime and domain dates, and see when Spooky sends alerts.
 - Keys, scopes, endpoints and the error shape for the Spooky API.
+
+## Tied to the code (B22e)
+
+Each line has a source in claims/claims.txt; claims-sources.test.ts checks the line against it.
+
+- Each uncached request for one page of results recomputes up to 200 accounts.
+- The MCP server at /api/mcp has thirty-four read tools. Write keys get forty-six more. Full control keys get nine more.
+- Spooky's watcher runs every 5 minutes.
+- Spooky Particles enforces read-only access in code with GET requests and one read-only request history query.
+- Responses may be cached for up to 6 minutes.
+- Optional Gmail: a read-only inbox for bills and renewals, by request.

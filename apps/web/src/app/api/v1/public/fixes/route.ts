@@ -6,6 +6,7 @@
  */
 import { anonymousApi, anonymousJson } from "@/lib/demo/http";
 import { publicFeed } from "@/lib/public-fixes";
+import { PUBLIC_FIXES_CACHE_CONTROL } from "@/lib/public-fixes-cache";
 
 /** The only parameters the homepage list sends. Any other query string would miss the edge cache. */
 const ALLOWED = ["limit", "before", "beforeId", "loop"];
@@ -31,6 +32,6 @@ export const GET = anonymousApi(async (req) => {
   const beforeId = rawBeforeId && rawBeforeId.length <= 64 ? rawBeforeId : undefined;
   const limit = Number.isFinite(parsedLimit) ? Math.min(50, Math.max(1, Math.trunc(parsedLimit))) : undefined;
   return anonymousJson(await publicFeed({ before, beforeId, limit, ...(loopValue === "closed" ? { loop: "closed" as const } : {}) }), {
-    headers: { "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300" },
+    headers: { "cache-control": PUBLIC_FIXES_CACHE_CONTROL },
   });
 }, "discovery");

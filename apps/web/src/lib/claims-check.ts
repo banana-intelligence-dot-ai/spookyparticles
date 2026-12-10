@@ -47,7 +47,7 @@ export function loadClaims(file = path.join(CLAIMS_DIR, "claims.txt")): Map<stri
     if (!raw.trim() || raw.startsWith("#")) continue;
     const at = raw.indexOf("||");
     if (at < 0) continue;
-    allowed.set(norm(raw.slice(0, at)), norm(raw.slice(at + 2)).replace(/^"|"$/g, ""));
+    allowed.set(norm(raw.slice(0, at)), norm(raw.slice(at + 2).split("||")[0]).replace(/^"|"$/g, ""));
   }
   return allowed;
 }
@@ -56,12 +56,19 @@ export function loadFacts(file = path.join(CLAIMS_DIR, "facts.md")): string {
   return norm(readFileSync(file, "utf8"));
 }
 
+/** A listed sentence ending in " ..." stands for every sentence that starts with the text before it (a sentence that lists tool names). */
+export const LIST_MARK = " ...";
+function wildcardPhrase(sentence: string, allowed: Map<string, string>): string | undefined {
+  for (const [key, phrase] of allowed) if (key.endsWith(LIST_MARK) && sentence.startsWith(key.slice(0, -LIST_MARK.length + 1))) return phrase;
+  return undefined;
+}
+
 /** Every sentence of every line must be listed, and its phrase must still be in the facts. */
 export function findMisses(lines: Line[], allowed: Map<string, string>, facts: string): Miss[] {
   const misses: Miss[] = [];
   for (const { where, text } of lines) {
     for (const s of sentences(text)) {
-      const phrase = allowed.get(s);
+      const phrase = allowed.get(s) ?? wildcardPhrase(s, allowed);
       if (phrase === undefined) misses.push({ where, sentence: s, reason: "unlisted" });
       else if (!facts.includes(phrase)) misses.push({ where, sentence: s, reason: "phrase-not-in-facts" });
     }
