@@ -1,0 +1,212 @@
+{
+  "site": "https://spookyparticles.com",
+  "feed": "/api/v1/public/fixes?limit=1",
+  "viewport": {
+    "width": 1440,
+    "height": 900
+  },
+  "canvas": {
+    "width": 1270,
+    "height": 760,
+    "captionHeight": 64,
+    "background": "#0c0d0f"
+  },
+  "thumbnail": {
+    "out": "thumbnail.png",
+    "size": 240,
+    "source": {
+      "type": "element",
+      "url": "/",
+      "selector": "figure.trace",
+      "waitFor": "figure.trace .trace-wide .trace-dot.green.on",
+      "viewport": {
+        "width": 830
+      },
+      "css": "figure.trace .trace-count { font-size: 170px; }",
+      "crop": {
+        "union": [
+          "figure.trace .trace-wide .trace-dot.red",
+          "figure.trace .trace-wide .trace-dot.green",
+          "figure.trace .trace-wide .trace-gap"
+        ],
+        "pad": {
+          "t": 12,
+          "r": 16,
+          "b": 12,
+          "l": 16
+        }
+      },
+      "measure": "figure.trace .trace-count"
+    }
+  },
+  "slides": [
+    {
+      "id": "ph-1",
+      "out": "ph-1-trace.png",
+      "caption": "Failed build to fix live: 9m 48s",
+      "source": {
+        "type": "element",
+        "url": "/",
+        "selector": "figure.trace",
+        "waitFor": "figure.trace .trace-wide .trace-dot.green.on",
+        "fill": true,
+        "captionAlign": true,
+        "crop": {
+          "union": [
+            "figure.trace .trace-wide .trace-dot.red",
+            "figure.trace .trace-wide .trace-dot.green",
+            "figure.trace .trace-wide .trace-note::text",
+            "figure.trace figcaption::text"
+          ],
+          "pad": {
+            "t": 24,
+            "r": 40,
+            "b": 24,
+            "l": 40
+          }
+        }
+      },
+      "claims": [
+        {
+          "text": "9m 48s",
+          "source": "dom",
+          "check": {
+            "kind": "text-contains",
+            "all": [
+              "9m 48s"
+            ]
+          }
+        },
+        {
+          "text": "Failed build to fix live",
+          "source": "dom",
+          "check": {
+            "kind": "text-contains",
+            "all": [
+              "failed build to fix live"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ph-2",
+      "out": "ph-2-strip.png",
+      "caption": "Each closed loop: caught, handed off, checked live",
+      "source": {
+        "type": "element",
+        "url": "/",
+        "selector": "#live-fixes",
+        "waitFor": "#live-fixes .fix-list li",
+        "fill": true,
+        "counts": true,
+        "crop": {
+          "union": [
+            "#live-fixes h2::text",
+            "#live-fixes .fix-list"
+          ],
+          "pad": {
+            "t": 48,
+            "r": 24,
+            "b": 16,
+            "l": 24
+          }
+        }
+      },
+      "claims": [
+        {
+          "text": "Each closed loop",
+          "source": "feed",
+          "check": {
+            "kind": "feed-min",
+            "field": "loopClosed",
+            "min": 1
+          }
+        },
+        {
+          "text": "Caption never starts with Every unless all fixes are closed loops",
+          "source": "feed",
+          "check": {
+            "kind": "no-every-when-partial"
+          }
+        }
+      ]
+    },
+    {
+      "id": "ph-3",
+      "out": "ph-3-first-run.png",
+      "caption": "Spooky finds your Vercel crons right away",
+      "status": "needs-house-account",
+      "reason": "The 'we found N Vercel crons' card shows only after sign-in with a connected Vercel account. Capture it from a signed-in house account; this script never signs in.",
+      "claims": [
+        {
+          "text": "Spooky finds your Vercel crons",
+          "source": "dom",
+          "check": {
+            "kind": "text-contains",
+            "all": [
+              "Vercel crons"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ph-4",
+      "out": "ph-4-scan.png",
+      "caption": "One free command finds your crons",
+      "source": {
+        "type": "command",
+        "command": [
+          "npx",
+          "-y",
+          "github:banana-intelligence-dot-ai/spookyparticles",
+          "scan"
+        ],
+        "timeoutSeconds": 240,
+        "files": {
+          "vercel.json": "{\n  \"crons\": [{ \"path\": \"/api/daily-report\", \"schedule\": \"5 6 * * *\" }]\n}\n",
+          ".github/workflows/nightly.yml": "name: nightly\non:\n  schedule:\n    - cron: \"0 3 * * *\"\njobs:\n  sync:\n    runs-on: ubuntu-latest\n    steps:\n      - run: echo sync\n"
+        }
+      },
+      "claims": [
+        {
+          "text": "finds your crons: a Vercel cron and a GitHub Actions schedule",
+          "source": "scan",
+          "check": {
+            "kind": "text-contains",
+            "all": [
+              "/api/daily-report",
+              ".github/workflows/nightly.yml"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "id": "ph-5",
+      "out": "ph-5-agents.png",
+      "caption": "Built for agents: agents.md and MCP",
+      "source": {
+        "type": "markdown",
+        "url": "/agents.md",
+        "rows": 4
+      },
+      "claims": [
+        {
+          "text": "agents.md and MCP",
+          "source": "http",
+          "check": {
+            "kind": "http-ok",
+            "contains": "MCP"
+          }
+        }
+      ]
+    }
+  ],
+  "clip": {
+    "out": "ph-clip-30s.mp4",
+    "status": "follow-up",
+    "reason": "The Dec 9 clip was two 7 s stills plus 16 s of Playwright video at real scroll speed (ph/README.md), stitched by hand. Automating the stitch needs ffmpeg and a timeline in this config; left as a follow-up so this system ships the stills first."
+  }
+}
