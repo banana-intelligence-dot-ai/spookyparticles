@@ -2,13 +2,13 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.banana-intelligence-dot-ai/spookyparticles",
   "title": "Spooky Particles",
-  "description": "Automate fixes for failed Vercel deploys and cron jobs: sends the cause to your coding agent.",
-  "websiteUrl": "https://spookyparticles.com",
+  "description": "Sends a failed deploy or quiet cron job to your coding agent, then checks the fix went live.",
+  "websiteUrl": "https://spookyparticles.com/?ref=dir-mcpregistry",
   "repository": {
     "url": "https://github.com/banana-intelligence-dot-ai/spookyparticles",
     "source": "github"
   },
-  "version": "1.0.1",
+  "version": "1.0.2",
   "remotes": [
     {
       "type": "streamable-http",

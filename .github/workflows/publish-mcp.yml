@@ -1,9 +1,14 @@
-# Publishes server.json to the official MCP Registry. Runs only when started by hand
-# (Actions tab, or `gh workflow run publish-mcp.yml`), and only in the public repo.
+# Publishes server.json to the official MCP Registry with GitHub OIDC (no human login).
+# Runs by hand (Actions tab, or `gh workflow run publish-mcp.yml`) and when server.json changes
+# on main, and only in the public repo. If this server.json version is already listed, it is a
+# no-op, so a rerun stays green.
 name: Publish to MCP Registry
 
 on:
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [server.json]
 
 jobs:
   publish:
@@ -17,10 +22,30 @@ jobs:
     steps:
       - uses: actions/checkout@v5
 
+      - name: Skip if this version is already listed
+        id: listed
+        run: |
+          set -euo pipefail
+          name=$(jq -r .name server.json)
+          version=$(jq -r .version server.json)
+          status=$(curl --fail --silent --show-error --get \
+            --data-urlencode "search=${name}" \
+            "https://registry.modelcontextprotocol.io/v0/servers" \
+            | jq -r --arg n "$name" --arg v "$version" \
+              '[.servers[] | (.server // .) | select(.name == $n and .version == $v)] | length')
+          if [ "$status" -gt 0 ]; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "$name $version is already in the registry; nothing to publish."
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Install cosign
+        if: steps.listed.outputs.already != 'true'
         uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
 
       - name: Download and verify mcp-publisher
+        if: steps.listed.outputs.already != 'true'
         run: |
           set -euo pipefail
           archive="mcp-publisher_linux_amd64.tar.gz"
@@ -36,10 +61,13 @@ jobs:
           rm -f "$archive" "$archive.sigstore.json"
 
       - name: Validate
+        if: steps.listed.outputs.already != 'true'
         run: ./mcp-publisher validate
 
       - name: Authenticate to MCP Registry
+        if: steps.listed.outputs.already != 'true'
         run: ./mcp-publisher login github-oidc
 
       - name: Publish
+        if: steps.listed.outputs.already != 'true'
         run: ./mcp-publisher publish
