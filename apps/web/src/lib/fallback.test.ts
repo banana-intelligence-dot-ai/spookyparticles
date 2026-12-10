@@ -1,4 +1,5 @@
 /** B21: a check-in's fallback GitHub workflow. GitHub is a fixture (stubbed fetch); the database is a fake that enforces the unique (job, window) key. */
+import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { SQL } from "drizzle-orm";
 import { PgDialect, getTableConfig } from "drizzle-orm/pg-core";
@@ -6,6 +7,8 @@ import { getDb, schema } from "@/db";
 import { appendAudit } from "./audit";
 import { locateRepo } from "./github-refresh";
 import { CAP_PER_ACCOUNT_HOUR, cleanFallback, LINE_NO_PERMISSION, LINE_SKIPPED, LINK_GITHUB, startFallback, sweepFallbackResults, validRef, type StoredFallback } from "./fallback";
+import { FALLBACK_CHECK_MODE, fallbackBlockMessage, runFallbackCheck } from "./fallback-check";
+import { dispatch422Reason } from "./github-dispatch";
 import { createJobFromBody } from "./checkin-create";
 import { updateJobFromBody } from "./checkin-update";
 import { createJob, updateJob } from "./checkins";
@@ -40,6 +43,10 @@ let throwOnFetch: boolean;
 let hang: boolean;
 let runList: { id: number; status: string; conclusion: string | null; created_at: string }[];
 let pushAllowed: boolean;
+let wfState: { status: number; state?: string };
+let wfFile: { status: number; text?: string } | "hang";
+let dispatchBody: string | null;
+let installationSeesRepo: boolean;
 
 const rowIdIn = (params: unknown[]) => rows.find((r) => params.includes(r.id));
 const db = {
@@ -74,6 +81,9 @@ const db = {
   } }) }),
 };
 
+const GOOD_WORKFLOW = "on:\n  workflow_dispatch:\n    inputs:\n      spooky_fallback:\n        required: false\n        default: \"false\"\njobs: {}\n";
+const NO_INPUT_WORKFLOW = "on:\n  workflow_dispatch:\njobs: {}\n";
+
 const runJson = (r: (typeof runList)[number]) => JSON.stringify(r);
 
 beforeEach(() => {
@@ -88,6 +98,10 @@ beforeEach(() => {
   hang = false;
   runList = [];
   pushAllowed = true;
+  wfState = { status: 200, state: "active" };
+  wfFile = { status: 200, text: GOOD_WORKFLOW };
+  dispatchBody = null;
+  installationSeesRepo = true;
   userToken.value = "gho_user_token";
   vi.clearAllMocks();
   vi.mocked(getDb).mockReturnValue(db as never);
@@ -96,10 +110,13 @@ beforeEach(() => {
     if (throwOnFetch) throw new Error("GitHub down");
     calls.push({ method: init?.method ?? "GET", url: String(url), body: init?.body, auth: init?.headers?.Authorization });
     if (hang) return new Promise(() => undefined);
-    if (init?.method === "POST") return new Response(null, { status: dispatchStatus });
+    if (init?.method === "POST") return new Response(dispatchBody, { status: dispatchStatus });
+    if (String(url).includes("/contents/.github/workflows/")) return wfFile === "hang" ? new Promise(() => undefined) : new Response(wfFile.text === undefined ? "{}" : JSON.stringify({ type: "file", encoding: "base64", content: Buffer.from(wfFile.text).toString("base64") }), { status: wfFile.status });
+    if (/\/actions\/workflows\/[^/?]+$/.test(String(url))) return new Response(JSON.stringify({ state: wfState.state }), { status: wfState.status });
     const byId = /\/actions\/runs\/(\d+)$/.exec(String(url));
     if (byId) { const r = runList.find((x) => String(x.id) === byId[1]); return r ? new Response(runJson(r), { status: 200 }) : new Response("{}", { status: 404 }); }
     if (String(url).includes("/actions/workflows/")) return new Response(JSON.stringify({ workflow_runs: runList }), { status: 200 });
+    if (!installationSeesRepo && init?.headers?.Authorization?.startsWith("Bearer ghs_")) return new Response("{}", { status: 404 });
     return new Response(JSON.stringify({ permissions: { push: pushAllowed } }), { status: 200 });
   }));
 });
@@ -389,8 +406,8 @@ describe("save-time checks", () => {
     pushAllowed = true;
     vi.mocked(updateJob).mockResolvedValue({ id: "job-1" } as never);
     await updateJobFromBody(actor, "job-1", { fallback: body });
-    expect(calls.map((c) => [c.url, c.auth])).toEqual([["https://api.github.com/repos/acme/jobs", "Bearer gho_user_token"], ["https://api.github.com/repos/acme/jobs", "Bearer gho_user_token"]]);
-    expect(JSON.stringify(calls)).not.toContain("ghs_");
+    expect(calls.filter((c) => c.url.endsWith("/repos/acme/jobs")).map((c) => c.auth)).toEqual(["Bearer gho_user_token", "Bearer gho_user_token"]);
+    expect(JSON.stringify(calls.filter((c) => c.url.endsWith("/repos/acme/jobs")))).not.toContain("ghs_");
   });
   it("an own repo is saved, and null clears it", async () => {
     vi.mocked(updateJob).mockResolvedValue({ id: "job-1" } as never);
@@ -402,5 +419,175 @@ describe("save-time checks", () => {
   it("13: a reserved or bad input is rejected at save time with a 400", async () => {
     await expect(updateJobFromBody(actor, "job-1", { fallback: { ...body, inputs: { spooky_fallback: "x" } } })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("set by Spooky") });
     expect(updateJob).not.toHaveBeenCalled();
+  });
+});
+
+describe("B21b v2: the save-time check logs, never refuses", () => {
+  const body = { repo: "acme/jobs", workflow: "a.yml", ref: "main" };
+  const auditChecks = () => vi.mocked(appendAudit).mock.calls.map(([e]) => e).filter((e) => e.action === "checkin.fallback_check");
+  beforeEach(() => { vi.mocked(updateJob).mockResolvedValue({ id: "job-1" } as never); vi.mocked(createJob).mockResolvedValue({ id: "job-9" } as never); });
+
+  it("a save to an active workflow writes one audit row with wouldRefuse false, and the response is unchanged", async () => {
+    const warnings: string[][] = [];
+    const out = await updateJobFromBody(actor, "job-1", { fallback: body }, (w) => warnings.push(w));
+    expect(out).toEqual({ id: "job-1" });
+    expect(warnings).toEqual([[]]);
+    expect(auditChecks()).toEqual([expect.objectContaining({ actor: "api_key:k1", userId: "user-1", target: "checkin:job-1", after: { repo: "acme/jobs", workflow: "a.yml", ref: "main", actions: "active", file: "ok", wouldRefuse: false } })]);
+  });
+  it("the Actions read uses the installation token and the file read uses the person's own token", async () => {
+    await updateJobFromBody(actor, "job-1", { fallback: body });
+    const state = calls.find((c) => /\/actions\/workflows\/a\.yml$/.test(c.url))!;
+    const file = calls.find((c) => c.url.includes("/contents/.github/workflows/a.yml?ref=main"))!;
+    expect(state.auth).toBe("Bearer ghs_secret_installation_token");
+    expect(file.auth).toBe("Bearer gho_user_token");
+  });
+  it("a save to a disabled workflow returns the job plus a warning, and the audit row records inactive", async () => {
+    wfState = { status: 200, state: "disabled_manually" };
+    const warnings: string[][] = [];
+    const out = await updateJobFromBody(actor, "job-1", { fallback: body }, (w) => warnings.push(w));
+    expect(out).toEqual({ id: "job-1" });
+    expect(warnings).toEqual([["a.yml is disabled on GitHub (disabled_manually). Enable it, or Spooky's fallback runs will fail to start."]]);
+    expect(auditChecks()[0].after).toMatchObject({ actions: "inactive:disabled_manually", wouldRefuse: true });
+    expect(updateJob).toHaveBeenCalled();
+  });
+  it("a workflow GitHub does not know is saved, recorded not_found, and adds no warning", async () => {
+    wfState = { status: 404 };
+    const warnings: string[][] = [];
+    await createJobFromBody(actor, { name: "Nightly", periodMinutes: 60, fallback: body }, { onWarnings: (w) => warnings.push(w) });
+    expect(createJob).toHaveBeenCalled();
+    expect(warnings).toEqual([[]]);
+    expect(auditChecks()[0]).toMatchObject({ target: "checkin:job-9", after: { actions: "not_found", wouldRefuse: true } });
+  });
+  it("a save whose file read gets 403 saves, and the audit row has no file field", async () => {
+    wfFile = { status: 403 };
+    await updateJobFromBody(actor, "job-1", { fallback: body });
+    expect(updateJob).toHaveBeenCalled();
+    expect(auditChecks()[0].after).toMatchObject({ actions: "active", wouldRefuse: false });
+    expect(auditChecks()[0].after).not.toHaveProperty("file");
+  });
+  it("a file read that 404s or hangs past its timeout also leaves file out, never a refusal", async () => {
+    wfFile = { status: 404 };
+    await updateJobFromBody(actor, "job-1", { fallback: body });
+    expect(auditChecks()[0].after).toMatchObject({ wouldRefuse: false });
+    expect(auditChecks()[0].after).not.toHaveProperty("file");
+    wfFile = "hang";
+    vi.useFakeTimers();
+    const saving = updateJobFromBody(actor, "job-1", { fallback: body });
+    await vi.advanceTimersByTimeAsync(9_000);
+    await saving;
+    vi.useRealTimers();
+    expect(auditChecks()[1].after).toMatchObject({ wouldRefuse: false });
+    expect(auditChecks()[1].after).not.toHaveProperty("file");
+  });
+  it("a file that lacks spooky_fallback saves, and the audit row names the problem code", async () => {
+    wfFile = { status: 200, text: NO_INPUT_WORKFLOW };
+    await updateJobFromBody(actor, "job-1", { fallback: body });
+    expect(updateJob).toHaveBeenCalled();
+    expect(auditChecks()[0].after).toMatchObject({ file: "missing_spooky_fallback", wouldRefuse: true });
+  });
+  it("an Actions read that fails is recorded as error and saves", async () => {
+    wfState = { status: 500 };
+    await updateJobFromBody(actor, "job-1", { fallback: body });
+    expect(auditChecks()[0].after).toMatchObject({ actions: "error", wouldRefuse: false });
+  });
+  it("clearing the fallback runs no check and writes no check row", async () => {
+    await updateJobFromBody(actor, "job-1", { fallback: null });
+    expect(auditChecks()).toEqual([]);
+    expect(calls).toEqual([]);
+  });
+  it("no token or file text enters the audit row", async () => {
+    await updateJobFromBody(actor, "job-1", { fallback: body });
+    expect(JSON.stringify(vi.mocked(appendAudit).mock.calls)).not.toMatch(/gho_|ghs_|workflow_dispatch/);
+  });
+});
+
+describe("B21b v2: block mode (unit only)", () => {
+  const base = { repo: "acme/jobs", workflow: "a.yml", ref: "main", actions: "active", file: "ok", wouldRefuse: false, messages: [] as string[] };
+  it("ships in log mode", () => { expect(FALLBACK_CHECK_MODE).toBe("log"); });
+  it("log mode never refuses, even a check that would", () => {
+    const check = { ...base, actions: "not_found", wouldRefuse: true, messages: ["x"] };
+    expect(fallbackBlockMessage(check)).toBeNull();
+    expect(fallbackBlockMessage(check, "log")).toBeNull();
+  });
+  it("block mode refuses with the snippet messages", async () => {
+    wfFile = { status: 200, text: NO_INPUT_WORKFLOW };
+    const check = await runFallbackCheck("user-1", { repo: "acme/jobs", workflow: "a.yml", ref: "main" });
+    const message = fallbackBlockMessage(check, "block");
+    expect(message).toContain("fallback.workflow: a.yml doesn't declare the spooky_fallback input");
+    expect(message).toContain('        default: "false"');
+    expect(fallbackBlockMessage({ ...base }, "block")).toBeNull();
+  });
+  it("block mode refuses a disabled workflow with its state", async () => {
+    wfState = { status: 200, state: "disabled_inactivity" };
+    const check = await runFallbackCheck("user-1", { repo: "acme/jobs", workflow: "a.yml", ref: "main" });
+    expect(fallbackBlockMessage(check, "block")).toContain("is not active on GitHub (disabled_inactivity)");
+  });
+});
+
+describe("B21b v2: dispatch 422 mapping", () => {
+  it("maps unexpected inputs and a disabled workflow to short lines", () => {
+    expect(dispatch422Reason("Unexpected inputs provided: [\"spooky_fallback\"]", "backup.yml")).toBe("backup.yml doesn't declare spooky_fallback");
+    expect(dispatch422Reason("Workflow is disabled", "backup.yml")).toBe("backup.yml is disabled on GitHub");
+    expect(dispatch422Reason("Validation failed", "backup.yml")).toBeNull();
+  });
+  it("the incident line reads Fallback failed to start: <hint>, within the 100-character cap", async () => {
+    dispatchStatus = 422;
+    dispatchBody = JSON.stringify({ message: "Unexpected inputs provided: [\"spooky_fallback\"]" });
+    expect(await startFallback(job, WINDOW, WINDOW)).toBe("Fallback failed to start: backup.yml doesn't declare spooky_fallback");
+    dispatchBody = JSON.stringify({ message: "Workflow is disabled" });
+    expect(await startFallback(job, WINDOW + DAY, WINDOW + DAY)).toBe("Fallback failed to start: backup.yml is disabled on GitHub");
+    dispatchBody = JSON.stringify({ message: "Unexpected inputs provided" });
+    const long = { ...job, fallback: { ...fb, workflow: `${"a".repeat(95)}.yml` } };
+    const line = await startFallback(long, WINDOW + 2 * DAY, WINDOW + 2 * DAY);
+    expect(line!.slice("Fallback failed to start: ".length).length).toBeLessThanOrEqual(100);
+  });
+  it("any other 422 keeps the generic reason", async () => {
+    dispatchStatus = 422;
+    dispatchBody = JSON.stringify({ message: "Validation failed" });
+    expect(await startFallback(job, WINDOW, WINDOW)).toBe("Fallback failed to start: http 422");
+  });
+});
+
+describe("B21b v2: the audit log only grows", () => {
+  it("the new code never updates or deletes audit rows", () => {
+    for (const file of ["fallback-check.ts", "fallback-workflow.ts"]) {
+      const text = readFileSync(new URL(`./${file}`, import.meta.url), "utf8");
+      expect(text).not.toMatch(/delete\(\s*schema\.auditLog|update\(\s*schema\.auditLog|delete from audit|update audit_log/i);
+    }
+  });
+});
+
+describe("B21b v2 round 2: a 404 from Actions is not always a missing workflow", () => {
+  const body = { repo: "acme/jobs", workflow: "a.yml", ref: "main" };
+  beforeEach(() => { vi.mocked(updateJob).mockResolvedValue({ id: "job-1" } as never); });
+  it("a workflow 404 on a repo the installation can see is not_found", async () => {
+    wfState = { status: 404 };
+    await updateJobFromBody(actor, "job-1", { fallback: body });
+    expect(vi.mocked(appendAudit).mock.calls.map(([e]) => e).find((e) => e.action === "checkin.fallback_check")!.after).toMatchObject({ actions: "not_found" });
+  });
+  it("a workflow 404 on a repo the installation can't see is not_installed, saved, and never called missing", async () => {
+    wfState = { status: 404 };
+    installationSeesRepo = false;
+    const out = await updateJobFromBody(actor, "job-1", { fallback: body });
+    expect(out).toEqual({ id: "job-1" });
+    const after = vi.mocked(appendAudit).mock.calls.map(([e]) => e).find((e) => e.action === "checkin.fallback_check")!.after;
+    expect(after).toMatchObject({ actions: "not_installed", wouldRefuse: true });
+    const check = await runFallbackCheck("user-1", { repo: "acme/jobs", workflow: "a.yml", ref: "main" });
+    expect(check.messages.join(" ")).toContain("Spooky's GitHub App can't see acme/jobs");
+    expect(check.messages.join(" ")).not.toMatch(/not found|missing/i);
+  });
+  it("the save response carries the check result for verify-live, with no secrets", async () => {
+    const seen: { actions: string; file?: string }[] = [];
+    await updateJobFromBody(actor, "job-1", { fallback: body }, undefined, (c) => seen.push({ actions: c.actions, file: c.file }));
+    expect(seen).toEqual([{ actions: "active", file: "ok" }]);
+  });
+});
+
+describe("B21b v2 round 2: the 422 names the input GitHub reports", () => {
+  it("spooky_fallback only when that is the name; otherwise the input's own name", () => {
+    expect(dispatch422Reason('Unexpected inputs provided: ["spooky_fallback"]', "b.yml")).toBe("b.yml doesn't declare spooky_fallback");
+    expect(dispatch422Reason('Unexpected inputs provided: ["target"]', "b.yml")).toBe("b.yml doesn't declare input target");
+    expect(dispatch422Reason('Unexpected inputs provided: ["target", "spooky_fallback"]', "b.yml")).toBe("b.yml doesn't declare spooky_fallback");
+    expect(dispatch422Reason("Unexpected inputs provided", "b.yml")).toBe("b.yml doesn't declare an input Spooky sends");
   });
 });

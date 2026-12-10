@@ -537,10 +537,15 @@ export function toolsFor(actor: Actor): ToolRegistry {
       }, required: ["name"] },
       validate: (input) => validate(input, ["name"], ["name", "periodMinutes", "graceMinutes", "project", "ref", "factory", "metricName", "owner", "alertMode", "schedule", "timeZone", "maxRunMinutes", "fallback", "minCount", "mode", "cap", "resetText", "dailyThreshold", "milestone", "probe"])
         ?? (input.alertMode !== undefined && input.alertMode !== "normal" && input.alertMode !== "fixer_only" && input.alertMode !== "log_only" ? "alertMode: normal, fixer_only or log_only" : null),
-      run: async (input) => viaApi(async () => ({
-        job: jobWithoutLink(await createJobFromBody(actor, input)),
-        checkInLine: "Not shown over MCP. Ask your person to copy it from the Jobs page in the web app.",
-      })),
+      run: async (input) => viaApi(async () => {
+        let warnings: string[] = [];
+        const job = jobWithoutLink(await createJobFromBody(actor, input, { onWarnings: (w) => { warnings = w; } }));
+        return {
+          job,
+          checkInLine: "Not shown over MCP. Ask your person to copy it from the Jobs page in the web app.",
+          ...(warnings.length ? { warnings } : {}),
+        };
+      }),
     }),
     report_break: write({
       description: "Report a production break: what broke, how to see it, and who noticed first. With check, Spooky first runs the check's rules on failingSample (the JSON the broken thing returned) and keeps the check only if it fails there; then it is saved as a watched job. failingSample is never stored or echoed; a proven check returns proof: fails_on_broken_output. The check-in link is not returned.",
@@ -616,7 +621,9 @@ export function toolsFor(actor: Actor): ToolRegistry {
         ?? (input.paused !== undefined && typeof input.paused !== "boolean" ? "paused must be true or false" : null),
       run: async (input) => viaApi(async () => {
         const { job_id, ...body } = input;
-        return { job: jobWithoutLink(await updateJobFromBody(actor, job_id as string, body)) };
+        let warnings: string[] = [];
+        const job = jobWithoutLink(await updateJobFromBody(actor, job_id as string, body, (w) => { warnings = w; }));
+        return warnings.length ? { job, warnings } : { job };
       }),
     }),
     retire_job: write({

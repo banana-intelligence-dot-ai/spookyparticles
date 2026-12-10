@@ -3,11 +3,12 @@ import { cleanCount, cleanFactory, cleanMetricName, cleanMinutes, cleanName, cle
 import { ApiError } from "@/lib/api-error";
 import { alertModeInput } from "@/lib/checkin-alert-mode";
 import { cleanFallback, fallbackRepoProblem } from "@/lib/fallback";
+import { fallbackBlockMessage, recordFallbackCheck, runFallbackCheck, type FallbackCheck } from "@/lib/fallback-check";
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
 import { cleanRef, recordUsage } from "@/lib/analytics/usage";
 
 /** Validates a new-job body and creates the job. Shared by POST /api/v1/checkins and the MCP create_job tool. */
-export async function createJobFromBody(actor: Actor, body: Record<string, unknown>, options: { externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void } = {}) {
+export async function createJobFromBody(actor: Actor, body: Record<string, unknown>, options: { externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void; onWarnings?: (warnings: string[]) => void; onCheck?: (check: FallbackCheck) => void } = {}) {
   const ref = body.ref === undefined ? null : typeof body.ref === "string" ? cleanRef(body.ref) : null;
   if (body.ref !== undefined && !ref) throw new ApiError(400, "ref", "ref: 2 to 40 lowercase letters, digits or hyphens");
   const name = cleanName(body.name);
@@ -42,14 +43,20 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
     return [key, value];
   })) as { cap: number | null; dailyThreshold: number | null; milestone: number | null };
   let fallback: ReturnType<typeof cleanFallback> = null;
+  let check: FallbackCheck | null = null;
   if (body.fallback != null) {
     try {
       fallback = cleanFallback(body.fallback);
       const problem = fallback ? await fallbackRepoProblem(actor.userId, fallback) : null;
       if (problem) throw new Error(problem);
+      // Log mode: this never refuses. It is recorded after the save, when the job has an id.
+      check = fallback ? await runFallbackCheck(actor.userId, fallback) : null;
+      const blocked = check ? fallbackBlockMessage(check) : null;
+      if (blocked) throw new Error(blocked);
     } catch (err) { throw new ApiError(400, "fallback", (err as Error).message); }
   }
   const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, mode, resetText, ...rules, ...outcome, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, onInserted: options.onInserted });
+  if (check) { const warnings = await recordFallbackCheck(actor, job.id, check); options.onWarnings?.(warnings); options.onCheck?.(check); }
   if (ref) await recordUsage({ event: "checkin_created", userId: actor.userId, arrival: { ref } });
   return job;
 }

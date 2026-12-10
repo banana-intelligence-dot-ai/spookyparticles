@@ -10,6 +10,7 @@ import { connection } from "next/server";
 import { getDb, schema } from "@/db";
 import { sweepQuietJobs } from "@/lib/checkins";
 import { sweepFallbackResults } from "@/lib/fallback";
+import { sweepFallbackWorkflows } from "@/lib/fallback-check";
 import { runDueProbes } from "@/lib/probes";
 import { executeDueDeletions, purgeRevokedConnectionData } from "@/lib/purge";
 import { json } from "@/lib/http";
@@ -118,5 +119,9 @@ export async function GET(req: Request) {
     // A missing table (migration not applied yet) must not fail the sweep that just ran.
     console.error("[watch] heartbeat not written", (err as Error).message.slice(0, 120));
   }
-  return json({ ok, connections: rows.length, mail, jobs, outages, schedules, probes, errors, uptime, sitemaps, checks, digest, xPost, onboarding, at: at.toISOString(), purged }, { status: ok ? 200 : 500 });
+  // Last, after the heartbeat: a saved fallback whose workflow is gone or disabled on GitHub raises one incident for that job.
+  // It has its own 20 s budget, so it can never delay the sweeps above or the heartbeat.
+  let fallbackWorkflows: Awaited<ReturnType<typeof sweepFallbackWorkflows>> | null = null;
+  try { fallbackWorkflows = await sweepFallbackWorkflows(); } catch (err) { console.error("[watch] fallback workflows failed", (err as Error).message.slice(0, 160)); }
+  return json({ ok, fallbackWorkflows, connections: rows.length, mail, jobs, outages, schedules, probes, errors, uptime, sitemaps, checks, digest, xPost, onboarding, at: at.toISOString(), purged }, { status: ok ? 200 : 500 });
 }

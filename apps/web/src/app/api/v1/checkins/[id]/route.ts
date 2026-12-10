@@ -18,8 +18,10 @@ export const PATCH = api<Ctx>(async (req, ctx) => {
   const actor = await requireActor(req, "write");
   const { id } = await ctx.params;
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const job = await updateJobFromBody(actor, id, body);
-  return json({ job });
+  let warnings: string[] = [];
+  let fallbackCheck: { actions: string; file?: string } | null = null;
+  const job = await updateJobFromBody(actor, id, body, (w) => { warnings = w; }, (c) => { fallbackCheck = { actions: c.actions, file: c.file }; });
+  return json({ job, ...(warnings.length ? { warnings } : {}), ...(fallbackCheck ? { fallbackCheck } : {}) });
 });
 
 export const DELETE = api<Ctx>(async (req, ctx) => {

@@ -23,6 +23,9 @@ export const GET = api(async (req) => {
 export const POST = api(async (req) => {
   const actor = await requireActor(req, "write");
   const body = (await req.json().catch(() => ({}))) as Record<string, unknown>;
-  const job = await createJobFromBody(actor, body);
-  return json(job.pingUrl ? { job, curl: `curl -fsS -m 10 --retry 3 "${job.pingUrl}"` } : { job }, { status: 201 });
+  let warnings: string[] = [];
+  let fallbackCheck: { actions: string; file?: string } | null = null;
+  const job = await createJobFromBody(actor, body, { onWarnings: (w) => { warnings = w; }, onCheck: (c) => { fallbackCheck = { actions: c.actions, file: c.file }; } });
+  const extra = { ...(warnings.length ? { warnings } : {}), ...(fallbackCheck ? { fallbackCheck } : {}) };
+  return json(job.pingUrl ? { job, curl: `curl -fsS -m 10 --retry 3 "${job.pingUrl}"`, ...extra } : { job, ...extra }, { status: 201 });
 });

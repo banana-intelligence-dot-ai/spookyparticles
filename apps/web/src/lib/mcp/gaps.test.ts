@@ -142,10 +142,10 @@ it("read tools are available to read keys and write tools are hidden from them",
 it("passes factory names through MCP create and update", async () => {
   m.createJobFromBody.mockResolvedValue({ id: ID, name: "Writer", pingUrl: SECRET_LINK });
   await call(["read", "write"], "create_job", { name: "Writer", periodMinutes: 60, factory: "News", metricName: "rank" });
-  expect(m.createJobFromBody).toHaveBeenCalledWith(expect.anything(), { name: "Writer", periodMinutes: 60, factory: "News", metricName: "rank" });
+  expect(m.createJobFromBody).toHaveBeenCalledWith(expect.anything(), { name: "Writer", periodMinutes: 60, factory: "News", metricName: "rank" }, expect.anything());
   m.updateJobFromBody.mockResolvedValue({ id: ID, name: "Writer", pingUrl: SECRET_LINK });
   await call(["read", "write"], "update_job", { job_id: ID, factory: null, metricName: null });
-  expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.anything(), ID, { factory: null, metricName: null });
+  expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.anything(), ID, { factory: null, metricName: null }, expect.anything());
 });
 
 it("marketing tools read and set only the caller's own consent", async () => {
@@ -259,7 +259,7 @@ it("clear_notice refuses a request without key or keys", async () => {
 it("create_job passes the actor and never returns the token or ping URL", async () => {
   m.createJobFromBody.mockResolvedValue({ id: ID, name: "Nightly backup", status: "new", pingUrl: SECRET_LINK });
   const out = text(await call(["read", "write"], "create_job", { name: "Nightly backup", periodMinutes: 1440 }));
-  expect(m.createJobFromBody).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", label: "api_key:k1" }), { name: "Nightly backup", periodMinutes: 1440 });
+  expect(m.createJobFromBody).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", label: "api_key:k1" }), { name: "Nightly backup", periodMinutes: 1440 }, expect.anything());
   expect(out).toContain("Nightly backup");
   expect(out).not.toContain("SECRETTOKEN123");
   expect(out).not.toContain("/api/ping/");
@@ -284,10 +284,10 @@ it("create_job and update_job accept number rules", async () => {
   const rules = { mode: "count", cap: 100, resetText: "resets 4pm PT", dailyThreshold: 50, milestone: 10 };
   m.createJobFromBody.mockResolvedValue({ id: ID, name: "Installs", pingUrl: SECRET_LINK });
   await call(["read", "write"], "create_job", { name: "Installs", periodMinutes: 1440, ...rules });
-  expect(m.createJobFromBody).toHaveBeenCalledWith(expect.anything(), { name: "Installs", periodMinutes: 1440, ...rules });
+  expect(m.createJobFromBody).toHaveBeenCalledWith(expect.anything(), { name: "Installs", periodMinutes: 1440, ...rules }, expect.anything());
   m.updateJobFromBody.mockResolvedValue({ id: ID, name: "Installs", pingUrl: SECRET_LINK });
   await call(["read", "write"], "update_job", { job_id: ID, ...rules });
-  expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.anything(), ID, rules);
+  expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.anything(), ID, rules, expect.anything());
 });
 
 it("create_job sends list rules through the real creation validator", async () => {
@@ -390,7 +390,7 @@ it("public feed: read for the calling user, set through the audited store", asyn
 it("update_job passes the actor and hides the ping URL", async () => {
   m.updateJobFromBody.mockResolvedValue({ id: ID, name: "Renamed", pingUrl: SECRET_LINK });
   const out = text(await call(["read", "write"], "update_job", { job_id: ID, name: "Renamed", paused: true }));
-  expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", label: "api_key:k1" }), ID, { name: "Renamed", paused: true });
+  expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", label: "api_key:k1" }), ID, { name: "Renamed", paused: true }, expect.anything());
   expect(out).toContain("Renamed");
   expect(out).not.toContain("SECRETTOKEN123");
   expect(out).not.toContain("/api/ping/");

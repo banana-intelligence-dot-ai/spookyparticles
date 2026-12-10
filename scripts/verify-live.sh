@@ -1,5 +1,6 @@
 #!/bin/sh
 # Use the real app the way a visitor and an agent would, read-only. Default: production.
+# The one exception: with SPOOKY_WRITE_KEY set, it sends one PATCH to the paused house check-in (a fallback save), and nothing else.
 # sh scripts/verify-live.sh [base-url]   (e.g. http://localhost:3000 for a dev server)
 base=${1:-https://spookyparticles.com}
 fails=0
@@ -32,5 +33,18 @@ if [ -n "$sha" ] && curl -fsS --max-time 15 -o /dev/null "https://raw.githubuser
 # The MCP endpoint answers, and refuses a call with no key.
 code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -A "$mon" -H 'X-Spooky-Monitor: 1' -X POST "$base/api/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
 if [ "$code" = 401 ]; then echo "ok   /api/mcp refuses no key"; else echo "FAIL /api/mcp: http $code, want 401"; fails=$((fails + 1)); fi
+# B21b: saving a fallback on the paused house check-in is never refused and warns of nothing when its workflow is active. The key goes in on stdin; skips without it.
+if [ -n "${SPOOKY_WRITE_KEY:-}" ]; then
+  body=$(mktemp)
+  code=$(printf 'header = "Authorization: Bearer %s"\n' "$SPOOKY_WRITE_KEY" | curl -K - -s -o "$body" -w '%{http_code}' --max-time 30 -A "$mon" -H 'X-Spooky-Monitor: 1' -X PATCH "$base/api/v1/checkins/7a1c5f94-83af-406a-8471-14fa077146ef" -H 'content-type: application/json' -d '{"fallback":{"repo":"banana-intelligence-dot-ai/spooky-particles","workflow":"fallback-noop.yml","ref":"master"}}')
+  if [ "$code" != 200 ]; then echo "FAIL fallback save on the house check-in: http $code, want 200"; fails=$((fails + 1))
+  elif grep -q '"warnings"' "$body"; then echo "FAIL fallback save on the house check-in: the response carries warnings"; fails=$((fails + 1))
+  elif grep -q '"actions":"\(error\|not_installed\|not_found\)"' "$body"; then echo "FAIL fallback save on the house check-in: the Actions check could not read the workflow"; fails=$((fails + 1))
+  elif ! grep -q '"actions":"active"' "$body"; then echo "FAIL fallback save on the house check-in: no Actions check result in the response"; fails=$((fails + 1))
+  else echo "PASS fallback save on the house check-in: 200, workflow active, no warnings"; fi
+  rm -f "$body"
+else
+  echo "skip fallback save check (SPOOKY_WRITE_KEY not set)"
+fi
 [ "$fails" = 0 ] && echo "All live checks passed." || echo "$fails live checks failed."
 exit "$fails"

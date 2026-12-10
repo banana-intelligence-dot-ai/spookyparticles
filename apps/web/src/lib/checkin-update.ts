@@ -3,10 +3,11 @@ import { cleanCount, cleanFactory, cleanPausedUntil, cleanMetricName, cleanMinut
 import { ApiError } from "@/lib/api-error";
 import { alertModeInput } from "@/lib/checkin-alert-mode";
 import { cleanFallback, fallbackRepoProblem } from "@/lib/fallback";
+import { fallbackBlockMessage, recordFallbackCheck, runFallbackCheck, type FallbackCheck } from "@/lib/fallback-check";
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
 
 /** Shared PATCH validation and audited update for REST and MCP. */
-export async function updateJobFromBody(actor: Actor, id: string, body: Record<string, unknown>) {
+export async function updateJobFromBody(actor: Actor, id: string, body: Record<string, unknown>, onWarnings?: (warnings: string[]) => void, onCheck?: (check: FallbackCheck) => void) {
   const patch: Parameters<typeof updateJob>[2] = {};
   if (body.alertMode !== undefined) {
     const alertMode = alertModeInput(body.alertMode);
@@ -25,11 +26,16 @@ export async function updateJobFromBody(actor: Actor, id: string, body: Record<s
     } catch (err) { throw new ApiError(400, "outcome", (err as Error).message); }
     if (patch.probe && !current.probe && !(await probeRoomLeft(actor.userId, id))) throw new ApiError(400, "outcome", `probe: at most ${MAX_PROBES_PER_ACCOUNT} watched URLs per account`);
   }
+  let check: FallbackCheck | null = null;
   if (body.fallback !== undefined) {
     try {
       const fallback = cleanFallback(body.fallback);
       const problem = fallback ? await fallbackRepoProblem(actor.userId, fallback) : null;
       if (problem) throw new Error(problem);
+      // Log mode: this never refuses. It is recorded after the save.
+      check = fallback ? await runFallbackCheck(actor.userId, fallback) : null;
+      const blocked = check ? fallbackBlockMessage(check) : null;
+      if (blocked) throw new Error(blocked);
       patch.fallback = fallback;
     } catch (err) { throw new ApiError(400, "fallback", (err as Error).message); }
   }
@@ -99,5 +105,6 @@ export async function updateJobFromBody(actor: Actor, id: string, body: Record<s
   if (typeof body.retired === "boolean") patch.retired = body.retired;
   const job = await updateJob(actor.userId, id, patch, actor.label);
   if (!job) throw new ApiError(404, "not_found", "No such job");
+  if (check) { const warnings = await recordFallbackCheck(actor, job.id, check); onWarnings?.(warnings); onCheck?.(check); }
   return job;
 }

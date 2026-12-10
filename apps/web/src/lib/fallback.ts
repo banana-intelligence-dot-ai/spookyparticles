@@ -59,7 +59,7 @@ export function cleanFallback(value: unknown): Fallback | null {
 }
 
 /** The configuring person's own GitHub token from their linked sign-in account. Null when none. Never the App's token. */
-async function userGithubToken(userId: string): Promise<string | null> {
+export async function userGithubToken(userId: string): Promise<string | null> {
   const [row] = await getDb().select({ id: schema.account.id }).from(schema.account).where(and(eq(schema.account.userId, userId), eq(schema.account.providerId, "github"))).limit(1);
   if (!row) return null;
   try {
@@ -116,7 +116,7 @@ export const LINE_SKIPPED = "Fallback skipped: limit reached";
 const HOUR = 60 * 60_000;
 const DAY = 24 * HOUR;
 
-function timeLimit<T>(work: Promise<T>, ms: number): Promise<T> {
+export function timeLimit<T>(work: Promise<T>, ms: number): Promise<T> {
   let timer: ReturnType<typeof setTimeout>;
   const timeout = new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error("timed out")), ms); });
   return Promise.race([work, timeout]).finally(() => clearTimeout(timer));
