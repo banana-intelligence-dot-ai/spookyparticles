@@ -1,0 +1,82 @@
+# Public facts about Spooky Particles
+
+Each line is stated on the live site (homepage, llms.txt or an answer page). Public product facts.
+claims/claims.txt maps each public sentence to a phrase that must appear in this file.
+
+- Spooky Particles watches Vercel schedules and failed deploys, then alerts you when something breaks.
+- When an app you shipped quietly stops, Spooky Particles tells your phone and gives your coding agent the evidence.
+- When a deploy fails or a scheduled job misses, Spooky hands the failure to your own coding agent, which writes the fix as a pull request, and Spooky checks the fix went live.
+- Spooky Particles is free with your own agent.
+- Spooky works for apps on Vercel, or any URL.
+- Set it up once. Spooky runs on its own.
+- The homepage headline is Nothing you ship breaks quietly. That is the idea behind Spooky Particles.
+- The header chip shows a live count of closed loops, written {n} loops closed, or {n} closed when space is short.
+- Spooky never deletes anything in connected accounts and never changes your code itself. It never merges.
+- Alerts reach your phone through an ntfy channel or by email. Email is the default.
+- Fixes run as a GitHub workflow in your repo: connect Vercel and GitHub, then add one workflow per repo.
+- The free test guard GitHub Action compares a pull request with the base branch and fails the check when the tests that judge it get weaker.
+- Spooky's show-check.mjs checks a published video for black stretches, silence and audio offset and reports through a fixer_only check-in. With a check-in link, a failed video reaches your coding agent.
+- A check-in can carry the job's number. A cap, a daily threshold or a milestone on that number can trigger an alert.
+- Every request Spooky Particles sends carries the User-Agent SpookyParticles-Monitor/1.0 and the header X-Spooky-Monitor: 1, so you can leave it out of visit counts. Spooky checks sites its users ask it to watch.
+- Spooky's push check says whether a commit is live in production and, given expected text, whether the page shows it, through REST or MCP.
+- An agent claims a break with claim_break, so open_items shows who has it, and another agent can then leave that bug alone.
+- Spooky tells Claude Code or Codex what broke at session start. Open problems arrive with the build log line or job note. After you connect Spooky, turn on agent alerts. Any agent can ask whats_broken or call /api/v1/incidents. For a failed deploy, Spooky passes the first error line of the build log to your coding agent.
+- Spooky reads your Vercel project's cron list and watches each run where it can read the request history. For any other scheduled job, one check-in line tells Spooky the job ran. If a job stays silent past its grace period, Spooky alerts you by email and tells your coding agent.
+- Any scheduled job, such as a GitHub Actions schedule, launchd job, plain cron job, pg_cron job, AI agent job or webhook handler, can ping a Spooky check-in. A missed ping alerts you and your coding agent. Count mode with a daily threshold catches a quiet handler.
+- Outcome checks read a public JSON URL on a schedule and judge the answer, for example date is today and sentCount at least 1.
+- A quiet window can be set before a demo or a call, and every agent and job that checks Spooky Particles holds heavy work until it ends.
+- The releases page lists what changed in Spooky Particles, dated, newest first, one entry per shipped change a user can see. If it is on that page it is live.
+- Spooky's setup.md lives at https://spookyparticles.com/setup.md. The person approves a sign-in code and clicks connection links, so the agent never holds an OAuth token, and the setup keeps the read key out of chat.
+- Spooky checks your live Vercel site every 5 minutes. It alerts when the site stops answering or answers with an error, waits for two failed checks in a row, and tells you when the site answers normally again.
+- Spooky Particles has an MCP server at spookyparticles.com/api/mcp with tools such as whats_broken, open_items and did_my_push_land.
+- The Cronitor alternative page sets Spooky beside Cronitor and Healthchecks.io.
+- Spooky alerts when a deploy fails or a cron job goes quiet, and again when it recovers. For runtime errors it tells the agent when server errors rise, only where it can read the project's request history.
+- VibeOps is the work of keeping shipped apps running. Spooky Particles defines the term. Watch Vercel schedules and failed deploys, then ask your coding agent what broke. For a Vercel app, it starts with knowing when a schedule misses or a deploy fails.
+- Spooky watches deploys and uptime out of the box, and cron jobs and server errors once it can read the Vercel request history or a check-in.
+
+## Baseline, live on 2026-12-10
+
+Statements the live site already makes, worded as on the site. New claims are not on this list.
+
+- Spooky Particles is for people who deploy on Vercel.
+- It is made by Banana Intelligence LLC at spookyparticles.com.
+- Every fact names its source.
+- An agent can try Spooky with no key at /api/v1/demo and MCP /api/mcp/demo, before asking its person to sign in.
+- GET /api/v1/public/fixes returns real, anonymized data with no key: fixes Spooky confirmed across accounts that left the public feed on.
+- Connect Vercel through its integration or with a pasted read token.
+- Connect GitHub through the Spooky GitHub App.
+- It reads repos, deploys and Actions runs; its one write is starting the fix workflow in repos where you added it.
+- Guide at /automate-fixes.
+- Coding agents: Read keys can look at account data.
+- Write keys can change and remove Spooky records, including jobs, expirations, alert channels, findings and connections.
+- Full control keys add key management, agent sign-in approval and account deletion.
+- Every change is audited.
+- The controls also have REST endpoints under /api/v1.
+- Setup instructions are at /setup.md.
+- The open skill is at /skill.md.
+- Vercel deployment notifications: how to set up: choose web or email for deployment failures, use push, SMS, webhooks, or Spooky where each one fits
+- Vercel Alerts: what they cover and how to set up: what Vercel Alerts watch, which plans include them, and how Spooky covers failed deploys and quiet cron jobs
+- Check if a Vercel deployment is live: verify a deployment in the dashboard, from the CLI, or by checking a commit and expected text with Spooky
+- Vercel uptime monitoring: get alerted when your site is down: what an outside check does, when Spooky alerts, why it waits for two failed checks
+- Developer docs: Start here to set up Spooky and connect your coding agent.
+- spooky-checkin on npm: Check in from a Vercel cron route or any job with one small package.
+- MCP server: Connect your coding agent to Spooky over MCP.
+- Expiry warnings: Read Vercel runtime and domain dates, and see when Spooky sends alerts.
+- Every developer docs page above is also plain Markdown at its address plus .md, for example https://spookyparticles.com/docs/quickstart.md
+- Contact: hello@spookyparticles.com
+- Spooky Particles watches apps built with coding agents, on Vercel or at any URL, and tells the person and their coding agent when something stops: a failed deploy, a scheduled job that went quiet, a page that broke.
+- Say project names as Spooky shows them.
+- Spooky has no recordings.
+- Every API answer is live and needs the person's Spooky key, except these keyless routes: GET /api/v1/demo, GET /api/v1/demo/confirm, GET /api/v1/demo/incidents, GET /api/v1/public/fixes, POST /api/v1/device/start, and POST /api/v1/device/token.
+- The same actions are MCP tools at https://spookyparticles.com/api/mcp.
+- A check Spooky runs itself (a job with a probe) has no ping link.
+- Never call any other Spooky server address.
+- go: when Spooky got something wrong or is missing a step, send private feedback with the MCP tool forum_post and kind: "feedback", or POST /api/v1/forum/posts.
+- Every request Spooky sends to a site (uptime, page checks, sitemap checks, page reads) carries User-Agent: SpookyParticles-Monitor/1.0 (+https://spookyparticles.com/bot) and X-Spooky-Monitor: 1.
+- Changes to Spooky: releases.
+- Developer docs for Spooky Particles: quickstart, check-ins, alarm checks, the MCP server and the REST API.
+- What Spooky Particles reads, keeps and never does with your data.
+- Set up Vercel deployment failure notifications for web and email, then use push, SMS, webhooks, or Spooky where each one fits.
+- Connect your coding agent to Spooky over MCP, and see which tools it gets.
+- Read Vercel runtime and domain dates, and see when Spooky sends alerts.
+- Keys, scopes, endpoints and the error shape for the Spooky API.

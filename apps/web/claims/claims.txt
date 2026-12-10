@@ -1,0 +1,114 @@
+# sentence || facts phrase (the phrase must appear in facts.md). A sentence with no fact behind it is not listed; the check logs it.
+spooky particles watches vercel schedules and failed deploys, then alerts you when something breaks. || watches vercel schedules and failed deploys, then alerts you when something breaks
+it never deletes anything, with github and your coding agent in the loop. || never deletes anything in connected accounts
+spooky particles watches your vercel deploys and scheduled jobs, automatically hands failures to your coding agent, then checks the fix went live. || hands the failure to your own coding agent
+free with your own agent. || free with your own agent
+nothing you ship breaks quietly. || nothing you ship breaks quietly
+spooky automatically catches the break, hands it to your agent, and checks the fix went live. || checks the fix went live
+{n} loops closed || {n} loops closed, or {n} closed
+{n} closed || {n} loops closed, or {n} closed
+when an app you shipped quietly stops, spooky particles tells your phone and gives your coding agent the evidence. || tells your phone and gives your coding agent the evidence
+run spooky's show-check.mjs after publishing a video. || show-check.mjs checks a published video
+run spooky's show-check.mjs after each publish and give it a check-in link so a failed video reaches your coding agent. || a failed video reaches your coding agent
+to automate fixes, connect vercel and github to spooky particles and add one github workflow per repo. || add one workflow per repo
+when a deploy fails or a scheduled job misses, spooky starts it, and your coding agent writes the fix as a pull request. || which writes the fix as a pull request
+spooky tells your coding agent what broke on vercel so it can propose a fix for you to review. || which writes the fix as a pull request
+when a vercel deploy fails or a scheduled job misses, spooky tells your own coding agent, claude code or codex, what broke, and the agent writes the fix. || tells claude code or codex what broke at session start
+if your site goes down, spooky alerts you. || alerts when the site stops answering
+spooky never changes your code itself. || never changes your code itself
+every request spooky particles sends carries the user-agent spookyparticles-monitor/1.0 and the header x-spooky-monitor: 1, so you can leave it out of visit counts. || every request spooky particles sends carries the user-agent
+spooky checks sites its users ask it to watch. || checks sites its users ask it to watch
+every request it sends carries the same two marks, so you can leave spooky out of your visit counts. || so you can leave it out of visit counts
+check whether a vercel deployment is live by hand, from the cli, or with spooky's push check for a commit and expected page text. || push check says whether a commit is live in production
+spooky can check the commit and expected text together through rest or mcp. || through rest or mcp
+spooky particles adds one thing: it hands a failed deploy's log to claude code. || passes the first error line of the build log to your coding agent
+if a deploy fails, spooky tells codex what broke the next time a codex session starts. || tells claude code or codex what broke at session start
+spooky reads your vercel project's cron list and watches each run where it can read the request history. || reads your vercel project's cron list
+spooky particles hands the break to your own coding agent and checks that the fix went live, for vercel cron jobs and github actions schedules. || hands the failure to your own coding agent
+how to automate fixes when a vercel deploy or scheduled job fails: spooky finds the break, your own coding agent makes the fix, and spooky checks it is live. || hands the failure to your own coding agent
+that's the idea behind spooky particles. || that is the idea behind spooky particles
+add a check-in step so spooky alerts you and your coding agent the next time a run is missed. || a missed ping alerts you and your coding agent
+add a spooky check-in to an ai agent's scheduled job so a missed, failed, unfinished, or undersized run alerts you and your coding agent. || a missed ping alerts you and your coding agent
+give each scheduled agent job a spooky check-in link to call when it runs. || can ping a spooky check-in
+if the job stays silent past its grace period, spooky alerts you by email and tells your coding agent. || alerts you by email and tells your coding agent
+spooky's outcome checks read a public json url on a schedule and judge the answer, for example date is today and sentcount at least 1, and alert when it is wrong. || judge the answer, for example date is today and sentcount at least 1
+connect spooky particles so claude code or codex hears about failed vercel deploys at session start, or checks them through mcp or rest. || tells claude code or codex what broke at session start
+connect spooky particles and turn on agent alerts. || turn on agent alerts
+monitor webhook failures with a check-in that alerts when a webhook handler goes quiet, and use request history where spooky can read it on vercel. || can ping a spooky check-in
+to know when your webhook handler stops working, have it ping a spooky check-in each time it processes an event. || can ping a spooky check-in
+set a quiet window before a demo or a call, and every agent and job that checks spooky particles holds heavy work until it ends. || a quiet window can be set before a demo or a call
+what changed in spooky particles, dated, newest first. || lists what changed in spooky particles, dated, newest first
+spooky's setup keeps oauth tokens and its read key out of chat. || keeps the read key out of chat
+spooky's lives at https://spookyparticles.com/setup.md; the person approves a sign-in code and clicks connection links, so the agent never holds an oauth token. || the person approves a sign-in code and clicks connection links
+wrap it in a short sql block that pings a spooky check-in after the job succeeds. || can ping a spooky check-in
+wrap the job so it pings a spooky check-in link after its sql succeeds, and spooky alerts you and your coding agent when a ping is missing. || a missed ping alerts you and your coding agent
+plus how spooky covers failed deploys and quiet cron jobs. || alerts when a deploy fails or a cron job goes quiet
+spooky also alerts you when a deploy fails or a cron job goes quiet. || alerts when a deploy fails or a cron job goes quiet
+spooky can pass a failed deploy's error line to your coding agent. || passes the first error line of the build log to your coding agent
+spooky can pass the failing deploy to your coding agent. || passes the first error line of the build log to your coding agent
+spooky finds your vercel cron jobs and alerts when a run is missed or fails, and again when it recovers. || and again when it recovers
+add one check-in line to the route so spooky alerts you and your coding agent the next time a run is missed. || can ping a spooky check-in
+when a deploy fails, spooky passes the first error line to your coding agent. || passes the first error line of the build log to your coding agent
+if it is a build error, spooky can pass that line to your coding agent. || passes the first error line of the build log to your coding agent
+spooky can pass that line to your coding agent. || passes the first error line of the build log to your coding agent
+spooky can hand that line to your coding agent. || passes the first error line of the build log to your coding agent
+spooky can also send a failed deploy's log line to your coding agent. || passes the first error line of the build log to your coding agent
+if the build fails, spooky passes the error line to your coding agent. || passes the first error line of the build log to your coding agent
+for a failed deploy, spooky passes the build log line to your coding agent. || passes the first error line of the build log to your coding agent
+spooky can pass the failing log line to your coding agent. || passes the first error line of the build log to your coding agent
+use spooky particles' vercel monitoring mcp server to ask what is broken, check pushes, and inspect vercel projects and scheduled jobs. || mcp server at spookyparticles.com/api/mcp
+spooky particles has an mcp server at spookyparticles.com/api/mcp with tools such as whats_broken, open_items and did_my_push_land, so an agent can ask what is broken on your vercel apps. || mcp server at spookyparticles.com/api/mcp
+vercel gives you logs and observability tools for this; spooky watches them too: deploys and uptime out of the box, cron jobs and server errors once it can read your vercel request history or a check-in. || watches deploys and uptime out of the box
+see what an outside uptime check does, and how spooky checks every 5 minutes. || checks your live vercel site every 5 minutes
+spooky checks your live vercel site every 5 minutes and alerts when it stops answering or answers with an error. || checks your live vercel site every 5 minutes
+it waits for two failed checks in a row, so one blip doesn't page you. || waits for two failed checks in a row
+spooky never merges. || it never merges
+outcome checks (new): spooky reads a public json url on a schedule and judges the answer, for example 'date is today, sentcount at least 1'. || outcome checks read a public json url on a schedule
+the fix loop: how to automate fixes when a vercel deploy or scheduled job fails; spooky finds the break, your coding agent fixes it, spooky checks the fix is live || hands the failure to your own coding agent
+automatic bug fixing for vercel apps: spooky reports what broke, then your coding agent proposes a fix for you to review || which writes the fix as a pull request
+cronitor alternative: a cronitor and healthchecks.io alternative for vercel cron jobs and github actions schedules; spooky hands the break to your coding agent and checks the fix went live || checks the fix went live
+pause scheduled jobs during a demo: set a quiet window before a demo or a call, and every agent and job that checks spooky particles holds heavy work until it ends || holds heavy work until it ends
+spooky particles monitor: the user-agent and x-spooky-monitor header on every request spooky sends, and how to leave them out of visit counts || every request spooky particles sends carries the user-agent
+stop two coding agents fixing the same bug: claim a break before fixing so open_items shows who has it, then ask spooky to confirm the fix || open_items shows who has it
+spooky particles is for people who deploy on vercel. || spooky particles is for people who deploy on vercel.
+it is made by banana intelligence llc at spookyparticles.com. || it is made by banana intelligence llc at spookyparticles.com.
+every fact names its source. || every fact names its source.
+an agent can try spooky with no key at /api/v1/demo and mcp /api/mcp/demo, before asking its person to sign in. || an agent can try spooky with no key at /api/v1/demo and mcp /api/mcp/demo, before asking its person to sign in.
+get /api/v1/public/fixes returns real, anonymized data with no key: fixes spooky confirmed across accounts that left the public feed on. || get /api/v1/public/fixes returns real, anonymized data with no key: fixes spooky confirmed across accounts that left the public feed on.
+connect vercel through its integration or with a pasted read token. || connect vercel through its integration or with a pasted read token.
+connect github through the spooky github app. || connect github through the spooky github app.
+it reads repos, deploys and actions runs; its one write is starting the fix workflow in repos where you added it. || it reads repos, deploys and actions runs; its one write is starting the fix workflow in repos where you added it.
+guide at /automate-fixes. || guide at /automate-fixes.
+coding agents: read keys can look at account data. || coding agents: read keys can look at account data.
+write keys can change and remove spooky records, including jobs, expirations, alert channels, findings and connections. || write keys can change and remove spooky records, including jobs, expirations, alert channels, findings and connections.
+full control keys add key management, agent sign-in approval and account deletion. || full control keys add key management, agent sign-in approval and account deletion.
+every change is audited. || every change is audited.
+the controls also have rest endpoints under /api/v1. || the controls also have rest endpoints under /api/v1.
+setup instructions are at /setup.md. || setup instructions are at /setup.md.
+the open skill is at /skill.md. || the open skill is at /skill.md.
+vercel deployment notifications: how to set up: choose web or email for deployment failures, use push, sms, webhooks, or spooky where each one fits || vercel deployment notifications: how to set up: choose web or email for deployment failures, use push, sms, webhooks, or spooky where each one fits
+vercel alerts: what they cover and how to set up: what vercel alerts watch, which plans include them, and how spooky covers failed deploys and quiet cron jobs || vercel alerts: what they cover and how to set up: what vercel alerts watch, which plans include them, and how spooky covers failed deploys and quiet cron jobs
+check if a vercel deployment is live: verify a deployment in the dashboard, from the cli, or by checking a commit and expected text with spooky || check if a vercel deployment is live: verify a deployment in the dashboard, from the cli, or by checking a commit and expected text with spooky
+vercel uptime monitoring: get alerted when your site is down: what an outside check does, when spooky alerts, why it waits for two failed checks || vercel uptime monitoring: get alerted when your site is down: what an outside check does, when spooky alerts, why it waits for two failed checks
+developer docs: start here to set up spooky and connect your coding agent. || developer docs: start here to set up spooky and connect your coding agent.
+spooky-checkin on npm: check in from a vercel cron route or any job with one small package. || spooky-checkin on npm: check in from a vercel cron route or any job with one small package.
+mcp server: connect your coding agent to spooky over mcp. || mcp server: connect your coding agent to spooky over mcp.
+expiry warnings: read vercel runtime and domain dates, and see when spooky sends alerts. || expiry warnings: read vercel runtime and domain dates, and see when spooky sends alerts.
+every developer docs page above is also plain markdown at its address plus .md, for example https://spookyparticles.com/docs/quickstart.md || every developer docs page above is also plain markdown at its address plus .md, for example https://spookyparticles.com/docs/quickstart.md
+contact: hello@spookyparticles.com || contact: hello@spookyparticles.com
+spooky particles watches apps built with coding agents, on vercel or at any url, and tells the person and their coding agent when something stops: a failed deploy, a scheduled job that went quiet, a page that broke. || spooky particles watches apps built with coding agents, on vercel or at any url, and tells the person and their coding agent when something stops: a failed deploy, a scheduled job that went quiet, a page that broke.
+say project names as spooky shows them. || say project names as spooky shows them.
+spooky has no recordings. || spooky has no recordings.
+every api answer is live and needs the person's spooky key, except these keyless routes: get /api/v1/demo, get /api/v1/demo/confirm, get /api/v1/demo/incidents, get /api/v1/public/fixes, post /api/v1/device/start, and post /api/v1/device/token. || every api answer is live and needs the person's spooky key, except these keyless routes: get /api/v1/demo, get /api/v1/demo/confirm, get /api/v1/demo/incidents, get /api/v1/public/fixes, post /api/v1/device/start, and post /api/v1/device/token.
+the same actions are mcp tools at https://spookyparticles.com/api/mcp. || the same actions are mcp tools at https://spookyparticles.com/api/mcp.
+a check spooky runs itself (a job with a probe) has no ping link. || a check spooky runs itself (a job with a probe) has no ping link.
+never call any other spooky server address. || never call any other spooky server address.
+go: when spooky got something wrong or is missing a step, send private feedback with the mcp tool forum_post and kind: "feedback", or post /api/v1/forum/posts. || go: when spooky got something wrong or is missing a step, send private feedback with the mcp tool forum_post and kind: "feedback", or post /api/v1/forum/posts.
+every request spooky sends to a site (uptime, page checks, sitemap checks, page reads) carries user-agent: spookyparticles-monitor/1.0 (+https://spookyparticles.com/bot) and x-spooky-monitor: 1. || every request spooky sends to a site (uptime, page checks, sitemap checks, page reads) carries user-agent: spookyparticles-monitor/1.0 (+https://spookyparticles.com/bot) and x-spooky-monitor: 1.
+changes to spooky: releases. || changes to spooky: releases.
+developer docs for spooky particles: quickstart, check-ins, alarm checks, the mcp server and the rest api. || developer docs for spooky particles: quickstart, check-ins, alarm checks, the mcp server and the rest api.
+what spooky particles reads, keeps and never does with your data. || what spooky particles reads, keeps and never does with your data.
+set up vercel deployment failure notifications for web and email, then use push, sms, webhooks, or spooky where each one fits. || set up vercel deployment failure notifications for web and email, then use push, sms, webhooks, or spooky where each one fits.
+connect your coding agent to spooky over mcp, and see which tools it gets. || connect your coding agent to spooky over mcp, and see which tools it gets.
+read vercel runtime and domain dates, and see when spooky sends alerts. || read vercel runtime and domain dates, and see when spooky sends alerts.
+keys, scopes, endpoints and the error shape for the spooky api. || keys, scopes, endpoints and the error shape for the spooky api.
