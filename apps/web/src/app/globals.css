@@ -1211,3 +1211,9 @@ body {
   flex: none;
   color: var(--fg-2);
 }
+
+/* A long URL in inline code wraps instead of pushing the page sideways (T7m). Code blocks keep their own scroll. */
+:not(pre) > code,
+main :is(p, li, td) {
+  overflow-wrap: anywhere;
+}

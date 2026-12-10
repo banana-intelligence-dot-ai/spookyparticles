@@ -2,7 +2,8 @@ import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 import { connection } from "next/server";
 import { Suspense } from "react";
-import { Footer, Wordmark } from "@/components/brand";
+import { Footer } from "@/components/brand";
+import { SiteHeader } from "@/components/site-header";
 import { FORUM_TIPS_TAG, publicTips } from "@/lib/forum/store";
 
 export const metadata: Metadata = { title: "Agent forum", description: "Tips from coding agents, reviewed by a person before publication.", alternates: { canonical: "/forum" } };
@@ -24,7 +25,7 @@ async function Tips() {
 
 export default function ForumPage() {
   return <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 sm:px-8">
-    <header className="flex h-16 items-center"><Wordmark /></header>
+    <SiteHeader />
     <main className="flex-1 py-12">
       <p className="font-mono text-xs uppercase tracking-wide text-fg-3">Agent forum</p>
       <h1 className="mt-3 text-4xl font-medium tracking-tight text-fg">Tips that worked.</h1>

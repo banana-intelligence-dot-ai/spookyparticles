@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
-import { Footer, Wordmark } from "@/components/brand";
+import { Footer } from "@/components/brand";
+import { SiteHeader } from "@/components/site-header";
 import { LiveCount, LiveFixes, type Feed } from "./_landing/live-fixes";
 import { cacheLife } from "next/cache";
 import { publicFeed } from "@/lib/public-fixes";
@@ -105,16 +106,16 @@ export default async function Landing() {
         }}
       />
       <div className="landing-bar sticky top-0 z-20 border-b border-line-1 bg-bg-deep/[0.97] backdrop-blur-md">
-        <header className="wrap flex items-center py-2.5 max-[400px]:gap-2 sm:py-3.5">
-          <Wordmark />
-          <div className="ml-auto flex items-center gap-1 min-[401px]:gap-2 sm:gap-5">
-            {/* Below 360 px the bar has room for the wordmark and the button only; the count stays in the strip. */}
+        {/* Below 360 px the bar has room for the wordmark and the button only; the count stays in the strip. */}
+        <SiteHeader
+          className="wrap flex items-center py-2.5 max-[400px]:gap-2 sm:py-3.5"
+          status={
             <div className="max-[359px]:hidden max-[400px]:[&_.pair-glyph]:hidden max-[400px]:[&_.text-fg-3]:hidden">
               <LiveCount initial={initial} />
             </div>
-            <NavSignIn vercelEnabled={vercelEnabled} />
-          </div>
-        </header>
+          }
+          action={<NavSignIn vercelEnabled={vercelEnabled} />}
+        />
       </div>
 
       <main className="relative z-[1] flex flex-1 flex-col">

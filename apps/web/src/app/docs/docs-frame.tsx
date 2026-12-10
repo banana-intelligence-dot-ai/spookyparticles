@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Footer, Wordmark } from "@/components/brand";
+import { Footer } from "@/components/brand";
+import { DOCS_LINKS, SiteHeader } from "@/components/site-header";
 import { LegalDocument } from "@/lib/legal-markdown";
 import { DOCS_PAGES } from "./pages";
 
@@ -26,14 +27,7 @@ function Nav({ current }: { current?: string }) {
 export function DocsFrame({ markdown, current }: { markdown: string; current?: string }) {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 sm:px-8">
-      <header className="flex h-16 items-center justify-between">
-        <Wordmark />
-        <nav className="flex gap-5 text-[14px] text-fg-2">
-          <Link href="/docs" className="text-fg">Docs</Link>
-          <Link href="/privacy" className="hover:text-fg">Privacy</Link>
-          <Link href="/terms" className="hover:text-fg">Terms</Link>
-        </nav>
-      </header>
+      <SiteHeader links={DOCS_LINKS} />
       <div className="flex flex-1 flex-col gap-6 py-8 lg:flex-row lg:gap-12 lg:py-12">
         <aside className="shrink-0 border-b border-line-1 pb-4 lg:w-52 lg:border-b-0 lg:pb-0">
           <div className="lg:sticky lg:top-8">

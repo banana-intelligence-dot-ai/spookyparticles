@@ -9,7 +9,7 @@ export function Wordmark({ href = "/" }: { href?: string }) {
         <circle cx="16" cy="16" r="4" fill="none" stroke="currentColor" strokeWidth="1.8" />
         <circle cx="6.5" cy="21.5" r="3" fill="var(--accent)" />
       </svg>
-      spooky particles
+      spooky<span className="max-[339px]:sr-only"> particles</span>
     </Link>
   );
 }

@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
-import { Footer, Wordmark } from "@/components/brand";
+import { Footer } from "@/components/brand";
+import { SiteHeader } from "@/components/site-header";
 import { VERCEL_ERROR_PAGES } from "@/lib/vercel-error-pages";
 
 export const metadata: Metadata = {
@@ -12,9 +13,7 @@ export const metadata: Metadata = {
 export default function VercelErrorGuides() {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-3xl flex-col px-4 sm:px-8">
-      <header className="flex h-16 items-center">
-        <Wordmark />
-      </header>
+      <SiteHeader />
       <main className="flex-1 py-8 sm:py-12">
         <h1 className="text-[32px] font-medium leading-tight tracking-tight text-fg">Vercel error guides</h1>
         <p className="mt-3 text-fg-2">Each guide names the cause, the fix, and the source it comes from.</p>

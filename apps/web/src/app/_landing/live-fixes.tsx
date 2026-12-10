@@ -188,7 +188,7 @@ export function LiveCountView({ feed, rows = [], updating = false }: { feed: Fee
   const closed = closedLoopCount(feed, rows);
   if (!feed || closed < 1) return null;
   return (
-    <a href="#live-fixes" className="ml-auto inline-flex min-h-11 items-center gap-2 font-mono text-t1 text-fg-2 tabular-nums hover:text-fg">
+    <a href="#live-fixes" className="ml-auto inline-flex min-h-11 items-center gap-2 whitespace-nowrap font-mono max-[400px]:tracking-tighter text-t1 text-fg-2 tabular-nums hover:text-fg">
       <PairGlyph />
       <span aria-hidden data-loop-chip>
         {closed}

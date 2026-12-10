@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import { Suspense } from "react";
-import { Wordmark } from "@/components/brand";
+import { SiteHeader } from "@/components/site-header";
 import { Ledger, Orbits, Wiring } from "./directions";
 
 export const metadata = { title: "Landing chart directions" };
@@ -18,9 +18,7 @@ export default function ChartDirections({ searchParams }: { searchParams: Search
   if (process.env.NODE_ENV !== "development") notFound();
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 sm:px-8">
-      <header className="flex h-16 items-center">
-        <Wordmark />
-      </header>
+      <SiteHeader />
       <main className="flex flex-col gap-24 pt-6 pb-24">
         <Suspense>
           <Chosen searchParams={searchParams} />

@@ -1,12 +1,11 @@
 import Link from "next/link";
-import { Footer, Wordmark } from "@/components/brand";
+import { Footer } from "@/components/brand";
+import { SiteHeader } from "@/components/site-header";
 
 export default function NotFound() {
   return (
     <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col px-4 sm:px-8">
-      <header className="flex h-16 items-center">
-        <Wordmark />
-      </header>
+      <SiteHeader />
       <main className="flex flex-1 flex-col items-start justify-center gap-6 py-16">
         <svg viewBox="0 0 120 120" className="w-24" aria-hidden>
           <g fill="none" stroke="var(--fg)" strokeDasharray="2 4">
