@@ -50,6 +50,8 @@ When you know why a run failed, see how to [automatically fix a failed cron job]
 
 Give your coding agent [setup.md](/setup.md). The [quickstart](/docs/quickstart) has the same steps. For a cron job that does not run at all, start with the setup causes in Vercel's troubleshooting table, then see [VibeOps](/vibeops) for the wider practice of keeping shipped apps running.
 
+Comparing monitors? Read the [Cronitor and Healthchecks.io alternative](/cronitor-alternative) page.
+
 ## Price
 
 Free, requires your own coding agent.

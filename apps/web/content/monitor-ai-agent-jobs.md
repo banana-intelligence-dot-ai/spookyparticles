@@ -38,4 +38,6 @@ To watch a number from each run, [alert when the job's value crosses a limit](/a
 
 For event handlers, see how to [know when your webhook handler stops working](/monitor-webhook-handler).
 
+Comparing job monitors? Read the [Cronitor and Healthchecks.io alternative](/cronitor-alternative) page.
+
 [Return to Spooky Particles](/?ct=seo-spooky-monitor-ai-agent-jobs)

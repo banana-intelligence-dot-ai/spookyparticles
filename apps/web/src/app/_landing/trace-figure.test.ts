@@ -148,13 +148,13 @@ describe("answer front matter", () => {
       const html = renderToStaticMarkup(createElement(LegalDocument, { markdown: raw }));
       if (/^---\n/.test(raw)) {
         withMatter += 1;
-        expect(html, f).toContain("trace-figure");
+        expect(html, f).toContain("<figure"); // any registered figure kind (trace, skip-guard)
       }
       // The front matter's own words never reach the page, whichever page it is on.
       expect(html, f).not.toMatch(/figure: [a-z-]+/);
       expect(html.replace(/<[^>]+>/g, " "), f).not.toMatch(/(^|\s)---(\s|$)/);
     }
-    expect(withMatter).toBeGreaterThanOrEqual(2);
+    expect(withMatter).toBeGreaterThanOrEqual(3);
   });
 });
 

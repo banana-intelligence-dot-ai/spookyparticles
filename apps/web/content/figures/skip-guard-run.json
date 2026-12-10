@@ -1,0 +1,35 @@
+{
+  "source": "A real run of this repo's own test-guard workflow (.github/workflows/test-guard.yml) on a throwaway draft PR that changed one it( to it.skip(. Read with the gh CLI by the builder, never at runtime.",
+  "repo": "banana-intelligence-dot-ai/spooky-particles",
+  "repoVisibility": "private",
+  "runId": 48497864955,
+  "runUrl": "https://github.com/banana-intelligence-dot-ai/spooky-particles/actions/runs/48497864955",
+  "pullRequest": 109,
+  "headSha": "baae8d9a0df4b03ac9afcbc4ab1f2373a5c40a4b",
+  "baseSha": "015ad4b00c9a3544f16db8dc396b39a241be4d45",
+  "date": "2026-12-10",
+  "dateLabel": "10 Dec 2026",
+  "diff": {
+    "file": "apps/web/src/app/_landing/incident.test.ts",
+    "removed": { "line": 18, "text": "  it(\"states the time to fix the timestamps give\", () => {" },
+    "added": { "line": 18, "text": "  it.skip(\"states the time to fix the timestamps give\", () => {" }
+  },
+  "annotation": {
+    "level": "failure",
+    "title": "New skip",
+    "message": "New skip: a test is skipped, focused or marked todo",
+    "path": "apps/web/src/app/_landing/incident.test.ts",
+    "line": 18
+  },
+  "summary": {
+    "heading": "Test guard",
+    "result": "1 finding(s). This pull request weakens the tests that judge it.",
+    "row": {
+      "kind": "New skip",
+      "file": "apps/web/src/app/_landing/incident.test.ts",
+      "line": 18,
+      "detail": "a test is skipped, focused or marked todo"
+    },
+    "note": "The job summary is not readable through the API. This row is the output of the same guard.mjs run again on the same two commits; the annotation is read from the run's check annotations."
+  }
+}

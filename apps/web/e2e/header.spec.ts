@@ -17,10 +17,10 @@ const FEED = {
 };
 
 /** One path per page template: home, answer page, docs, setup explainer, legal, error guides, 404. */
-const ROUTES = ["/", "/vercel-cron-job-not-running", "/docs", "/docs/quickstart", "/setup-md", "/terms", "/privacy", "/vercel-errors", "/no-such-page-t7m"];
+const ROUTES = ["/", "/vercel-cron-job-not-running", "/cronitor-alternative", "/docs", "/docs/quickstart", "/setup-md", "/terms", "/privacy", "/vercel-errors", "/no-such-page-t7m"];
 const WIDTHS = [288, 320, 360, 375, 390, 430];
 /** Content pages that carry the Menu button below 768 px (the rest have the wordmark alone, or the sign-in button). */
-const MENU_PAGES = ["/vercel-cron-job-not-running", "/docs", "/docs/quickstart", "/setup-md", "/terms", "/privacy"];
+const MENU_PAGES = ["/vercel-cron-job-not-running", "/cronitor-alternative", "/docs", "/docs/quickstart", "/setup-md", "/terms", "/privacy"];
 
 /**
  * Larger text: iOS larger text and page zoom scale every size, but our type is in px, so a 125% root font alone only grows

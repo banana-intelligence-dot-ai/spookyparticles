@@ -1,6 +1,11 @@
+---
+figure: skip-guard
+---
 # AI agent skipped failing tests: how to catch a PR that weakens its own tests
 
 When Claude Code or another coding agent opens a pull request, it can change the tests in the same change. A green check then proves less than it seems to. The free test guard Action compares the PR with the base branch and fails the check when the tests that judge it get weaker.
+
+[Install](#install)
 
 ## How can an agent's PR weaken its own tests?
 
@@ -14,7 +19,7 @@ The agent writes the code and the checks together. To turn a red run green, the 
 
 Each finding shows as an annotation on the file and line, and as a table in the job summary.
 
-## How do I add the test guard?
+## How do I add the test guard? {#install}
 
 Add `.github/workflows/test-guard.yml`:
 

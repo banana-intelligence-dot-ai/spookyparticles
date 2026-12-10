@@ -52,6 +52,8 @@ Spooky finds your Vercel cron jobs and alerts when a run is missed or fails, and
 
 For the wider practice of keeping shipped apps running, read [VibeOps](/vibeops).
 
+Comparing tools? Read the [Cronitor and Healthchecks.io alternative](/cronitor-alternative) page.
+
 ## Price
 
 Free, requires your own coding agent.

@@ -9,7 +9,7 @@ import { CodeBlock } from "@/app/docs/code-block";
 import { splitAnswer } from "@/lib/answer-figure";
 
 export type Block =
-  | { kind: "heading"; level: number; text: string }
+  | { kind: "heading"; level: number; text: string; id?: string }
   | { kind: "paragraph"; text: string }
   | { kind: "quote"; text: string }
   | { kind: "list"; ordered: boolean; items: string[] }
@@ -32,7 +32,12 @@ export function parseBlocks(md: string): Block[] {
       out.push({ kind: "code", lang: fence[1], text: buf.join("\n"), ...(fence[2] ? { mark: fence[2] } : {}) }); continue;
     }
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
-    if (h) { out.push({ kind: "heading", level: h[1].length, text: h[2].trim() }); i += 1; continue; }
+    if (h) {
+      // A trailing `{#id}` gives the heading an anchor and never prints. Headings without one render exactly as before.
+      const idm = /\s*\{#([a-z][a-z0-9-]*)\}\s*$/.exec(h[2]);
+      out.push({ kind: "heading", level: h[1].length, text: (idm ? h[2].slice(0, idm.index) : h[2]).trim(), ...(idm ? { id: idm[1] } : {}) });
+      i += 1; continue;
+    }
     if (line.startsWith(">")) {
       const buf: string[] = [];
       while (i < lines.length && lines[i].startsWith(">")) { buf.push(lines[i].replace(/^>\s?/, "")); i += 1; }
@@ -98,7 +103,7 @@ export function LegalDocument({ markdown: source, afterTitle, afterIntro: extraA
         switch (b.kind) {
           case "heading": {
             if (b.level === 1) return <Fragment key={i}><h1 className="mb-3 text-[32px] leading-[1.15] font-medium tracking-[-0.02em] text-balance text-fg">{inline(b.text)}</h1>{afterTitle}</Fragment>;
-            if (b.level === 2) return <h2 key={i} className="mt-12 mb-3 text-[20px] leading-[1.25] font-medium tracking-[-0.01em] text-fg">{inline(b.text)}</h2>;
+            if (b.level === 2) return <h2 key={i} id={b.id} className={`${b.id ? "scroll-mt-20 " : ""}mt-12 mb-3 text-[20px] leading-[1.25] font-medium tracking-[-0.01em] text-fg`}>{inline(b.text)}</h2>;
             return <h3 key={i} className="mt-8 mb-2 text-[16px] font-medium text-fg">{inline(b.text)}</h3>;
           }
           case "code":

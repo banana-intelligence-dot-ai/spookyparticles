@@ -6,14 +6,17 @@
  *   figure: missed-run
  *   ---
  *
- * The figure is drawn on the server from the homepage trace's own marks (_landing/trace-figure.tsx). No client code.
+ * The figure is drawn on the server: the trace figures from the homepage trace's own marks (_landing/trace-figure.tsx),
+ * the skip-guard figure from a saved real run (_landing/skip-guard-figure.tsx). No client code.
  */
 import type { ReactNode } from "react";
+import { SkipGuardFigure } from "@/app/_landing/skip-guard-figure";
 import { MissedRunTrace, PingOutcomesTrace } from "@/app/_landing/trace-figure";
 
 const FIGURES: Record<string, () => ReactNode> = {
   "missed-run": () => <MissedRunTrace />,
   "ping-outcomes": () => <PingOutcomesTrace />,
+  "skip-guard": () => <SkipGuardFigure />,
 };
 export const FIGURE_IDS = Object.keys(FIGURES);
 
