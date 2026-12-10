@@ -18,6 +18,7 @@ export const PUBLIC_PAGES: {
 }[] = [
   { path: "/", changeFrequency: "weekly", priority: 1, lastModified: "2026-11-16" },
   { path: "/vibeops", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-11-20" },
+  { path: "/vercel-errors", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-12-09" },
   { path: "/vercel-deployment-failed", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-11-18" },
   { path: "/vercel-error-log", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-11-22" },
   { path: "/vercel-deployment-notifications", changeFrequency: "monthly", priority: 0.8, lastModified: "2026-11-22" },

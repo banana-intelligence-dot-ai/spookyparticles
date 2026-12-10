@@ -10,6 +10,7 @@ export function LegalPage({ markdown, above, afterTitle }: { markdown: string; a
       <header className="flex h-16 items-center justify-between">
         <Wordmark />
         <nav className="flex gap-5 text-[14px] text-fg-2">
+          <Link href="/vercel-errors" className="hover:text-fg">Vercel error guides</Link>
           <Link href="/privacy" className="hover:text-fg">Privacy</Link>
           <Link href="/terms" className="hover:text-fg">Terms</Link>
         </nav>

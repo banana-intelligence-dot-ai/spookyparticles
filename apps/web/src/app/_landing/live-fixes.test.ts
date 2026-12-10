@@ -1,5 +1,7 @@
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
-import { feedSummary, mergeFixes, took } from "./live-fixes";
+import { closedLoopCount, feedSummary, LiveCountView, LiveFixesView, mergeFixes, STRIP_ROWS, stripRows, took, type Feed, type PublicFix } from "./live-fixes";
 
 describe("the fix strip", () => {
   it("merges pages without duplicates, newest first", () => {
@@ -35,5 +37,89 @@ describe("the fix strip", () => {
   it("says time to fix in plain units", () => {
     expect(took(81)).toBe("1 h 21 min");
     expect(took(1500)).toBe("1 d 1 h");
+  });
+});
+
+const row = (n: number, kind: "agent" | "check" | "both" | "neither"): PublicFix => ({
+  id: `f${n}`,
+  at: `2026-12-${String(10 - Math.floor(n / 10)).padStart(2, "0")}T${String(n % 24).padStart(2, "0")}:00:00.000Z`,
+  what: "Scheduled job went quiet",
+  minutes: 20 + n,
+  ...(kind === "agent" || kind === "both" ? { agent: true as const } : {}),
+  ...(kind === "check" || kind === "both" ? { checked: true as const } : {}),
+});
+
+const feedOf = (fixes: PublicFix[], loopClosed?: number): Feed => ({
+  fixed: fixes.length,
+  ...(loopClosed === undefined ? {} : { loopClosed }),
+  medianMinutes: 20,
+  since: "2026-11-10T00:00:00.000Z",
+  fixes,
+  more: false,
+  checkedAt: "2026-12-09T12:00:00.000Z",
+});
+
+const state = (feed: Feed | null, all: PublicFix[]) => ({ feed, all, complete: true, updating: false, loading: false, failed: false });
+const headerNumber = (html: string) => /<span>(\d+)<span/.exec(html)?.[1];
+const stripNumber = (html: string) => /tabular-nums">(\d+)<\/span> loops closed/.exec(html)?.[1];
+
+describe("closed-loop-count-single-source", () => {
+  const mix = [row(1, "agent"), row(2, "check"), row(3, "both"), row(4, "neither"), row(5, "both"), row(6, "agent"), ...Array.from({ length: 5 }, (_, i) => row(30 + i, "both"))];
+
+  it("counts only fixes with an agent and a live check", () => {
+    expect(closedLoopCount(feedOf(mix), mix)).toBe(7);
+    expect(closedLoopCount(null)).toBe(0);
+  });
+
+  it("shows the same number in the top bar and the strip, from the feed's count or from the rows", () => {
+    for (const feed of [feedOf(mix, 7), feedOf(mix)]) {
+      const bar = renderToStaticMarkup(createElement(LiveCountView, { feed, rows: mix }));
+      const strip = renderToStaticMarkup(createElement(LiveFixesView, state(feed, mix)));
+      expect(headerNumber(bar)).toBe("7");
+      expect(stripNumber(strip)).toBe("7");
+    }
+  });
+});
+
+describe("the strip leads with the closed loop", () => {
+  const many = Array.from({ length: 8 }, (_, i) => row(i + 1, "both"));
+  const other = [row(20, "agent"), row(21, "neither")];
+  const all = mergeFixes(many, other);
+
+  it("shows at most five closed-loop rows, newest first", () => {
+    const top = stripRows(all);
+    expect(top).toHaveLength(STRIP_ROWS);
+    expect(top.every((f) => f.agent && f.checked)).toBe(true);
+    expect(top.map((f) => f.at)).toEqual([...top.map((f) => f.at)].sort().reverse());
+  });
+
+  it("puts every other fix behind one List every fix button, with no fix twice", () => {
+    const html = renderToStaticMarkup(createElement(LiveFixesView, state(feedOf(all, 8), all)));
+    expect(html.match(/List every fix/g)).toHaveLength(1);
+    expect(html.match(/class="fix-row"/g)).toHaveLength(all.length);
+    const [shown, hidden] = html.split('id="fix-list"');
+    expect(shown.match(/class="fix-row"/g)).toHaveLength(STRIP_ROWS);
+    expect(hidden.match(/class="fix-row"/g)).toHaveLength(all.length - STRIP_ROWS);
+  });
+});
+
+describe("closed-loop-empty-state", () => {
+  const none = [row(1, "agent"), row(2, "check"), row(3, "neither")];
+
+  it("shows no number and no broken strip when no fix closed the loop", () => {
+    const feed = feedOf(none, 0);
+    expect(renderToStaticMarkup(createElement(LiveCountView, { feed, rows: none }))).toBe("");
+    const html = renderToStaticMarkup(createElement(LiveFixesView, state(feed, none)));
+    expect(html).toContain("Nothing to show yet");
+    expect(html).toContain(">Live fixes<");
+    expect(stripNumber(html)).toBeUndefined();
+    expect(html).not.toMatch(/tabular-nums">0</);
+    expect(html).not.toContain("NaN");
+    expect(html.split('id="fix-list"')[0]).not.toContain('class="fix-row"');
+  });
+
+  it("is calm with an empty feed and with no feed", () => {
+    expect(renderToStaticMarkup(createElement(LiveFixesView, state(feedOf([], 0), [])))).toContain("Nothing to show yet");
+    expect(renderToStaticMarkup(createElement(LiveFixesView, state(null, [])))).not.toContain(">0<");
   });
 });

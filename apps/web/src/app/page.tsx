@@ -10,7 +10,6 @@ import { NavSignIn, SignIn } from "./sign-in";
 import { buttonStyles } from "@/components/ui";
 import { vercelIntegrationConfig, vercelSignInConfig } from "@/lib/env";
 import { vercelInstallStartUrl } from "@/lib/vercel-integration";
-import { VERCEL_ERROR_PAGES } from "@/lib/vercel-error-pages";
 
 /**
  * Every line of homepage copy lives here, so the headline can change in one edit (D43, direction A,
@@ -134,19 +133,12 @@ export default function Landing() {
               <a href="/automate-fixes">Automate fixes</a>
               <a href="/releases">Releases</a>
               <a href="/vibeops">VibeOps</a>
+              <a href="/vercel-errors">Vercel error guides</a>
             </nav>
             <div className="foot-col">
               <p className="foot-h">What it watches</p>
               <HeroJobLinks />
             </div>
-            <nav aria-label="Vercel errors" className="foot-col foot-errors">
-              <p className="foot-h">Vercel errors</p>
-              <div>
-                {VERCEL_ERROR_PAGES.map((p) => (
-                  <a key={p.slug} href={`/${p.slug}`}>{p.label}</a>
-                ))}
-              </div>
-            </nav>
           </div>
           <div className="foot-studio">
             <Footer className="text-t2" />

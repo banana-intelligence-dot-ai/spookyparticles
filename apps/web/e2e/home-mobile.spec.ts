@@ -14,8 +14,8 @@ const FEED = {
   checkedAt: "2026-12-09T12:00:00.000Z",
 };
 
-async function open(page: Page, width: number, height: number, fixed = FEED.fixed) {
-  await page.route("**/api/v1/public/fixes*", (r) => r.fulfill({ json: { ...FEED, fixed } }));
+async function open(page: Page, width: number, height: number, loopClosed = FEED.loopClosed) {
+  await page.route("**/api/v1/public/fixes*", (r) => r.fulfill({ json: { ...FEED, loopClosed } }));
   await page.setViewportSize({ width, height });
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.waitForSelector("header a[href='#live-fixes']", { state: "attached" });

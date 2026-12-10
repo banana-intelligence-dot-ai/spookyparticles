@@ -49,6 +49,7 @@ The same fixes come as an RSS 2.0 feed at \`/fixes.xml\`: the latest 50, anonymi
 - [Automate fixes for failed Vercel deploys and scheduled jobs](https://spookyparticles.com/automate-fixes): route each failure to your own coding agent
 - [Automatic bug fixing for Vercel apps](https://spookyparticles.com/automatic-bug-fixing-vercel): Spooky reports what broke, then your coding agent proposes a fix for you to review
 - [Deploy to Vercel with Codex](https://spookyparticles.com/codex-vercel-deploy): deploy a Vercel preview with Codex, and what to do when the deploy fails
+- [Vercel error guides](https://spookyparticles.com/vercel-errors): the index of every Vercel error and monitoring guide
 - [Vercel deployment failed? How to read the log and fix it](https://spookyparticles.com/vercel-deployment-failed): find the error line in the build log, fix it, push again
 - [Vercel error log: where to find it](https://spookyparticles.com/vercel-error-log): find build and runtime logs, query production 5xx requests, and inspect deployment build logs
 - [Vercel deployment notifications: how to set up](https://spookyparticles.com/vercel-deployment-notifications): choose web or email for deployment failures, use push, SMS, webhooks, or Spooky where each one fits

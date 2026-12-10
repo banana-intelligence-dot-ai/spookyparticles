@@ -314,28 +314,15 @@ body {
   text-underline-offset: 3px;
 }
 @media (max-width: 820px) {
-  /* Phones: the whole prompt, wrapped under its label, so nothing is copied unseen. */
+  /* Phones: one row, the label and the copy mark. The full prompt is still what the button copies (title, label). */
   .paste-pill {
-    display: grid;
-    grid-template-columns: 1fr auto;
-    row-gap: 6px;
     width: 100%;
     max-width: none;
-    height: auto;
-    padding: 12px 8px 14px 18px;
-    border-radius: 20px;
-    white-space: normal;
+    justify-content: space-between;
     text-align: left;
   }
-  .paste-pill > span {
-    align-self: center;
-  }
   .paste-pill code {
-    grid-column: 1 / -1;
-    grid-row: 2;
-    overflow: visible;
-    padding-right: 10px;
-    line-height: 1.55;
+    display: none;
   }
   .paste-fail {
     position: static;
@@ -477,7 +464,7 @@ body {
   }
   .hero > .trace {
     order: 2;
-    margin-top: 32px;
+    margin-top: 12px;
   }
 }
 
@@ -1084,17 +1071,6 @@ body {
   min-height: 44px;
   padding: 0;
 }
-.foot-errors {
-  grid-column: 1 / -1;
-}
-.foot-errors > div {
-  columns: 2;
-  column-gap: 24px;
-}
-.foot-errors > div a {
-  display: flex;
-  break-inside: avoid;
-}
 .foot-studio {
   margin-top: 48px;
   padding-top: 20px;
@@ -1106,13 +1082,7 @@ body {
     min-height: 32px;
   }
   .foot-cols {
-    grid-template-columns: 1fr 1fr 2fr;
-  }
-  .foot-errors {
-    grid-column: auto;
-  }
-  .foot-errors > div {
-    columns: 3;
+    grid-template-columns: 1fr 1fr;
   }
 }
 

@@ -6,8 +6,23 @@
  */
 import { useEffect, useState, type CSSProperties } from "react";
 
-type PublicFix = { id: string; at: string; what: string; minutes: number; agent?: true; checked?: true };
-type Feed = { fixed: number; loopClosed?: number; medianMinutes: number | null; since: string | null; fixes: PublicFix[]; more: boolean; checkedAt: string };
+export type PublicFix = { id: string; at: string; what: string; minutes: number; agent?: true; checked?: true };
+export type Feed = { fixed: number; loopClosed?: number; medianMinutes: number | null; since: string | null; fixes: PublicFix[]; more: boolean; checkedAt: string };
+
+/** A closed loop: an agent got it and Spooky checked it live. */
+export const isClosedLoop = (fix: PublicFix) => Boolean(fix.agent && fix.checked);
+
+/** The one closed-loop number. The top bar and the strip both read it. The feed counts every account; the rows are the fallback. */
+export function closedLoopCount(feed: Feed | null, rows: PublicFix[] = []): number {
+  if (!feed) return 0;
+  return feed.loopClosed ?? (rows.length ? rows : feed.fixes).filter(isClosedLoop).length;
+}
+
+/** The most closed-loop rows the strip shows. */
+export const STRIP_ROWS = 5;
+
+/** The strip's rows: the newest closed-loop fixes, at most STRIP_ROWS. */
+export const stripRows = (rows: PublicFix[]): PublicFix[] => rows.filter(isClosedLoop).slice(0, STRIP_ROWS);
 
 const REFRESH_MS = 60_000;
 /** The feed's largest page. */
@@ -133,8 +148,6 @@ export function feedSummary(feed: Feed, fixes: PublicFix[], updating: boolean): 
   return `${count} breaks fixed after an alert since ${shortDate(feed.since ?? feed.checkedAt)}.${freshness}${latestWords}${median}${loaded}`;
 }
 
-const live = (f: Feed | null): f is Feed => Boolean(f && f.fixed > 0);
-
 /** The pair, small: a red catch, the hairline, a green fix. The trace's glyph wherever a fix is counted. */
 export function PairGlyph() {
   return (
@@ -146,29 +159,33 @@ export function PairGlyph() {
   );
 }
 
-/** Top bar: one quiet live number, only once there is one. */
-export function LiveCount() {
-  const { feed, updating } = useFeed();
-  if (!live(feed)) return null;
+/** Top bar view: the closed-loop number, only once there is one. */
+export function LiveCountView({ feed, rows = [], updating = false }: { feed: Feed | null; rows?: PublicFix[]; updating?: boolean }) {
+  const closed = closedLoopCount(feed, rows);
+  if (!feed || closed < 1) return null;
   return (
     <a href="#live-fixes" className="ml-auto inline-flex min-h-11 items-center gap-2 font-mono text-t1 text-fg-2 tabular-nums hover:text-fg">
       <PairGlyph />
       <span>
-        {feed.fixed}
+        {closed}
         <span className="max-[400px]:sr-only"> fixed</span>
       </span>
       {updating ? <span className="text-fg-3">updating</span> : null}
-      <span className="sr-only"> after an alert, since {shortDate(feed.since ?? feed.checkedAt)}</span>
+      <span className="sr-only"> loops closed since {shortDate(feed.since ?? feed.checkedAt)}: an agent got the alert and a live check confirmed the fix</span>
     </a>
   );
+}
+
+/** Top bar: one quiet live number. */
+export function LiveCount() {
+  const { feed, all, updating } = useFeed();
+  return <LiveCountView feed={feed} rows={all} updating={updating} />;
 }
 
 /** The longest wait drawn: one week. A longer fix fills the hairline. */
 const FLOOR = 7 * 1440;
 const LOG_MAX = Math.log10(FLOOR);
 const ly = (minutes: number) => Math.log10(Math.max(1, Math.min(minutes, FLOOR))) / LOG_MAX;
-
-const LATEST = 12;
 
 /** The wait in the trace's own units, tight and mono: 20m, 1h 9m, 15d 3h. */
 export function waitLabel(minutes: number): string {
@@ -210,39 +227,59 @@ function FixRow({ fix }: { fix: PublicFix }) {
   );
 }
 
-/** Section two: every real fix since the feed began, live. */
-export function LiveFixes() {
-  const { feed, all, complete, updating, loading, failed } = useFeed();
+export type LiveFixesState = { feed: Feed | null; all: PublicFix[]; complete: boolean; updating: boolean; loading: boolean; failed: boolean };
+
+/**
+ * Section two: the fixes that closed the loop (an agent got it, Spooky checked it live), newest five.
+ * Every other fix sits behind "List every fix". With none closed yet it says so calmly, with no number.
+ */
+export function LiveFixesView({ feed, all, complete, updating, loading, failed }: LiveFixesState) {
   const [listOpen, setListOpen] = useState(false);
-  const isLive = live(feed);
+  const closed = closedLoopCount(feed, all);
+  const hasLoop = Boolean(feed && closed > 0);
+  const top = stripRows(all);
+  const shown = new Set(top.map((f) => f.id));
+  const rest = all.filter((f) => !shown.has(f.id));
 
   return (
     <section id="live-fixes" aria-labelledby="fixes-h" className="since wrap">
       <h2 id="fixes-h" className="since-h">
-        {isLive ? (
+        {feed && hasLoop ? (
           <>
-            {updating ? "Last known: " : null}<span className="font-mono tabular-nums">{feed.fixed}</span> fixed since {shortDate(feed.since ?? feed.checkedAt)}.
+            {updating ? "Last known: " : null}<span className="font-mono tabular-nums">{closed}</span> loops closed since {shortDate(feed.since ?? feed.checkedAt)}.
           </>
         ) : (
           "Live fixes"
         )}
       </h2>
-      {failed ? <p className="since-sub" role="status">Could not load fixes. Retrying.</p> : isLive && feed.medianMinutes !== null ? <p className="since-sub">Half were fixed within {took(feed.medianMinutes)}.{feed.loopClosed ? <> <span className="font-mono tabular-nums">{feed.loopClosed}</span> had an agent on it and a live check.</> : null}{loading ? " Updating." : null}</p> : loading ? <p className="since-sub">Updating.</p> : feed && !isLive ? <p className="since-sub">No public fixes yet.</p> : <p className="since-sub" aria-hidden>&nbsp;</p>}
-      {isLive && all.some((f) => f.agent || f.checked) ? (
+      {failed ? (
+        <p className="since-sub" role="status">Could not load fixes. Retrying.</p>
+      ) : feed && hasLoop ? (
+        <p className="since-sub">Newest closed loops are below. <span className="font-mono tabular-nums">{feed.fixed}</span> fixes in all.{loading ? " Updating." : null}</p>
+      ) : loading && !feed ? (
+        <p className="since-sub">Updating.</p>
+      ) : feed ? (
+        <p className="since-sub" data-empty>Nothing to show yet. A fix shows here once an agent gets the alert and a live check confirms it.</p>
+      ) : (
+        <p className="since-sub" aria-hidden>&nbsp;</p>
+      )}
+      {hasLoop ? (
         <p className="fix-legend">
           <span><span className="leg leg-agent" aria-hidden />agent got it</span>
           <span><span className="leg leg-checked" aria-hidden />checked live</span>
         </p>
       ) : null}
       <div aria-busy={loading} className="mt-12 min-[821px]:mt-14">
-        {isLive ? (
+        {feed && (top.length > 0 || rest.length > 0) ? (
           <>
-            <ol className="fix-list" aria-label="Latest fixes, newest at the top">
-              {all.slice(0, LATEST).map((fix) => (
-                <FixRow key={fix.id} fix={fix} />
-              ))}
-            </ol>
-            {all.length > LATEST ? (
+            {top.length ? (
+              <ol className="fix-list" aria-label="Newest closed loops">
+                {top.map((fix) => (
+                  <FixRow key={fix.id} fix={fix} />
+                ))}
+              </ol>
+            ) : null}
+            {rest.length ? (
               <>
                 <button
                   type="button"
@@ -256,8 +293,8 @@ export function LiveFixes() {
                     <path d="M2 3.5 5 6.5 8 3.5" fill="none" stroke="currentColor" strokeWidth="1.2" />
                   </svg>
                 </button>
-                <ol id="fix-list" hidden={!listOpen} className="fix-list" aria-label="Earlier fixes" start={LATEST + 1}>
-                  {all.slice(LATEST).map((fix) => (
+                <ol id="fix-list" hidden={!listOpen} className="fix-list" aria-label="Every other fix">
+                  {rest.map((fix) => (
                     <FixRow key={fix.id} fix={fix} />
                   ))}
                 </ol>
@@ -274,4 +311,9 @@ export function LiveFixes() {
       </div>
     </section>
   );
+}
+
+/** Section two of the homepage, from the live feed. */
+export function LiveFixes() {
+  return <LiveFixesView {...useFeed()} />;
 }
