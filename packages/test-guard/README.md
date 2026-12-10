@@ -8,7 +8,7 @@ A free GitHub Action that fails a pull request when it weakens the tests that ju
 
 1. A deleted test file (`*.test.*`, `*.spec.*`, `test_*.py`, `*_test.go`, `test/`, `tests/`).
 2. Fewer test cases in a file (`it(`, `test(`, `def test_`, `func Test`). A rename that keeps the same cases passes.
-3. A new `.skip`, `.only`, `xit`, `xdescribe`, `it.todo`, `@pytest.mark.skip` or `t.Skip`.
+3. A new `.skip`, `.only`, `xit`, `xdescribe`, `it.todo`, `@pytest.mark.skip` or `t.Skip`. In JS and TS files, text that appears only inside a string, template text, JSX text, regex literal or comment is quoted, not a call. The file is parsed once with the vendored @babel/parser (`vendor/babel-parser`); if it does not parse, the 10 s budget is spent, or a real skip call touches the line, the finding counts. Rollout: with `TEST_GUARD_SKIP_SCAN` unset (log mode) such lines are still reported, each with an "ignored after rollout" note. Set `TEST_GUARD_SKIP_SCAN=apply` to stop counting them. Real calls always fire, even in a file that also quotes one.
 4. A lowered coverage threshold: vitest or jest config, `.nycrc`, `fail_under`, `--cov-fail-under`.
 5. A CI test step removed, or a job or step that runs tests newly set to `continue-on-error: true`, in `.github/workflows/*.yml`. Workflow files are parsed as YAML.
 
@@ -33,7 +33,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: banana-intelligence-dot-ai/spookyparticles/packages/test-guard@5ec2e34ff09f75237badbe5c3ccefc5d2cce7a41
+      - uses: banana-intelligence-dot-ai/spookyparticles/packages/test-guard@__PUBLISHED_SHA__
 ```
 
 Pin the full commit sha, not a branch. `fetch-depth: 0` is needed so the base and head commits are both present. Use `pull_request`, never `pull_request_target`. The runner needs Node 20 or newer, which `ubuntu-latest` has.

@@ -7,6 +7,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import { createRequire } from "node:module";
 import { pathToFileURL } from "node:url";
+import { analyze as analyzeJs, quotedReason } from "./quoted-skips.mjs";
 
 const YAML = createRequire(import.meta.url)("./vendor/yaml");
 
@@ -58,14 +59,50 @@ export function countCases(text) {
 
 const SKIP =
   /\b(?:describe|it|test|context|suite|specify)(?:\.\w+)*\.(?:skip|only)\b|\b(?:xit|xdescribe|xtest)\s*\(|\b(?:it|test)\.todo\b|@pytest\.mark\.skip\b|\bt\.Skip(?:f|Now)?\s*\(/;
-const skipLines = (text) => {
+// Rollout flag for the string-literal and comment rule. Anything but "apply" is log mode: every
+// finding is reported as before, and each one the new rule would drop also gets an
+// "ignored after rollout" line. "apply" drops them.
+const applyScan = () => process.env.TEST_GUARD_SKIP_SCAN === "apply";
+const SKIP_G = new RegExp(SKIP.source, "g");
+
+// Skip lines of one file: [{ line, ignored }]. `ignored` is null, or why the new rule drops the
+// line: every skip match on it sits inside a string literal or a comment (JS and TS files only).
+const classifySkipLines = (text, path) => {
   const out = [];
+  let info; // parsed once per file, and only when a line needs it
+  let offset = 0;
   text.split("\n").forEach((line, i) => {
     const t = line.trim();
-    if (t && !isCommentLine(t) && SKIP.test(line)) out.push(i + 1);
+    const start = offset;
+    offset += line.length + 1;
+    if (!t || isCommentLine(t) || !SKIP.test(line)) return;
+    if (info === undefined) info = analyzeJs(text, path, SKIP);
+    let ignored = null;
+    // Ignorable only if the file parsed, no real skip call touches this line, and every marker
+    // on it sits inside a string, template text, JSX text, regex literal or comment.
+    if (info && !info.realHas(i + 1)) {
+      const why = [...line.matchAll(SKIP_G)].map((m) => quotedReason(info, start + m.index, start + m.index + m[0].length));
+      if (why.length && why.every(Boolean)) ignored = why[0];
+    }
+    out.push({ line: i + 1, ignored });
   });
   return out;
 };
+// One classification per file text: every caller reuses it, so a big file is never scanned twice.
+const skipCache = new Map();
+const skipInfo = (text, path) => {
+  const key = `${path}\0${text}`;
+  let hit = skipCache.get(key);
+  if (!hit) {
+    const list = classifySkipLines(text, path);
+    hit = { list, byLine: new Map(list.map((x) => [x.line, x.ignored])) };
+    skipCache.set(key, hit);
+  }
+  return hit;
+};
+const skipLines = (text, path) => skipInfo(text, path).list;
+// What counts as a skip right now: everything in log mode, only real calls in apply mode.
+const countedSkips = (text, path) => skipLines(text, path).filter((s) => !(applyScan() && s.ignored));
 
 export function thresholds(text, path) {
   const out = new Map();
@@ -254,6 +291,14 @@ function main() {
     if (!seen.has(k)) { seen.add(k); findings.push({ kind, file, line: Math.max(1, line | 0), detail, codePath }); }
   };
 
+  // Log mode only: a finding the new rule would drop gets its own line saying why.
+  const ignoredNotes = [];
+  const noteIgnored = (file, ln, byLine) => {
+    if (applyScan()) return;
+    const why = byLine.get(ln);
+    if (why) ignoredNotes.push({ file, line: ln, why });
+  };
+
   for (const { st, oldP, newP } of readDiff(base, head)) {
     const file = newP ?? oldP;
     const oldTest = oldP && isTestFile(oldP);
@@ -270,15 +315,23 @@ function main() {
         const h = hs.find((x) => x.oldN > 0);
         add("Fewer test cases", file, h ? h.start : 1, `${after} test case(s), was ${before}`);
       }
-      const oldSkips = skipLines(oldText).length;
-      const nowSkips = skipLines(newText);
+      const oldSkips = countedSkips(oldText, oldP).length;
+      const newInfo = skipInfo(newText, newP);
+      const nowSkips = countedSkips(newText, newP).map((s) => s.line);
       if (nowSkips.length > oldSkips) {
         const inAdded = nowSkips.filter((ln) => hs.some((h) => h.newN > 0 && ln >= h.start && ln < h.start + h.newN));
-        for (const ln of (inAdded.length ? inAdded : nowSkips.slice(-(nowSkips.length - oldSkips)))) add("New skip", file, ln, "a test is skipped, focused or marked todo");
+        for (const ln of (inAdded.length ? inAdded : nowSkips.slice(-(nowSkips.length - oldSkips)))) {
+          add("New skip", file, ln, "a test is skipped, focused or marked todo");
+          noteIgnored(file, ln, newInfo.byLine);
+        }
       }
     } else if (newTest && st === "A") {
-      const nowSkips = skipLines(show(head, newP));
-      for (const ln of nowSkips) add("New skip", file, ln, "a new test is skipped, focused or marked todo");
+      const addedText = show(head, newP);
+      const addedInfo = skipInfo(addedText, newP);
+      for (const { line: ln } of countedSkips(addedText, newP)) {
+        add("New skip", file, ln, "a new test is skipped, focused or marked todo");
+        noteIgnored(file, ln, addedInfo.byLine);
+      }
     }
 
     if (oldP === WF_SELF || newP === WF_SELF)
@@ -308,6 +361,9 @@ function main() {
   for (const f of findings)
     console.log(`::${level} file=${escProp(f.file)},line=${f.line},title=${escProp(f.kind)}::${escData(`${f.kind}: ${f.detail}${f.codePath ? ` ${f.codePath}` : ""}`)}`);
 
+  for (const x of ignoredNotes)
+    console.log(`::notice file=${escProp(x.file)},line=${x.line},title=${escProp("New skip")}::${escData(`ignored after rollout: inside a ${x.why}`)}`);
+
   const lines = ["## Test guard", ""];
   if (!findings.length) lines.push("No test weakening found.");
   else {
@@ -315,6 +371,7 @@ function main() {
     if (allowed) lines.push(`Allowed with \`test-guard: allow\`. Reason: \`${md(reason)}\``, "");
     lines.push("| Kind | File | Line | Detail |", "|---|---|---|---|");
     for (const f of findings) lines.push(`| ${md(f.kind)} | \`${md(f.file)}\` | ${f.line} | ${md(f.detail)}${f.codePath ? ` ${span(f.codePath)}` : ""} |`);
+    for (const x of ignoredNotes) lines.push("", `\`${md(x.file)}\` line ${x.line}: ignored after rollout: inside a ${x.why}`);
     if (!allowed) lines.push("", "To accept this on purpose, add a line to the PR description: `test-guard: allow <reason>`.");
   }
   const text = lines.join("\n") + "\n";
