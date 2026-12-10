@@ -37,6 +37,8 @@ const nextConfig: NextConfig = {
     return [
       { source: "/app/today", destination: "/app", permanent: false },
       { source: "/app/connections", destination: "/app/settings", permanent: false },
+      // People type /setup after reading "fetch /setup.md". 308 keeps the method; /setup/ folds to /setup first.
+      { source: "/setup", destination: "/setup.md", permanent: true },
     ];
   },
   // Each docs page also answers at /docs/<slug>.md as plain Markdown, for agents.

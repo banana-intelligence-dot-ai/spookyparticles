@@ -17,7 +17,7 @@ API discovery is at \`/openapi.json\`, and MCP server discovery is at \`/.well-k
 The same fixes come as an RSS 2.0 feed at \`/fixes.xml\`: the latest 50, anonymized, no key.
 
 ## Start
-- Sign in with Vercel. Accounts made before 10 November 2026 can still use GitHub or Google.
+- Sign in with GitHub, Vercel or Google, in that order on the sign-in page. Signing in doesn't connect anything: connecting Vercel or installing the GitHub App is a separate step the person clicks.
 - Connect Vercel through its integration or with a pasted read token. Connect GitHub through the Spooky GitHub App. It reads repos, deploys and Actions runs; its one write is starting the fix workflow in repos where you added it.
 - The Vercel integration uses Vercel's read scopes and lets you choose projects. It lists schedules but cannot watch their runs alone.
 - Vercel cannot make a pasted token read-only. Spooky Particles enforces read-only access in code with GET requests and one read-only request history query.
