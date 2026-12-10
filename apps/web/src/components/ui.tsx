@@ -83,9 +83,14 @@ const button =
 /** Ink on the page color. */
 const inkButton = `${button} bg-fg text-bg hover:bg-fg/90`;
 
+/** `is-primary` is the hook the first-screen e2e counts: one per screen. */
+const primaryTone = "is-primary bg-accent text-accent-ink hover:brightness-110";
+
 export const buttonStyles = {
   /** Moves the user forward (install, connect). The accent marks progress, never a repair. */
-  primary: `${button} bg-accent text-accent-ink hover:brightness-110`,
+  primary: `${button} ${primaryTone}`,
+  /** The primary's colors alone, for a control with its own size. */
+  primaryTone,
   /** Repairs something (reconnect, fix an install). Ink, so green keeps meaning "healthy". */
   repair: inkButton,
   /** The landing page's sign-in: ink, so the hero's green stays a status light. */

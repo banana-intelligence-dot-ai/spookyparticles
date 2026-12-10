@@ -18,6 +18,7 @@ import { type Connection, isRunning } from "./connection-model";
 import { agentButton, CopyForAgent } from "./copy-for-agent";
 import { absoluteTime } from "./data-model";
 import { MarketingAsk } from "./marketing-emails";
+import { AgentBanner } from "./agent-banner";
 import { AGENT_START, arrivalCheckKind, Onboarding, onboardingComplete, type CheckKind } from "./onboarding";
 import { Pair, pairLength } from "./pair";
 import { ago, projectHref } from "./project-model";
@@ -36,13 +37,13 @@ export type NowActions = {
 
 const err = (r: { ok: boolean; error?: string }) => (r.ok ? null : (r.error ?? "That didn't save. Try again."));
 
-/** `firstRef` and `hasJobs` are read on the server (page.tsx): the link tag they arrived with, and whether a watched, non-retired job exists. */
-export function NowView({ firstRef = null, hasJobs = false, installUrl = null }: { firstRef?: string | null; hasJobs?: boolean; installUrl?: string | null }) {
+/** `firstRef` and `hasJobs` are read on the server (page.tsx): the link tag or landing path they arrived with, and whether a watched, non-retired job exists. */
+export function NowView({ firstRef = null, firstPath = null, hasJobs = false, installUrl = null, signedInWithVercel = false }: { firstRef?: string | null; firstPath?: string | null; hasJobs?: boolean; installUrl?: string | null; signedInWithVercel?: boolean }) {
   const params = useSearchParams();
   const router = useRouter();
   // On the very first load the tag is saved a moment after render: read it again once the signed_in touch lands.
   useEffect(() => {
-    if (firstRef || hasJobs) return;
+    if (firstRef || firstPath || hasJobs) return;
     let live = true;
     void signedInSaved().then((hadTag) => {
       if (live && hadTag) router.refresh();
@@ -50,7 +51,7 @@ export function NowView({ firstRef = null, hasJobs = false, installUrl = null }:
     return () => {
       live = false;
     };
-  }, [firstRef, hasJobs, router]);
+  }, [firstRef, firstPath, hasJobs, router]);
   const conns = useApi<{ connections: Connection[] }>("/api/v1/connections", {
     pollMs: (d) => (d?.connections.some((c) => isRunning(c.sync)) ? 5000 : null),
   });
@@ -93,9 +94,11 @@ export function NowView({ firstRef = null, hasJobs = false, installUrl = null }:
       now={now ?? 0}
       actions={actions}
       ask={<MarketingAsk />}
-      goal={hasJobs ? null : arrivalCheckKind(firstRef)}
+      goal={hasJobs ? null : arrivalCheckKind(firstRef, firstPath)}
       hasJobs={hasJobs}
       installUrl={installUrl}
+      signedInWithVercel={signedInWithVercel}
+      banner={(demoted) => <AgentBanner inNow demoted={demoted} />}
     />
   );
 }
@@ -139,6 +142,8 @@ export function NowScreen({
   goal = null,
   hasJobs = false,
   installUrl = null,
+  signedInWithVercel = false,
+  banner: bannerFor,
 }: {
   ready: boolean;
   connectionsReady: boolean;
@@ -155,6 +160,10 @@ export function NowScreen({
   /** A watched job that is not retired: setup is done with one, whatever the host (#90). */
   hasJobs?: boolean;
   installUrl?: string | null;
+  /** They signed in with Vercel (the account row). Sign-in alone makes no connection, so this asks for one. */
+  signedInWithVercel?: boolean;
+  /** The agent banner, drawn here so it can sit under the goal and Setup; the flag says to draw it secondary. */
+  banner?: (demoted: boolean) => React.ReactNode;
 }) {
   // Items the owner just cleared stay on screen, at the top, until they leave or undo.
   const [done, setDone] = useState<Record<string, Done>>({});
@@ -187,7 +196,13 @@ export function NowScreen({
   const s = report?.summary;
   const setup = ready && !onboardingComplete(connections, hasJobs ? 1 : 0);
   const empty = Boolean(s && nowIsEmpty(s));
-  const onboarding = <Onboarding connections={connections} params={params} now={now} agents={s ? s.agents : null} goal={goal} />;
+  // A Vercel sign-in with no live Vercel connection: Setup row 1 says so and takes the primary button (B16).
+  const vercelRow = connectionsReady && signedInWithVercel && !connections.some((c) => c.provider === "vercel" && c.status === "active");
+  const onboarding = <Onboarding connections={connections} params={params} now={now} agents={s ? s.agents : null} goal={goal} vercelSignIn={vercelRow} />;
+  // One primary on the first screen: the goal, then the Vercel row, then Connect with an agent.
+  const leads = setup && goal ? "goal" : setup && vercelRow ? "vercel" : "agent";
+  const setupFirst = setup && empty && leads !== "agent";
+  const banner = bannerFor ? bannerFor(leads !== "agent") : null;
   const lead = s ? nowLead(s) : null;
   const held = Object.values(done);
   const [first, ...queue] = (report?.onYou ?? []).filter((i) => !done[i.id]);
@@ -199,17 +214,19 @@ export function NowScreen({
   return (
     <>
       <h1 className="sr-only">Now</h1>
-      {connectionsReady && installUrl && !connections.some((c) => c.provider === "vercel") ? (
+      {setupFirst ? onboarding : null}
+      {banner}
+      {connectionsReady && installUrl && !vercelRow && !connections.some((c) => c.provider === "vercel") ? (
         <section className="mb-8 rounded-2xl border border-line-2 bg-raised p-5 sm:p-6">
           <h2 className="text-[20px] font-medium text-fg">Watch your Vercel crons</h2>
           <p className="mt-2 text-[14px] text-fg-2">Install Spooky on Vercel and every cron is watched.</p>
-          <a href={installUrl} className={`mt-5 ${buttonStyles.primary}`}>Install on Vercel</a>
+          <a href={installUrl} className={`mt-5 ${buttonStyles.secondary}`}>Install on Vercel</a>
         </section>
       ) : null}
       {connectionsReady && connections.some((c) => c.provider === "vercel" && c.status === "active") ? <VercelCrons /> : null}
       {error ? <ErrorLine message={error} /> : null}
       {!ready && !error ? <p className="text-[16px] text-fg-2">Loading…</p> : null}
-      {setup && empty ? onboarding : null}
+      {setup && empty && !setupFirst ? onboarding : null}
       {ready && empty && ask ? <div className="mt-12">{ask}</div> : null}
 
       {ready && report && s && lead && !empty ? (

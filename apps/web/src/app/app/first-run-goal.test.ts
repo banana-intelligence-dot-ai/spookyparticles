@@ -37,7 +37,7 @@ vi.mock("@/lib/analytics/client", async (original) => ({
 }));
 // The server read: one signed-in user, a user_refs table and the check-in jobs, no database.
 type JobRow = { status: string; source: string; evidenceState: string | null };
-const db = vi.hoisted(() => ({ refs: [] as { ref: string }[], jobs: [] as JobRow[] }));
+const db = vi.hoisted(() => ({ refs: [] as { ref: string | null; landingPath?: string | null }[], jobs: [] as JobRow[] }));
 vi.mock("next/headers", () => ({ headers: async () => new Headers() }));
 vi.mock("@/lib/auth", () => ({ getAuth: () => ({ api: { getSession: async () => ({ user: { id: "u-1" } }) } }) }));
 vi.mock("@/db", async () => {
@@ -47,7 +47,7 @@ vi.mock("@/db", async () => {
       from: (table: unknown) => ({
         where: () =>
           table === schema.userRefs
-            ? { limit: async () => db.refs.map((r) => ({ userId: "u-1", ref: r.ref, utmSource: null, utmCampaign: null, landingPath: null })) }
+            ? { limit: async () => db.refs.map((r) => ({ userId: "u-1", ref: r.ref, utmSource: null, utmCampaign: null, landingPath: r.landingPath ?? null })) }
             : Promise.resolve(db.jobs),
       }),
     }),
@@ -78,6 +78,15 @@ describe("arrival tag to check kind", () => {
     expect(arrivalCheckKind("seo-spooky-monitor-webhook-handler")).toBeNull();
     expect(arrivalCheckKind("hn")).toBeNull();
     expect(arrivalCheckKind(null)).toBeNull();
+  });
+  it("with no ref, falls back to the landing path by the same words", () => {
+    expect(arrivalCheckKind(null, "/monitor-json-endpoint")).toBe("json");
+    expect(arrivalCheckKind(null, "/rss-feed-monitor")).toBe("feed");
+    expect(arrivalCheckKind(null, "/feed-check")).toBe("feed");
+    expect(arrivalCheckKind(null, "/vercel-uptime-monitoring")).toBe("page");
+    expect(arrivalCheckKind(null, "/")).toBeNull();
+    expect(arrivalCheckKind("seo-spooky-feed-check", "/monitor-json-endpoint")).toBe("feed");
+    expect(arrivalCheckKind("hn", "/monitor-json-endpoint")).toBeNull();
   });
 });
 
@@ -175,6 +184,14 @@ describe("/app/page.tsx reads the arrival tag on the server", () => {
   it("a user_refs row with a JSON check page tag passes goal json to the card", async () => {
     db.refs = [{ ref: "seo-spooky-monitor-json-endpoint" }];
     expect(await serverGoal()).toBe("json");
+  });
+  it("an untagged visit's landing path names the check: /monitor-json-endpoint passes json", async () => {
+    db.refs = [{ ref: null, landingPath: "/monitor-json-endpoint" }];
+    expect(await serverGoal()).toBe("json");
+  });
+  it("a tagged seo ref still wins over the landing path", async () => {
+    db.refs = [{ ref: "seo-spooky-feed-check", landingPath: "/monitor-json-endpoint" }];
+    expect(await serverGoal()).toBe("feed");
   });
   it("with no user_refs row it passes null", async () => {
     expect(await serverGoal()).toBeNull();

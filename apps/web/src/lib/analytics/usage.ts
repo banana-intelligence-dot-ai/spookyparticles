@@ -51,9 +51,9 @@ export async function recordUsage(input: { event: string; userId?: string | null
   }
 }
 
-/** Remember the first tag a person arrived with. Later arrivals never overwrite it. */
+/** Remember the first tag, or failing that the landing path, a person arrived with. Later arrivals never overwrite it. */
 export async function rememberArrival(userId: string, a: Arrival): Promise<void> {
-  if (!a.ref && !a.utmSource && !a.utmCampaign) return;
+  if (!a.ref && !a.utmSource && !a.utmCampaign && !a.path) return;
   try {
     await getDb()
       .insert(schema.userRefs)

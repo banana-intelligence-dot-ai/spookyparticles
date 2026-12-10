@@ -114,7 +114,8 @@ export function useSignedInTouch() {
     } catch {
       /* fine */
     }
-    const hadTag = Boolean(readArrival().ref);
+    const arrival = readArrival();
+    const hadTag = Boolean(arrival.ref || arrival.path);
     void touch("signed_in", { provider: readLastSignIn() }, true).then(() => savedSignal().resolve(hadTag));
   }, [isPending, session]);
 }

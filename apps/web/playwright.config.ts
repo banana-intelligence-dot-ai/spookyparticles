@@ -24,6 +24,11 @@ const appEnv: Record<string, string> = {
   GOOGLE_CLIENT_SECRET: "e2e-google-placeholder",
   VERCEL_APP_CLIENT_ID: "e2e-vercel-client",
   VERCEL_APP_CLIENT_SECRET: "e2e-vercel-placeholder",
+  // Throwaway test values, never real ones: they only make vercelIntegrationConfig() truthy so the
+  // "Connect Vercel" card renders (B15). Nothing here reaches Vercel.
+  VERCEL_INTEGRATION_SLUG: "e2e-fake-integration",
+  VERCEL_INTEGRATION_CLIENT_ID: "e2e-fake-integration-client",
+  VERCEL_INTEGRATION_CLIENT_SECRET: "e2e-fake-integration-placeholder",
 };
 
 export default defineConfig({

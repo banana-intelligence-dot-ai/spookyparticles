@@ -3,6 +3,7 @@
  * lands on /app, sees the setup card, and has a users row with no connections. Signing in again as
  * the same person reuses that account. The provider is the fake OAuth server in e2e/harness.ts.
  */
+import { mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { neonConfig, Pool } from "@neondatabase/serverless";
 import { E2E } from "./ports";
@@ -16,12 +17,12 @@ test.afterAll(() => pool.end());
 
 type Provider = "github" | "google";
 const run = Date.now().toString().slice(-9);
-const person = (provider: Provider) => ({
+const person = (provider: Provider, tag = "") => ({
   provider,
-  id: provider === "github" ? `7${run}` : `10${run}`,
-  login: `fresh-${provider}-${run}`,
-  name: `Fresh ${provider} ${run}`,
-  email: `fresh-${provider}-${run}@e2e.spookyparticles.test`,
+  id: provider === "github" ? `7${tag === "" ? "" : tag === "arrival" ? 8 : 9}${run}` : `10${run}`,
+  login: `fresh-${provider}${tag}-${run}`,
+  name: `Fresh ${provider}${tag} ${run}`,
+  email: `fresh-${provider}${tag}-${run}@e2e.spookyparticles.test`,
 });
 
 async function queue(who: ReturnType<typeof person>) {
@@ -92,3 +93,70 @@ for (const provider of ["github", "google"] as const) {
     await second.close();
   });
 }
+
+// The two signed-in first screens, proven and photographed. The PNGs go to e2e/shots (git-ignored) and the
+// workflow uploads them as the `onboarding-shots` artifact.
+const SHOTS = `${process.cwd()}/e2e/shots/`; // playwright runs from apps/web
+async function shoot(page: Page, name: string) {
+  mkdirSync(SHOTS, { recursive: true });
+  for (const [w, h] of [[390, 844], [1440, 900]] as const) {
+    await page.setViewportSize({ width: w, height: h });
+    await page.screenshot({ path: `${SHOTS}${name}-${w}x${h}.png` });
+  }
+}
+
+test("B14: arriving on /monitor-json-endpoint, then signing in, shows the JSON goal at /app", async ({ browser }) => {
+  const who = person("github", "arrival");
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  // No query string: the landing path alone is the arrival.
+  await page.goto("/monitor-json-endpoint");
+  await expect.poll(() => page.evaluate(() => window.sessionStorage.getItem("sp.arrival"))).toContain("/monitor-json-endpoint");
+  await queue(who);
+  await signIn(page, "github");
+  const goal = page.getByText("You came to watch a JSON endpoint.");
+  await expect(goal).toBeVisible({ timeout: 20_000 });
+  // B16: on a phone the goal is on the first screen without scrolling, and its button is the only primary.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.getByRole("button", { name: "Have your agent do it" })).toBeVisible();
+  const box = await goal.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y).toBeGreaterThanOrEqual(0);
+  expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+  expect(await page.evaluate(() => window.scrollY)).toBe(0);
+  await expect(page.locator(".is-primary:visible")).toHaveCount(1);
+  await expect(page.locator(".is-primary:visible")).toHaveText("Have your agent do it");
+  await shoot(page, "arrival-json-goal");
+  await ctx.close();
+});
+
+test("B16: a Vercel sign-in with no Vercel connection puts Connect Vercel in Setup row 1, as the one primary", async ({ browser }) => {
+  const who = person("github", "vercel");
+  const ctx = await browser.newContext();
+  const page = await ctx.newPage();
+  await queue(who);
+  await signIn(page, "github");
+  // The fake server cannot be Vercel's sign-in, so record this account's provider as vercel directly. No
+  // connection row exists, which is the case the row is for.
+  const changed = await pool.query(`update account set provider_id = 'vercel' where user_id in (select id from "user" where email = $1)`, [who.email]);
+  expect(changed.rowCount).toBe(1);
+  expect((await rows(who.email)).connections).toBe(0);
+  await page.reload();
+  const line = page.getByText("Signing in with Vercel doesn't link your projects. Connect it and Spooky finds your crons.");
+  await expect(line).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByRole("heading", { name: "Connect Vercel to find your crons" })).toHaveCount(0);
+  await page.setViewportSize({ width: 390, height: 844 });
+  const connect = page.getByRole("link", { name: "Connect Vercel", exact: true });
+  await expect(connect).toBeVisible();
+  const row = page.getByRole("heading", { name: "Connect a host" });
+  for (const el of [row, line, connect]) {
+    const box = await el.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+  }
+  await expect(page.locator(".is-primary:visible")).toHaveCount(1);
+  await expect(connect).toHaveClass(/\bis-primary\b/);
+  await shoot(page, "connect-vercel-card");
+  await ctx.close();
+});

@@ -31,3 +31,4 @@ __pycache__/
 # Playwright e2e output (apps/web/e2e)
 test-results/
 playwright-report/
+apps/web/e2e/shots/

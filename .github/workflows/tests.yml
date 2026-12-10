@@ -40,6 +40,15 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # Full history, so the pre-review step can diff the PR against its base branch.
+          fetch-depth: 0
+      - name: Pre-review (log-only)
+        # Internal tooling: scripts/public-excluded.txt keeps prereview out of the public mirror, so skip where it's absent.
+        if: github.event_name == 'pull_request' && hashFiles('scripts/prereview.mjs') != ''
+        continue-on-error: true
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: bash scripts/prereview.sh "origin/$BASE_REF"
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -68,6 +77,9 @@ jobs:
         run: sh packages/test-guard/test.sh
       - name: CI minutes estimate test
         run: sh scripts/ci-minutes/test.sh
+      - name: Pre-review script test
+        if: hashFiles('scripts/prereview.mjs') != ''
+        run: node --test scripts/prereview.test.mjs
   # #109: a brand-new person signs in (GitHub, then Google) through Better Auth's real callback against a
   # fake OAuth server and a throwaway Postgres, and lands on the setup card. apps/web/e2e/new-user.spec.ts.
   # Runs only when a path it covers changes, on push and pull request alike. Log-only until 5 green runs.
@@ -103,7 +115,7 @@ jobs:
             echo "Cannot diff $RANGE; running."; echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
           fi
           # Sign-in code, plus the files that decide how the e2e builds and runs.
-          if grep -E '^(apps/web/(src/lib/auth|src/app/api/auth/|src/app/sign-in|src/app/app/setup|src/instrumentation|src/proxy\.ts|src/db/|src/app/app/(layout|page|onboarding)\.tsx|src/lib/setup-status\.ts|e2e/|playwright\.config\.ts|package\.json|drizzle/|next\.config\.ts)|package-lock\.json|\.github/workflows/tests\.yml)' "$RUNNER_TEMP/changed.txt"; then
+          if grep -E '^(apps/web/(src/lib/auth|src/app/api/auth/|src/app/sign-in|src/app/app/setup|src/instrumentation|src/proxy\.ts|src/db/|src/app/app/(layout|page|onboarding|now-view)\.tsx|src/lib/analytics/|src/lib/setup-status\.ts|e2e/|playwright\.config\.ts|package\.json|drizzle/|next\.config\.ts)|package-lock\.json|\.github/workflows/tests\.yml)' "$RUNNER_TEMP/changed.txt"; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
             echo "No sign-in paths changed; skipping."
@@ -126,3 +138,11 @@ jobs:
         env:
           E2E_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/spooky_e2e
         run: npm run e2e -- --trace off
+      - if: always() && steps.paths.outputs.run == 'true'
+        name: Upload onboarding screenshots
+        uses: actions/upload-artifact@v4
+        with:
+          name: onboarding-shots
+          path: apps/web/e2e/shots/*.png
+          retention-days: 7
+          if-no-files-found: ignore

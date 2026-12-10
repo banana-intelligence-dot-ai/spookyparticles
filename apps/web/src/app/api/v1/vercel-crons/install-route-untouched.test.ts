@@ -14,6 +14,6 @@ it("the install and callback routes do not import or mention the crons offer", (
   const routes = files(join(process.cwd(), "src/app/api/connect/vercel")).filter((f) => !f.endsWith("install-route-untouched.test.ts"));
   expect(routes.length).toBeGreaterThan(0);
   for (const file of [...routes, join(process.cwd(), "src/lib/vercel-install-checkins.ts"), join(process.cwd(), "src/lib/connection-resync.ts")]) {
-    expect(readFileSync(file, "utf8"), file).not.toMatch(/vercel-crons-offer|vercel-crons-card|watchFoundCrons|findUnwatchedCrons/);
+    expect(readFileSync(file, "utf8"), file).not.toMatch(/vercel-crons-offer|vercel-crons-card|watchFoundCrons|findUnwatchedCrons|connect-vercel-card|connectVercel|signedInWithVercel/);
   }
 });

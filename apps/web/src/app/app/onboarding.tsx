@@ -39,13 +39,21 @@ export function onboardingComplete(list: Connection[], jobs = 0): boolean {
 /** The check a new sign-up came for, read from the link tag they first arrived with. */
 export type CheckKind = "json" | "feed" | "page";
 
-/** Only a check page's tag (seo-...) names a kind; anything else names nothing. */
-export function arrivalCheckKind(ref: string | null | undefined): CheckKind | null {
-  if (!ref || !ref.startsWith("seo-")) return null;
-  if (ref.includes("json")) return "json";
-  if (ref.includes("feed") || ref.includes("rss")) return "feed";
-  if (ref.includes("page") || ref.includes("link") || ref.includes("uptime")) return "page";
+function kindFromWords(words: string): CheckKind | null {
+  if (words.includes("json")) return "json";
+  if (words.includes("feed") || words.includes("rss")) return "feed";
+  if (words.includes("page") || words.includes("link") || words.includes("uptime")) return "page";
   return null;
+}
+
+/**
+ * A check page's tag (seo-...) names a kind; any other tag names nothing. With no tag at all, the
+ * landing path (an untagged Google visit to /monitor-json-endpoint) names it by the same words.
+ */
+export function arrivalCheckKind(ref: string | null | undefined, landingPath?: string | null): CheckKind | null {
+  if (ref) return ref.startsWith("seo-") ? kindFromWords(ref) : null;
+  if (!landingPath || !landingPath.startsWith("/")) return null;
+  return kindFromWords(landingPath.toLowerCase());
 }
 
 const GOAL_WORDS: Record<CheckKind, string> = { json: "a JSON endpoint", feed: "a feed", page: "a page" };
@@ -168,7 +176,10 @@ const GITHUB_NOTICE: Record<string, string> = {
   confirm: "Add the GitHub account that made the install to finish. Signing in to it only proves the install is yours; the install then links on its own.",
 };
 
-export function Onboarding({ connections, params, now, agents = null, goal = null }: { connections: Connection[]; params: URLSearchParams; now: number; agents?: number | null; goal?: CheckKind | null }) {
+/** Row 1's line for a Vercel sign-in that has no live Vercel connection (B16). */
+export const VERCEL_SIGN_IN_NOTE = "Signing in with Vercel doesn't link your projects. Connect it and Spooky finds your crons.";
+
+export function Onboarding({ connections, params, now, agents = null, goal = null, vercelSignIn = false }: { connections: Connection[]; params: URLSearchParams; now: number; agents?: number | null; goal?: CheckKind | null; vercelSignIn?: boolean }) {
   const [linking, setLinking] = useState(false);
   const gh = live(connections, "github");
   const vc = live(connections, "vercel");
@@ -176,9 +187,10 @@ export function Onboarding({ connections, params, now, agents = null, goal = nul
   const vcState = stepState(connections, "vercel");
   const ghActive = gh.some((c) => c.status === "active");
   const vcActive = vc.some((c) => c.status === "active");
-  // Until an agent is connected, the banner above the page holds the one primary button (Connect with an agent),
-  // so these steps step back to secondary.
+  // One primary per first screen (B16): the goal's button, else this row for a Vercel sign-in, else the agent
+  // banner's while no agent is connected. This row is primary only when nothing above it is.
   const showAgent = agents === 0;
+  const rowPrimary = !goal && !vcActive && (vercelSignIn || !showAgent);
   // After any first sync, steps drop their per-account rows to one line; the accounts live in Settings.
   const compact = [...gh, ...vc].some(isSynced);
   const brief = (list: Connection[], full: string): ReactNode => {
@@ -230,7 +242,7 @@ export function Onboarding({ connections, params, now, agents = null, goal = nul
             <CopyForAgent
               prompt={goalPrompt(goal)}
               label="Have your agent do it"
-              button="font-medium bg-accent text-accent-ink hover:brightness-110"
+              button={`font-medium ${buttonStyles.primaryTone}`}
               className="shrink-0 sm:-my-1.5"
             >
               {goal === "json" ? (
@@ -245,11 +257,11 @@ export function Onboarding({ connections, params, now, agents = null, goal = nul
           <Step
             state={vcState}
             title="Connect a host"
-            note={brief(vc, "Vercel, read-only. Projects, deploys and schedules join the map.")}
+            note={brief(vc, vercelSignIn ? VERCEL_SIGN_IN_NOTE : "Vercel, read-only. Projects, deploys and schedules join the map.")}
             accounts={compact ? undefined : vc}
             now={now}
             action={
-              <Link href={VERCEL_START} className={vcActive ? buttonStyles.ghost : showAgent ? buttonStyles.secondary : buttonStyles.primary}>
+              <Link href={VERCEL_START} className={vcActive ? buttonStyles.ghost : rowPrimary ? buttonStyles.primary : buttonStyles.secondary}>
                 {vcActive ? "Add another" : "Connect Vercel"}
               </Link>
             }

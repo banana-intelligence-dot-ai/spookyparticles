@@ -4,7 +4,7 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build && seolint",
+    "build": "next build && node scripts/seolint-gate.mjs",
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

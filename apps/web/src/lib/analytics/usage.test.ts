@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { CLIENT_EVENTS, FUNNEL, cleanArrival, cleanRef, mergeDailyStats } from "./usage";
+import { describe, expect, it, vi } from "vitest";
+import { CLIENT_EVENTS, rememberArrival, FUNNEL, cleanArrival, cleanRef, mergeDailyStats } from "./usage";
 
 describe("cleanRef", () => {
   it("accepts valid link tags and rejects anything else", () => {
@@ -12,6 +12,31 @@ describe("cleanRef", () => {
     expect(cleanRef("<script>")).toBeNull();
     expect(cleanRef("x".repeat(41))).toBeNull();
     expect(cleanRef(undefined)).toBeNull();
+  });
+});
+
+const inserted = vi.hoisted(() => ({ rows: [] as unknown[] }));
+vi.mock("@/db", async () => {
+  const schema = await import("@/db/schema");
+  return { schema, getDb: () => ({ insert: () => ({ values: (v: unknown) => ({ onConflictDoNothing: async () => void inserted.rows.push(v) }) }) }) };
+});
+
+describe("rememberArrival", () => {
+  const none = { ref: null, utmSource: null, utmCampaign: null };
+  it("stores an untagged visitor's landing path", async () => {
+    inserted.rows = [];
+    await rememberArrival("u-1", { ...none, path: "/monitor-json-endpoint" });
+    expect(inserted.rows).toEqual([{ userId: "u-1", ref: null, utmSource: null, utmCampaign: null, landingPath: "/monitor-json-endpoint" }]);
+  });
+  it("stores nothing with no tag and no path", async () => {
+    inserted.rows = [];
+    await rememberArrival("u-1", { ...none, path: null });
+    expect(inserted.rows).toEqual([]);
+  });
+  it("keeps a tagged ref alongside the path", async () => {
+    inserted.rows = [];
+    await rememberArrival("u-1", { ...none, ref: "seo-x", path: "/a" });
+    expect(inserted.rows).toEqual([{ userId: "u-1", ref: "seo-x", utmSource: null, utmCampaign: null, landingPath: "/a" }]);
   });
 });
 

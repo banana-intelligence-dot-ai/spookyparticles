@@ -150,7 +150,7 @@ it("is listed in agents.md and llms.txt without em or en dashes (e)", async () =
 
 it("the homepage, which shows the public fix feed, links the feed with rel=alternate", () => {
   const page = readFileSync(new URL("../page.tsx", import.meta.url), "utf8");
-  expect(page).toContain('alternates: { types: { "application/rss+xml": "/fixes.xml" } }');
+  expect(page).toMatch(/alternates: \{[^}]*types: \{ "application\/rss\+xml": "\/fixes\.xml" \}/);
 });
 
 it("redirects any query string to the bare path with a 308 and reads no feed", async () => {
