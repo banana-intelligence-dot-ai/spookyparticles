@@ -128,14 +128,11 @@ function LeadCard({ lead, goal, vercelSignIn }: { lead: Lead; goal: CheckKind | 
     // The check they came for, while the account has no jobs. The agent does it first (D2); the form is the fallback.
     return (
       <div className={leadClass}>
-        <p className="min-w-0 text-[16px] leading-[1.3] font-medium text-balance text-fg">You came to watch {GOAL_WORDS[goal]}.</p>
-        <CopyForAgent prompt={goalPrompt(goal)} label="Have your agent do it" button={`font-medium ${buttonStyles.primaryTone}`} className="shrink-0">
-          {goal === "json" ? (
-            <Link href={`/app/jobs?add=${goal}`} className={soft}>
-              Or add it here
-            </Link>
-          ) : null}
-        </CopyForAgent>
+        <div className="min-w-0">
+          <h3 className="text-[16px] leading-[1.3] font-medium text-balance text-fg">You came to watch {GOAL_WORDS[goal]}.</h3>
+          <p className={noteClass}>Paste one line into your agent. It sets up the check and tells you what it watches.</p>
+        </div>
+        <CopyForAgent prompt={goalPrompt(goal)} label="Have your agent do it" button={`w-full justify-center font-medium sm:w-auto ${buttonStyles.primaryTone}`} className="w-full shrink-0 sm:w-auto" />
       </div>
     );
   }
@@ -189,6 +186,7 @@ export function Onboarding({
   goal = null,
   vercelSignIn = false,
   installUrl = null,
+  example = null,
 }: {
   connections: Connection[];
   params: URLSearchParams;
@@ -197,6 +195,8 @@ export function Onboarding({
   vercelSignIn?: boolean;
   /** The Vercel install link, when the integration is on and nothing from Vercel is connected. */
   installUrl?: string | null;
+  /** The Example row under the lead card, drawn on the server: only on a new account's first screen. */
+  example?: ReactNode;
 }) {
   const [linking, setLinking] = useState(false);
   const [open, setOpen] = useState(false);
@@ -237,6 +237,8 @@ export function Onboarding({
         <LeadCard lead={lead} goal={goal} vercelSignIn={vercelSignIn} />
       </LeadBoundary>
 
+      {example}
+
       {accounts.length ? (
         <ul aria-label="Connected accounts" className="mt-4 divide-y divide-line-1 border-t border-line-1">
           {accounts.map((c) => (
@@ -269,6 +271,13 @@ export function Onboarding({
               <Way title="Connect a host" note="Vercel, read-only. Projects, deploys and schedules join the map.">
                 <Link href={VERCEL_START} className={vcActive ? buttonStyles.ghost : buttonStyles.secondary}>
                   {vcActive ? "Add another" : "Connect Vercel"}
+                </Link>
+              </Way>
+            ) : null}
+            {lead === "goal" && goal === "json" ? (
+              <Way title="Add the JSON check here" note="Fill in the URL yourself instead of asking your agent.">
+                <Link href={`/app/jobs?add=${goal}`} className={buttonStyles.secondary}>
+                  Or add it here
                 </Link>
               </Way>
             ) : null}

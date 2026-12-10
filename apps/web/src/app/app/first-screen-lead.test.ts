@@ -13,6 +13,7 @@ vi.mock("next/link", () => ({ default: ({ children, href, className }: { childre
 vi.mock("@/lib/auth-client", () => ({ authClient: { linkSocial: async () => undefined, useSession: () => ({ data: null, isPending: true }) } }));
 
 const { NowScreen } = await import("./now-view");
+const { ExampleRow } = await import("./example-row");
 const { AgentBannerView } = await import("./agent-banner");
 const { arrivalCheckKind, leadFor } = await import("./onboarding");
 
@@ -30,6 +31,7 @@ const render = (o: { vercel?: boolean; goal?: unknown; connections?: Connection[
     createElement(NowScreen, {
       banner: (demoted: boolean) => createElement(AgentBannerView, { demoted }),
       ask: createElement("p", null, ASK),
+      example: createElement(ExampleRow),
       ready: true,
       connectionsReady: true,
       report,
@@ -116,7 +118,9 @@ describe("every old action is reachable in two clicks or fewer (T5)", () => {
         expect(count(html, old.find), `${old.name} appears once`).toBe(1);
       }
       if (a.name === "JSON goal") {
-        expect(above).toContain('href="/app/jobs?add=json"');
+        // T5b: the second action moved out of the lead card into the disclosure.
+        expect(above).not.toContain('href="/app/jobs?add=json"');
+        expect(region).toContain('href="/app/jobs?add=json"');
         expect(above).toContain("Have your agent do it");
       }
     });

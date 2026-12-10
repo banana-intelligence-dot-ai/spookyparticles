@@ -38,7 +38,7 @@ export type NowActions = {
 const err = (r: { ok: boolean; error?: string }) => (r.ok ? null : (r.error ?? "That didn't save. Try again."));
 
 /** `firstRef` and `hasJobs` are read on the server (page.tsx): the link tag or landing path they arrived with, and whether a watched, non-retired job exists. */
-export function NowView({ firstRef = null, firstPath = null, hasJobs = false, installUrl = null, signedInWithVercel = false }: { firstRef?: string | null; firstPath?: string | null; hasJobs?: boolean; installUrl?: string | null; signedInWithVercel?: boolean }) {
+export function NowView({ firstRef = null, firstPath = null, hasJobs = false, installUrl = null, signedInWithVercel = false, example = null }: { example?: React.ReactNode; firstRef?: string | null; firstPath?: string | null; hasJobs?: boolean; installUrl?: string | null; signedInWithVercel?: boolean }) {
   const params = useSearchParams();
   const router = useRouter();
   // On the very first load the tag is saved a moment after render: read it again once the signed_in touch lands.
@@ -98,6 +98,7 @@ export function NowView({ firstRef = null, firstPath = null, hasJobs = false, in
       hasJobs={hasJobs}
       installUrl={installUrl}
       signedInWithVercel={signedInWithVercel}
+      example={example}
       banner={(demoted) => <AgentBanner inNow demoted={demoted} />}
     />
   );
@@ -143,6 +144,7 @@ export function NowScreen({
   hasJobs = false,
   installUrl = null,
   signedInWithVercel = false,
+  example = null,
   banner: bannerFor,
 }: {
   ready: boolean;
@@ -162,6 +164,8 @@ export function NowScreen({
   installUrl?: string | null;
   /** They signed in with Vercel (the account row). Sign-in alone makes no connection, so this asks for one. */
   signedInWithVercel?: boolean;
+  /** The Example row, drawn on the server (page.tsx) so the homepage record stays out of this bundle (T5b). */
+  example?: React.ReactNode;
   /** The agent banner, drawn here once setup is done; while Setup shows, its action is a row in Setup. */
   banner?: (demoted: boolean) => React.ReactNode;
 }) {
@@ -200,7 +204,7 @@ export function NowScreen({
   const vercelRow = connectionsReady && signedInWithVercel && !connections.some((c) => c.provider === "vercel" && c.status === "active");
   // The Vercel install card: one door. Inside "Other ways to set up" while Setup shows, its own card after.
   const installOffer = connectionsReady && installUrl && !vercelRow && !connections.some((c) => c.provider === "vercel") ? installUrl : null;
-  const onboarding = <Onboarding connections={connections} params={params} now={now} goal={goal} vercelSignIn={vercelRow} installUrl={setup ? installOffer : null} />;
+  const onboarding = <Onboarding connections={connections} params={params} now={now} goal={goal} vercelSignIn={vercelRow} installUrl={setup ? installOffer : null} example={setup && empty ? example : null} />;
   // One primary on the first screen: the lead card's button. The agent banner is a row in Setup while it shows (T5).
   const setupFirst = setup && empty;
   const banner = bannerFor && !setup ? bannerFor(false) : null;

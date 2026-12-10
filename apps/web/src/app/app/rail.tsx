@@ -106,7 +106,10 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
           <HelpPanel />
         </div>
       </div>
-      <nav ref={nav} data-more={more} className="relative flex gap-0.5 overflow-x-auto px-2 pb-2 [scrollbar-width:none] data-[more=true]:[mask-image:linear-gradient(to_right,black_85%,transparent)] md:flex-col md:data-[more=true]:[mask-image:none] md:gap-1 md:overflow-visible md:px-3 md:pb-0" aria-label="App">
+      {/* T5b: on phones the right edge fades while there is more to scroll. The fade never takes a tap. */}
+      <div className="relative md:contents">
+      <div aria-hidden data-testid="tab-fade" data-more={more} className="pointer-events-none absolute inset-y-0 right-0 z-10 w-14 bg-gradient-to-l from-bg-deep to-transparent opacity-0 transition-opacity data-[more=true]:opacity-100 md:hidden" />
+      <nav ref={nav} data-more={more} className="relative flex gap-0.5 overflow-x-auto px-2 pb-2 [scrollbar-width:none] md:flex-col md:gap-1 md:overflow-visible md:px-3 md:pb-0" aria-label="App">
         {items.map((item) => {
           const active = item.href === FEEDBACK_ITEM.href ? under(item.href, pathname) : isActive(item.href, pathname);
           const count = item.count;
@@ -132,6 +135,7 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
           );
         })}
       </nav>
+      </div>
       <div className="mt-auto hidden px-2 pt-2 md:block">
         <HelpPanel />
       </div>

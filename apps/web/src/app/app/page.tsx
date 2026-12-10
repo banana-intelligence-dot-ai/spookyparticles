@@ -7,6 +7,7 @@ import { getAuth } from "@/lib/auth";
 import { vercelIntegrationConfig } from "@/lib/env";
 import { vercelInstallStartUrl } from "@/lib/vercel-install-url";
 import { jobIsWatched } from "@/lib/job-watched";
+import { ExampleRow } from "./example-row";
 import { NowView } from "./now-view";
 
 export const metadata = { title: "Now" };
@@ -35,7 +36,7 @@ async function firstRun(): Promise<{ ref: string | null; path: string | null; ha
 
 async function Now() {
   const first = await firstRun();
-  return <NowView firstRef={first.ref} firstPath={first.path} hasJobs={first.hasJobs} signedInWithVercel={first.signedInWithVercel} installUrl={vercelIntegrationConfig() ? vercelInstallStartUrl("h7") : null} />;
+  return <NowView firstRef={first.ref} firstPath={first.path} hasJobs={first.hasJobs} signedInWithVercel={first.signedInWithVercel} installUrl={vercelIntegrationConfig() ? vercelInstallStartUrl("h7") : null} example={<ExampleRow />} />;
 }
 
 export default function NowPage() {

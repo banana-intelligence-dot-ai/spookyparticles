@@ -3,7 +3,7 @@
  * lands on /app, sees the setup card, and has a users row with no connections. Signing in again as
  * the same person reuses that account. The provider is the fake OAuth server in e2e/harness.ts.
  */
-import { mkdirSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import { expect, test, type Page } from "@playwright/test";
 import { neonConfig, Pool } from "@neondatabase/serverless";
 import { E2E } from "./ports";
@@ -36,6 +36,14 @@ async function rows(email: string) {
   const accounts = ids.length ? await pool.query(`select provider_id from account where user_id = any($1)`, [ids]) : { rows: [] };
   const connections = ids.length ? await pool.query(`select id from connections where user_id = any($1)`, [ids]) : { rows: [] };
   return { users: ids, accounts: accounts.rows.length, connections: connections.rows.length };
+}
+
+/** What a catch would leave behind. The Example row is a drawing: a new account keeps all of these at zero. */
+async function catches(email: string) {
+  const users = await pool.query<{ id: string }>(`select id from "user" where email = $1`, [email]);
+  const ids = users.rows.map((u) => u.id);
+  const n = async (table: string) => (ids.length ? Number((await pool.query(`select count(*) as n from ${table} where user_id = any($1)`, [ids])).rows[0].n) : 0);
+  return { incidents: await n("breaks"), findings: await n("findings"), jobs: await n("checkin_jobs"), checks: await n("project_checks"), alerts: await n("alerts") };
 }
 
 // Better Auth's sign-in limit (3 per 10 s window per address) stays on; every request here is from
@@ -83,6 +91,7 @@ for (const provider of ["github", "google"] as const) {
     expect(after.users).toHaveLength(1);
     expect(after.accounts).toBe(1);
     expect(after.connections).toBe(0);
+    expect(await catches(who.email)).toEqual({ incidents: 0, findings: 0, jobs: 0, checks: 0, alerts: 0 });
     await first.close();
 
     // Same person, fresh browser: the same account, not a second one.
@@ -119,8 +128,32 @@ async function firstScreen(page: Page, name: string, primaryLabel: string) {
     expect(box!.y + box!.height).toBeLessThanOrEqual(h);
     expect(await page.evaluate(() => window.scrollY)).toBe(0);
     await expect(page.getByRole("button", { name: "Other ways to set up" })).toHaveAttribute("aria-expanded", "false");
+    await exampleRow(page, h);
     await page.screenshot({ path: `${SHOTS}${name}-${w}x${h}.png` });
+    shots.push(`${name}-${w}x${h}.png`);
   }
+}
+
+/** The PNGs this run took, by name. The matrix test at the end checks them against the arrivals. */
+const shots: string[] = [];
+
+/**
+ * T5b: one Example row under the lead card, above the fold, plainly an example (visible label and aria-label), with
+ * nothing in it to click, and its green is the pair glyph's, never a button's.
+ */
+async function exampleRow(page: Page, height: number) {
+  const row = page.getByRole("group", { name: /not your data/ });
+  await expect(row).toHaveCount(1);
+  await expect(row).toHaveAttribute("aria-label", /Example of a past Spooky catch, not your data/);
+  await expect(row.getByText("Example", { exact: true })).toBeVisible();
+  await expect(row.getByText("9m 48s")).toBeVisible();
+  await expect(row.getByText("Your first catch lands here.")).toBeVisible();
+  await expect(row.locator("a, button, [role=button], [role=link], .is-primary")).toHaveCount(0);
+  const box = await row.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.y + box!.height).toBeLessThanOrEqual(height);
+  // One primary above the fold, and it is still the lead card's.
+  await expect(page.locator(".is-primary:visible")).toHaveCount(1);
 }
 
 /** The disclosure opens from the keyboard, and the other doors are one click behind it. */
@@ -143,19 +176,32 @@ async function tabBarReachesSettings(page: Page) {
   const page_ = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
   expect(page_.sw).toBeLessThanOrEqual(page_.cw);
   const nav = page.getByRole("navigation", { name: "App" });
+  // T5b: at the start there is more to scroll, so the right edge fades, and the fade never takes a tap.
+  const fade = page.getByTestId("tab-fade");
+  await expect(fade).toHaveAttribute("data-more", "true");
+  await expect(fade).toHaveCSS("pointer-events", "none");
+  await expect.poll(() => fade.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
+  // While the fade is showing, a tap at its centre lands on a tab link, not on the fade.
+  const under = await fade.evaluate((el) => {
+    const r = el.getBoundingClientRect();
+    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return { isFade: hit === el, link: Boolean(hit?.closest("nav[aria-label=App] a")), tag: hit?.tagName ?? null };
+  });
+  expect(under, "elementFromPoint at the fade's centre").toMatchObject({ isFade: false, link: true });
   await nav.evaluate((el) => {
     el.scrollLeft = el.scrollWidth;
   });
   await expect(nav).toHaveAttribute("data-more", "false");
+  await expect.poll(() => fade.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
   const last = page.getByRole("link", { name: "Settings", exact: true });
   const [n, l] = [await nav.boundingBox(), await last.boundingBox()];
   expect(n).not.toBeNull();
   expect(l).not.toBeNull();
   expect(l!.x).toBeGreaterThanOrEqual(n!.x);
   expect(l!.x + l!.width).toBeLessThanOrEqual(n!.x + n!.width + 1);
-  await nav.evaluate((el) => {
-    el.scrollLeft = 0;
-  });
+  // A tap lands on Settings: nothing sits over it.
+  await last.click();
+  await page.waitForURL((u) => u.pathname === "/app/settings");
 }
 
 test("B14: arriving on /monitor-json-endpoint, then signing in, shows the JSON goal at /app", async ({ browser }) => {
@@ -180,6 +226,23 @@ test("B14: arriving on /monitor-json-endpoint, then signing in, shows the JSON g
   await expect(page.locator(".is-primary:visible")).toHaveCount(1);
   await expect(page.locator(".is-primary:visible")).toHaveText("Have your agent do it");
   await firstScreen(page, "arrival-json-goal", "Have your agent do it");
+  expect(await catches(who.email)).toEqual({ incidents: 0, findings: 0, jobs: 0, checks: 0, alerts: 0 });
+  // T5b: the lead card is the same shape as the others: one sentence, a full-width button (at 390), nothing beside it.
+  const lead = page.getByRole("heading", { name: "You came to watch a JSON endpoint." });
+  await expect(lead).toBeVisible();
+  const btn = await page.getByRole("button", { name: "Have your agent do it" }).boundingBox();
+  const card = await lead.locator("xpath=ancestor::div[contains(@class,'rounded-2xl')][1]").boundingBox();
+  expect(btn).not.toBeNull();
+  expect(card).not.toBeNull();
+  expect(btn!.width).toBeGreaterThan(card!.width - 60);
+  await expect(page.getByRole("link", { name: "Or add it here" })).toBeHidden();
+  // The second action moved into "Other ways to set up", and it works.
+  await page.getByRole("button", { name: "Other ways to set up" }).click();
+  const here = page.getByRole("link", { name: "Or add it here" });
+  await expect(here).toBeVisible();
+  await expect(here).toHaveAttribute("href", "/app/jobs?add=json");
+  await here.click();
+  await page.waitForURL((u) => u.pathname === "/app/jobs" && u.search.includes("add=json"));
   await ctx.close();
 });
 
@@ -212,4 +275,17 @@ test("B16: a Vercel sign-in with no Vercel connection puts Connect Vercel in Set
   await expect(connect).toHaveClass(/\bis-primary\b/);
   await firstScreen(page, "connect-vercel-card", "Connect Vercel");
   await ctx.close();
+});
+
+// arrival-matrix-floor (REVIEW.md, Dec 9: a gate that can pass while checking nothing is not a gate). The arrivals are
+// JSON goal, Vercel sign-in, GitHub and Google, each photographed at two sizes. Last in the file, so it runs after them.
+test("arrival-matrix-floor: 4 arrivals at 2 sizes made 8 photographed first screens", async () => {
+  const names = ["arrival-json-goal", "connect-vercel-card", "no-arrival-github", "no-arrival-google"];
+  const want = names.flatMap((n) => SIZES.map(([w, h]) => `${n}-${w}x${h}.png`));
+  const made = [...new Set(shots)];
+  const onDisk = want.filter((f) => existsSync(`${SHOTS}${f}`));
+  console.log(`arrival-matrix-floor: ${names.length} arrivals x ${SIZES.length} sizes = ${want.length} runs; ran ${made.length}; PNGs on disk ${onDisk.length}`);
+  expect(want).toHaveLength(8);
+  expect(made.sort()).toEqual([...want].sort());
+  expect(onDisk.length).toBeGreaterThanOrEqual(8);
 });
