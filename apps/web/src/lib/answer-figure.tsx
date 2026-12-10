@@ -9,10 +9,11 @@
  * The figure is drawn on the server from the homepage trace's own marks (_landing/trace-figure.tsx). No client code.
  */
 import type { ReactNode } from "react";
-import { MissedRunTrace } from "@/app/_landing/trace-figure";
+import { MissedRunTrace, PingOutcomesTrace } from "@/app/_landing/trace-figure";
 
 const FIGURES: Record<string, () => ReactNode> = {
   "missed-run": () => <MissedRunTrace />,
+  "ping-outcomes": () => <PingOutcomesTrace />,
 };
 export const FIGURE_IDS = Object.keys(FIGURES);
 

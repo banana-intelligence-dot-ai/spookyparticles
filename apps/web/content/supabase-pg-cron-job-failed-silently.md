@@ -1,3 +1,6 @@
+---
+figure: ping-outcomes
+---
 # Supabase pg_cron job failed silently: get alerted
 
 pg_cron records a failed run in cron.job_run_details, but nothing tells you. If you never look at that table, a failed or skipped run goes unnoticed. Wrap the job so it pings a Spooky check-in link after its SQL succeeds, and Spooky alerts you and your coding agent when a ping is missing.
@@ -9,10 +12,6 @@ Wrap the job in a DO block that ends with a call to your Spooky check-in link. T
 {{SNIPPET}}
 
 The call uses pg_net's `net.http_get`. Turn on the pg_net extension under Database, Extensions. Replace the `delete` with your own job SQL, and put your real check-in link in the `vault.create_secret` line. Run that line once, then remove it from your saved SQL.
-
-- **Success:** the SQL finishes, then the ping goes out.
-- **Error:** the error stops the block before the ping, so pg_cron records the failed run and no ping is sent.
-- **Skipped or never started:** nothing runs, so no ping arrives.
 
 Tested on Postgres 18 with pg_cron and net.http_get stubbed: the run that succeeded called it once, the run that failed never called it and showed as failed in cron.job_run_details.
 

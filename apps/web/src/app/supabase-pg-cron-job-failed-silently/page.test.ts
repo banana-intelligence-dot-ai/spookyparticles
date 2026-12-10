@@ -12,7 +12,7 @@ const plain = (t: string) => t.replace(/\*\*/g, "").replace(/`/g, "");
 describe(`/${slug}`, () => {
   it("renders the exact snippet constant, which is the snippet.sql file", () => {
     expect(SNIPPET).toBe(readFileSync(path.join(__dirname, "snippet.sql"), "utf8"));
-    expect(renderAnswer(md)).toContain("```sql\n" + SNIPPET.trimEnd() + "\n```");
+    expect(renderAnswer(md)).toContain("```sql mark=perform net.http_get\n" + SNIPPET.trimEnd() + "\n```");
     expect(renderAnswer(md)).not.toContain("{{SNIPPET}}");
   });
 

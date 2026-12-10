@@ -1,6 +1,6 @@
 import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextRequest } from "next/server";
-import { linkReturnTo } from "@/lib/sign-in-notice";
+import { appReturnTo, linkReturnTo } from "@/lib/sign-in-notice";
 import { cleanRef } from "@/lib/analytics/ref";
 
 /**
@@ -15,6 +15,9 @@ export function proxy(request: NextRequest) {
       to.searchParams.set("returnTo", linkReturnTo(request.nextUrl.searchParams.get("code")));
       const ref = cleanRef(request.nextUrl.searchParams.get("ref"));
       if (ref) to.searchParams.set("ref", ref);
+    } else {
+      // The app shell comes back to the page they asked for. A path only: no query, so no ref is added here.
+      to.searchParams.set("returnTo", appReturnTo(request.nextUrl.pathname));
     }
     return NextResponse.redirect(to);
   }

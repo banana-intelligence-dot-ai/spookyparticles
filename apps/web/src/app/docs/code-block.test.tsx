@@ -52,3 +52,20 @@ describe("CodeBlock", () => {
     expect(html).toContain("padding-left:6ch;text-indent:-6ch");
   });
 });
+
+describe("CodeBlock mark", () => {
+  const src = "a\n  perform net.http_get(x);\nb";
+  const marked = renderToStaticMarkup(createElement(CodeBlock, { text: src, mark: "perform net.http_get" }));
+
+  it("styles only the lines that contain the mark, with tokens", () => {
+    expect(marked.match(/data-mark=""/g)).toHaveLength(1);
+    expect(marked).toContain("inset 2px 0 0 var(--accent)");
+    expect(render(src)).not.toContain("data-mark");
+  });
+
+  it("leaves the shown text and the copy payload as the source, byte for byte", () => {
+    expect(renderedText(marked)).toBe(src);
+    expect(decode(marked.match(/data-copy="([^"]*)"/)![1])).toBe(src);
+  });
+});
+

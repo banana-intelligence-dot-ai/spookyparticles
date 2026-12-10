@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -16,6 +18,11 @@ describe("/vercel-cron-job-not-running missed-run figure", () => {
     expect(html.indexOf("<figure")).toBeLessThan(html.indexOf("Why is my Vercel cron job not running?"));
     expect(html).toContain("Example: a missed run");
     expect(html).toContain("The 09:45 run is missing");
+  });
+  it("hands the raw file to the shared reader, which reads the front matter", () => {
+    const page = readFileSync(path.join(__dirname, "page.tsx"), "utf8");
+    expect(page).not.toContain("splitAnswer");
+    expect(page).toContain("markdown={answer}");
   });
   it("does not print the front matter", () => {
     expect(html).not.toContain("figure: missed-run");

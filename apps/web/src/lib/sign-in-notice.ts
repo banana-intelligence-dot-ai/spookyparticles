@@ -52,11 +52,20 @@ export function linkReturnTo(code: string | null): string {
   return /^[A-Za-z0-9-]{1,12}$/.test(c) ? `/link?code=${c}` : "/link";
 }
 
+/** A same-origin path inside the app shell: /app and /app/<segments>. No query, no host, no dots, so it cannot leave the site. */
+const APP_PATH = /^\/app(?:\/[A-Za-z0-9_-]+)*$/;
+
+/** Where a signed-out visitor to a protected app page returns after sign-in: the page itself, or /app when the path is not plain. */
+export function appReturnTo(pathname: string): string {
+  return APP_PATH.test(pathname) ? pathname : "/app";
+}
+
 /**
  * The sign-in buttons' returnTo, from the query string. An allowlist, never an open redirect:
  * the Vercel connect callback, or the agent approve page with a code-shaped value.
  */
 export function safeReturnTo(value: string | null): string | null {
+  if (value && APP_PATH.test(value)) return value;
   if (value === "/api/connect/vercel/callback") return value;
   if (value === "/api/connect/vercel/start?ref=h7") return value;
   if (value === "/link" || (value && /^\/link\?code=[A-Za-z0-9-]{1,12}$/.test(value))) return value;

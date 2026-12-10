@@ -6,6 +6,7 @@
  */
 import { Fragment, type ReactNode } from "react";
 import { CodeBlock } from "@/app/docs/code-block";
+import { splitAnswer } from "@/lib/answer-figure";
 
 export type Block =
   | { kind: "heading"; level: number; text: string }
@@ -13,7 +14,7 @@ export type Block =
   | { kind: "quote"; text: string }
   | { kind: "list"; ordered: boolean; items: string[] }
   | { kind: "table"; header: string[]; rows: string[][] }
-  | { kind: "code"; lang: string; text: string };
+  | { kind: "code"; lang: string; text: string; mark?: string };
 
 export function parseBlocks(md: string): Block[] {
   const lines = md.replace(/\r\n/g, "\n").split("\n");
@@ -23,12 +24,12 @@ export function parseBlocks(md: string): Block[] {
   while (i < lines.length) {
     const line = lines[i];
     if (!line.trim()) { i += 1; continue; }
-    const fence = /^```\s*([\w-]*)\s*$/.exec(line);
+    const fence = /^```\s*([\w-]*)(?:\s+mark=(\S.*?))?\s*$/.exec(line);
     if (fence) {
       const buf: string[] = []; i += 1;
       while (i < lines.length && !/^```\s*$/.test(lines[i])) { buf.push(lines[i]); i += 1; }
       i += 1;
-      out.push({ kind: "code", lang: fence[1], text: buf.join("\n") }); continue;
+      out.push({ kind: "code", lang: fence[1], text: buf.join("\n"), ...(fence[2] ? { mark: fence[2] } : {}) }); continue;
     }
     const h = /^(#{1,6})\s+(.*)$/.exec(line);
     if (h) { out.push({ kind: "heading", level: h[1].length, text: h[2].trim() }); i += 1; continue; }
@@ -84,7 +85,10 @@ export function inline(text: string): ReactNode[] {
   return parts;
 }
 
-export function LegalDocument({ markdown, afterTitle, afterIntro }: { markdown: string; afterTitle?: ReactNode; afterIntro?: ReactNode }) {
+/** Any page may open its Markdown with front matter (`figure: ...`); it is read here, so it never prints as text. */
+export function LegalDocument({ markdown: source, afterTitle, afterIntro: extraAfterIntro }: { markdown: string; afterTitle?: ReactNode; afterIntro?: ReactNode }) {
+  const { markdown, figure } = splitAnswer(source);
+  const afterIntro = figure || extraAfterIntro ? <>{figure}{extraAfterIntro}</> : null;
   const blocks = parseBlocks(markdown);
   /** The intro is the first paragraph after the title. */
   const introAt = blocks.findIndex((b, i) => b.kind === "paragraph" && blocks.slice(0, i).some((p) => p.kind === "heading" && p.level === 1));
@@ -98,7 +102,7 @@ export function LegalDocument({ markdown, afterTitle, afterIntro }: { markdown: 
             return <h3 key={i} className="mt-8 mb-2 text-[16px] font-medium text-fg">{inline(b.text)}</h3>;
           }
           case "code":
-            return <CodeBlock key={i} text={b.text} lang={b.lang} />;
+            return <CodeBlock key={i} text={b.text} lang={b.lang} mark={b.mark} />;
           case "quote":
             return <p key={i} className="my-5 border-l-2 border-amber/70 pl-4 text-fg">{inline(b.text)}</p>;
           case "list":

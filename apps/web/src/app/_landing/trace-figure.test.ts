@@ -130,16 +130,31 @@ describe("answer front matter", () => {
     expect(() => splitAnswer("---\nfigure: nope\n---\n# T\n")).toThrow(/figure must be one of/);
     expect(() => splitAnswer("---\nfigur: missed-run\n---\n# T\n")).toThrow(/unknown line/);
   });
-  it("sets the figure on /vercel-cron-job-not-running under the intro, and no other answer page has one", () => {
+  it("sets the figure on /vercel-cron-job-not-running under the intro", () => {
     const md = read(path.join(web, "content/vercel-cron-job-not-running.md"));
     const { markdown, figure } = splitAnswer(md);
     expect(figure).not.toBeNull();
-    const html = renderToStaticMarkup(createElement(LegalDocument, { markdown, afterIntro: figure }));
+    const html = renderToStaticMarkup(createElement(LegalDocument, { markdown: md }));
+    expect(markdown).not.toMatch(/^---/);
     expect(html.indexOf("A Vercel cron job that doesn")).toBeLessThan(html.indexOf("trace-figure"));
     expect(html.indexOf("trace-figure")).toBeLessThan(html.indexOf("Why is my Vercel cron job not running?"));
-    for (const name of readdirSync(path.join(web, "content")).filter((n) => n.endsWith(".md") && n !== "vercel-cron-job-not-running.md")) {
-      expect(read(path.join(web, "content", name)), name).not.toMatch(/^---\nfigure:/);
+  });
+  it("any page may set a figure, and front matter never prints as text on any of them", () => {
+    // The answer pages: content/*.md, each rendered raw by LegalPage. (Reference pages read their own front matter first.)
+    const files = (dir: string): string[] => readdirSync(dir).filter((n) => n.endsWith(".md")).map((n) => path.join(dir, n));
+    let withMatter = 0;
+    for (const f of files(path.join(web, "content"))) {
+      const raw = read(f);
+      const html = renderToStaticMarkup(createElement(LegalDocument, { markdown: raw }));
+      if (/^---\n/.test(raw)) {
+        withMatter += 1;
+        expect(html, f).toContain("trace-figure");
+      }
+      // The front matter's own words never reach the page, whichever page it is on.
+      expect(html, f).not.toMatch(/figure: [a-z-]+/);
+      expect(html.replace(/<[^>]+>/g, " "), f).not.toMatch(/(^|\s)---(\s|$)/);
     }
+    expect(withMatter).toBeGreaterThanOrEqual(2);
   });
 });
 

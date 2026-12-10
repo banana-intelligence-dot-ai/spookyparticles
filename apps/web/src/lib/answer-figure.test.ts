@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { FIGURE_IDS, splitAnswer } from "./answer-figure";
 
 describe("answer front matter", () => {
-  it("has one figure today, missed-run", () => {
-    expect(FIGURE_IDS).toEqual(["missed-run"]);
+  it("has two figures today", () => {
+    expect(FIGURE_IDS).toEqual(["missed-run", "ping-outcomes"]);
   });
   it("reads the figure and strips the front matter", () => {
     const { markdown, figure } = splitAnswer("---\nfigure: missed-run\n---\n# T\n\nIntro.\n");

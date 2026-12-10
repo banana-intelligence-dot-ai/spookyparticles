@@ -16,8 +16,9 @@ function indentOf(line: string): number {
  * A fenced code block: monospace, soft-wraps long lines with a hanging indent (continuation lines sit two
  * characters past the line's own indent), with a copy button. Each line is an inline-block span (full width) with
  * its newline outside it, so textContent, innerText, selection and the copy button all give the source, byte for byte.
+ * `mark` is a substring: lines that contain it get a left rule and a faint wash. It changes style only, never the text.
  */
-export function CodeBlock({ text, lang }: { text: string; lang?: string }) {
+export function CodeBlock({ text, lang, mark }: { text: string; lang?: string; mark?: string }) {
   const lines = text.split("\n");
   return (
     <div className="group relative my-5 rounded-lg border border-line-2 bg-raised">
@@ -33,7 +34,12 @@ export function CodeBlock({ text, lang }: { text: string; lang?: string }) {
               <Fragment key={i}>
                 <span
                   className="box-border inline-block w-full align-top"
-                  style={{ paddingLeft: `${n + 2}ch`, textIndent: `-${n + 2}ch` }}
+                  {...(mark && line.includes(mark) ? { "data-mark": "" } : {})}
+                  style={{
+                    paddingLeft: `${n + 2}ch`,
+                    textIndent: `-${n + 2}ch`,
+                    ...(mark && line.includes(mark) ? { boxShadow: "inset 2px 0 0 var(--accent)", background: "color-mix(in oklch, var(--accent) 9%, transparent)" } : {}),
+                  }}
                 >
                   {line}
                 </span>

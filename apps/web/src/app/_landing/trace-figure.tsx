@@ -104,3 +104,48 @@ export function MissedRunTrace() {
     </figure>
   );
 }
+
+/*
+ * The pg_cron page's figure: one row per outcome of a run. A success sends the ping; an error or a skipped run sends none,
+ * and both end in the alert. Each row's label is HTML text, so the three outcomes stay in the page's text for search and llms.txt.
+ */
+
+/** Where each step sits on a row's axis, in percent. */
+const SLOT = { run: 10, ping: 50, alert: 90 } as const;
+
+export const PING_OUTCOMES = [
+  { label: "Success", words: "The SQL finishes, then the ping goes out. No alert.", run: "green", ping: "green", alert: false },
+  { label: "Error", words: "The error stops the block before the ping. pg_cron records the failed run and Spooky alerts you and your agent.", run: "red", ping: "miss", alert: true },
+  { label: "Skipped or never started", words: "Nothing runs, so no ping arrives. Spooky alerts you and your agent.", run: "miss", ping: "miss", alert: true },
+] as const;
+
+export const PING_OUTCOMES_LABEL = "Example, not our incident: the three ways a pg_cron run can end, and which of them sends the ping.";
+
+export function PingOutcomesTrace() {
+  return (
+    <figure className="trace-figure trace-figure-rows" aria-label={PING_OUTCOMES_LABEL}>
+      <p className="trace-figure-tag">Example: three outcomes of one run</p>
+      <div className="trace-axis trace-row-head">
+        <TraceNote as="p" left={SLOT.run} className="trace-row-col trace-meta">Job runs</TraceNote>
+        <TraceNote as="p" left={SLOT.ping} className="trace-row-col trace-meta">Ping</TraceNote>
+        <TraceNote as="p" left={SLOT.alert} className="trace-row-col trace-meta">Alert</TraceNote>
+      </div>
+      <ol className="trace-rows">
+        {PING_OUTCOMES.map((o) => (
+          <li key={o.label} className="trace-row">
+            <p className="trace-row-label">
+              <strong>{o.label}</strong> <span>{o.words}</span>
+            </p>
+            <div className="trace-axis">
+              <TraceLine kind="grey" />
+              {o.ping === "green" ? <TraceLine kind="green" style={{ left: `${SLOT.run}%`, width: `${SLOT.ping - SLOT.run}%`, right: "auto" }} /> : null}
+              <TraceDot tone={o.run} left={SLOT.run} />
+              <TraceDot tone={o.ping} left={SLOT.ping} />
+              {o.alert ? <TraceDot tone="alert" left={SLOT.alert} /> : null}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </figure>
+  );
+}
