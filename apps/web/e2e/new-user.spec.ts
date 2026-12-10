@@ -4,7 +4,7 @@
  * the same person reuses that account. The provider is the fake OAuth server in e2e/harness.ts.
  */
 import { existsSync, mkdirSync } from "node:fs";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test, type Locator, type Page } from "@playwright/test";
 import { neonConfig, Pool } from "@neondatabase/serverless";
 import { E2E } from "./ports";
 
@@ -85,7 +85,7 @@ for (const provider of ["github", "google"] as const) {
     await expect(page.getByText("Watch any URL").first()).toBeVisible();
     await firstScreen(page, `no-arrival-${provider}`, "Add a URL");
     await otherWaysReachable(page);
-    await tabBarReachesSettings(page);
+    await tabsFitAndScroll(page);
 
     const after = await rows(who.email);
     expect(after.users).toHaveLength(1);
@@ -153,6 +153,7 @@ async function exampleRow(page: Page, height: number) {
   await expect(row.getByText("22:30:55 UTC")).toBeVisible();
   await expect(row.getByText("22:40:43 UTC")).toBeVisible();
   await expect(row.getByText("9m 48s")).toBeVisible();
+  await expectTimesOneLine(row);
   await expect(row.getByText("Your first catch lands here.")).toBeVisible();
   await expect(row.locator("a, button, [role=button], [role=link], .is-primary")).toHaveCount(0);
   const box = await row.boundingBox();
@@ -177,40 +178,72 @@ async function otherWaysReachable(page: Page) {
 }
 
 /** At 390 the tab bar scrolls sideways on its own; the page never does, and at the end the last label is whole. */
-async function tabBarReachesSettings(page: Page) {
-  await page.setViewportSize({ width: 390, height: 844 });
-  const page_ = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
-  expect(page_.sw).toBeLessThanOrEqual(page_.cw);
+/** T5d example-times-one-line: each time is one line (height <= 1.3 x line-height) and sits inside the row. */
+async function expectTimesOneLine(row: Locator) {
+  for (const t of ["22:30:55 UTC", "22:40:43 UTC"]) {
+    const m = await row.getByText(t).evaluate((el) => {
+      const r = el.getBoundingClientRect();
+      const rowBox = el.closest("[role=group]")!.getBoundingClientRect();
+      const lh = parseFloat(getComputedStyle(el).lineHeight) || parseFloat(getComputedStyle(el).fontSize) * 1.2;
+      return { h: r.height, lh, inside: r.left >= rowBox.left - 0.5 && r.right <= rowBox.right + 0.5 };
+    });
+    expect(m.h, `${t} height ${m.h} vs line-height ${m.lh}`).toBeLessThanOrEqual(m.lh * 1.3);
+    expect(m.inside, `${t} inside the row`).toBe(true);
+  }
+}
+
+/** T5d tabs-fit-360-plus and tabs-tap-44: from 360 px up every tab sits inside the bar, nothing scrolls, no fade. */
+async function tabsFit(page: Page, width: number) {
+  await page.setViewportSize({ width, height: 844 });
   const nav = page.getByRole("navigation", { name: "App" });
-  // T5b: at the start there is more to scroll, so the right edge fades, and the fade never takes a tap.
+  const fade = page.getByTestId("tab-fade");
+  await expect(nav).toHaveAttribute("data-more", "false");
+  await expect(fade).toHaveAttribute("data-more", "false");
+  await expect.poll(() => fade.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(0);
+  const m = await nav.evaluate((el) => {
+    const bar = el.getBoundingClientRect();
+    return {
+      sw: el.scrollWidth,
+      cw: el.clientWidth,
+      tabs: [...el.querySelectorAll("a")].map((a) => {
+        const r = a.getBoundingClientRect();
+        return { name: a.textContent, w: r.width, h: r.height, inside: r.left >= bar.left - 0.5 && r.right <= bar.right + 0.5 };
+      }),
+    };
+  });
+  expect(m.tabs).toHaveLength(6);
+  expect(m.sw, `nav scrollWidth at ${width}`).toBeLessThanOrEqual(m.cw);
+  for (const t of m.tabs) {
+    expect(t.inside, `tab ${t.name} fully inside the bar at ${width}`).toBe(true);
+    expect(t.w, `tab ${t.name} width at ${width}`).toBeGreaterThanOrEqual(44);
+    expect(t.h, `tab ${t.name} height at ${width}`).toBeGreaterThanOrEqual(44);
+  }
+  const doc = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  expect(doc.sw).toBeLessThanOrEqual(doc.cw);
+}
+
+async function tabsFitAndScroll(page: Page) {
+  for (const w of [360, 375, 390, 412]) await tabsFit(page, w);
+  await page.setViewportSize({ width: 360, height: 844 });
+  await expectTimesOneLine(page.getByRole("group", { name: /not your data/ }));
+  // tabs-scroll-below-360: today's scroll and fade stay.
+  await page.setViewportSize({ width: 320, height: 844 });
+  const nav = page.getByRole("navigation", { name: "App" });
   const fade = page.getByTestId("tab-fade");
   await expect(fade).toHaveAttribute("data-more", "true");
   await expect(fade).toHaveCSS("pointer-events", "none");
   await expect.poll(() => fade.evaluate((el) => Number(getComputedStyle(el).opacity))).toBe(1);
-  // While the fade is showing, a tap at its centre lands on a tab link, not on the fade.
-  const under = await fade.evaluate((el) => {
-    const r = el.getBoundingClientRect();
-    const hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
-    return { isFade: hit === el, link: Boolean(hit?.closest("nav[aria-label=App] a")), tag: hit?.tagName ?? null };
-  });
-  expect(under, "elementFromPoint at the fade's centre").toMatchObject({ isFade: false, link: true });
-  // T5c: the fade is 32 px wide. A tab is either clear of it, fully off the bar, or under it with the fade showing.
   expect((await fade.boundingBox())!.width).toBe(32);
+  // tab-label-not-clipped: with the fade showing, a tab is clear of it, fully off the bar, or under it.
   const tabs = await nav.evaluate((el) => {
     const bar = el.getBoundingClientRect();
     const f = document.querySelector("[data-testid=tab-fade]") as HTMLElement;
-    return {
-      fadeOpacity: Number(getComputedStyle(f).opacity),
-      edge: bar.right - 32,
-      bar: bar.right,
-      tabs: [...el.querySelectorAll("a")].map((a) => ({ name: a.textContent, left: a.getBoundingClientRect().left, right: a.getBoundingClientRect().right })),
-    };
+    return { fadeOpacity: Number(getComputedStyle(f).opacity), edge: bar.right - 32, bar: bar.right, tabs: [...el.querySelectorAll("a")].map((a) => ({ name: a.textContent, left: a.getBoundingClientRect().left, right: a.getBoundingClientRect().right })) };
   });
   for (const t of tabs.tabs) {
     const clear = t.right <= tabs.edge + 0.5;
     const off = t.left >= tabs.bar - 0.5;
-    const underFade = !clear && !off;
-    expect(clear || off || (underFade && tabs.fadeOpacity === 1), `tab ${t.name} is not clipped without the fade`).toBe(true);
+    expect(clear || off || tabs.fadeOpacity === 1, `tab ${t.name} is not clipped without the fade`).toBe(true);
   }
   await nav.evaluate((el) => {
     el.scrollLeft = el.scrollWidth;
@@ -222,10 +255,7 @@ async function tabBarReachesSettings(page: Page) {
   expect(n).not.toBeNull();
   expect(l).not.toBeNull();
   expect(l!.x).toBeGreaterThanOrEqual(n!.x);
-  expect(l!.x + l!.width).toBeLessThanOrEqual(n!.x + n!.width + 1);
-  // T5c: the right padding leaves room, so the last label ends clear of the bar's edge.
   expect(l!.x + l!.width).toBeLessThanOrEqual(n!.x + n!.width - 16);
-  // A tap lands on Settings: nothing sits over it.
   await last.click();
   await page.waitForURL((u) => u.pathname === "/app/settings");
 }

@@ -33,10 +33,10 @@ export function ExampleRow() {
           <circle cx={to} cy="8" r="5" fill="var(--live)" />
         </svg>
         <div className="num relative mt-2 h-5 font-mono text-[12px] text-fg-2">
-          <span className="absolute -translate-x-1" style={{ left: from }}>
+          <span className="absolute -translate-x-1 whitespace-nowrap" style={{ left: from }}>
             {clock(TRACE.fail)} UTC
           </span>
-          <span className="absolute -translate-x-full" style={{ left: to }}>
+          <span className="absolute -translate-x-full whitespace-nowrap" style={{ left: to }}>
             {clock(TRACE.live)} UTC
           </span>
         </div>

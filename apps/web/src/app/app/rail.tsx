@@ -75,6 +75,7 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
   const items: { href: string; label: string; count: number }[] = RAIL_ITEMS.map((i) => ({ ...i, count: i.href === "/app" ? onYou : 0 }));
   if (feedback) items.push(feedback);
   const nav = useRef<HTMLElement>(null);
+  // T5d: from 360 px up all six tabs fit, so there is nothing to scroll and no fade. Below 360 the rail scrolls sideways.
   // Phones scroll the rail sideways. The fade on the right edge shows only while more tabs wait past it, so the last
   // label is never left half hidden once you reach the end (T5).
   const [more, setMore] = useState(false);
@@ -109,7 +110,7 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
       {/* T5b: on phones the right edge fades while there is more to scroll. The fade never takes a tap. */}
       <div className="relative md:contents">
       <div aria-hidden data-testid="tab-fade" data-more={more} className="pointer-events-none absolute inset-y-0 right-0 z-10 w-8 bg-gradient-to-l from-bg-deep to-transparent opacity-0 transition-opacity data-[more=true]:opacity-100 md:hidden" />
-      <nav ref={nav} data-more={more} className="relative flex gap-0.5 overflow-x-auto pr-8 pl-2 pb-2 [scrollbar-width:none] md:flex-col md:gap-1 md:overflow-visible md:px-3 md:pb-0" aria-label="App">
+      <nav ref={nav} data-more={more} className="relative flex gap-0.5 overflow-x-auto pr-8 pl-2 pb-2 min-[360px]:gap-0 min-[360px]:px-1.5 [scrollbar-width:none] md:flex-col md:gap-1 md:overflow-visible md:px-3 md:pb-0" aria-label="App">
         {items.map((item) => {
           const active = item.href === FEEDBACK_ITEM.href ? under(item.href, pathname) : isActive(item.href, pathname);
           const count = item.count;
@@ -119,7 +120,7 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
               key={item.href}
               href={item.href}
               aria-current={active ? "page" : undefined}
-              className={`flex h-11 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[14px] transition-colors outline-none focus-visible:ring-2 focus-visible:ring-fg/40 md:h-9 md:justify-between md:px-3 ${
+              className={`flex h-11 shrink-0 items-center gap-2 rounded-lg px-2.5 text-[14px] transition-colors min-[360px]:min-w-11 min-[360px]:justify-center min-[360px]:px-1 md:min-w-0 outline-none focus-visible:ring-2 focus-visible:ring-fg/40 md:h-9 md:justify-between md:px-3 ${
                 active ? "bg-raised-2 text-fg" : "text-fg-2 hover:bg-raised hover:text-fg"
               }`}
             >

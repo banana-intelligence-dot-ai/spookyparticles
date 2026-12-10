@@ -18,7 +18,7 @@ You must be 18 or older. The Service is not directed at children. We do not know
 
 ## 3. What we collect
 
-**Account data.** Your name, email address and profile picture from the sign-in provider, plus basic account settings. New accounts sign in with Vercel, which provides identity, email and profile information. Accounts created before 10 November 2026 may still sign in with GitHub or Google.
+**Account data.** Your name, email address and profile picture from the sign-in provider, plus basic account settings. You sign in with GitHub, Vercel or Google. Each gives us your name, email address, profile picture and whether the email is verified. We keep the provider's account ID and the sign-in tokens, encrypted.
 
 **Connection data.** For each connected account: the provider, the account name, the scopes you granted, and the tokens needed to read it. Tokens are encrypted.
 
@@ -31,7 +31,7 @@ You must be 18 or older. The Service is not directed at children. We do not know
 
 Messages that do not look like billing or ops mail are never fetched beyond their headers.
 
-**GitHub data.** A GitHub App reads repository metadata, deployments and Actions runs on repositories you pick, including linked deploy URLs and domains. It can also start the fix workflow, only in repositories where you add that workflow. We do not read your source code contents.
+**GitHub data.** A GitHub App reads repository metadata, deployments and Actions runs on repositories you pick, including linked deploy URLs and domains. It can also start the fix workflow, only in repositories where you add that workflow. We do not read your source code contents. If you sign in with GitHub, we also use that sign-in to list where you installed our GitHub App, so we can link it to your account.
 
 **Vercel data (read-only access in our software).** You may install a Vercel integration on projects you pick, with Vercel's read scopes for integration configuration, deployments, projects, team, current user and domains. You may also paste a Vercel access token. Vercel cannot make that token read-only, so our software sends GET requests and one read-only query of request history, with request counts by path and status code per minute, to check whether schedules ran and whether server errors spiked, and to note when a project last had any request. With a pasted token we also read your team's billing charges for the last 30 days and keep a total for each project and each product on that bill, including Vercel's own. From the same charges we note each outside seller's total, such as Neon, and which projects it was billed for. We store project, deployment, domain and schedule records, the time and status code of scheduled runs, and scrubbed lines from failed build logs. Environment variable values that arrive in Vercel responses are discarded in memory and never stored.
 
@@ -126,8 +126,8 @@ These companies process data for us.
 | Anthropic | Classifying and extracting facts from candidate emails when you connect Gmail. Not used to train its models on our API data | United States |
 | PostHog | Product analytics | United States (US cloud) |
 | Resend | Alert email delivery | United States |
-| GitHub (Microsoft) | Sign-in for eligible existing accounts and repository data you connect | United States |
-| Google | Sign-in for eligible existing accounts and optional read-only Gmail data you connect | United States |
+| GitHub (Microsoft) | Sign-in and repository data you connect | United States |
+| Google | Sign-in and optional read-only Gmail data you connect | United States |
 
 GitHub, Google and Vercel are also services you choose to connect. They act on your instructions and have their own privacy policies. Alerts you direct to ntfy, Slack or Microsoft Teams go to the channel you choose.
 

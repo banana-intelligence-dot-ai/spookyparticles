@@ -1,6 +1,6 @@
 # Spooky Particles Terms of Service
 
-Last updated: 17 November 2026
+Last updated: 9 December 2026
 
 ## Summary
 
@@ -18,7 +18,7 @@ You must be 18 or older. The Service is not for children.
 
 ## 3. Your account
 
-Keep your sign-in secure. New accounts sign in with Vercel. Accounts created before 10 November 2026 may still sign in with GitHub or Google. You are responsible for activity on your account. Tell us at hello@spookyparticles.com if you think it was accessed without permission.
+Keep your sign-in secure. You sign in with GitHub, Vercel or Google. You are responsible for activity on your account. Tell us at hello@spookyparticles.com if you think it was accessed without permission.
 
 ## 4. What the Service does today (beta)
 
