@@ -5,10 +5,13 @@
  * What it does, every run (safe to repeat; run it again after every migration):
  *   - creates the role spooky_agent_ro if missing, with a new random password,
  *     read-only by default and a 15 second statement limit;
+ *   - when the role exists, leaves its password alone and only refreshes grants. Only --rotate
+ *     changes an existing password, and then the new connection string is saved to the keychain
+ *     BEFORE the alter, so a failed save leaves the working login untouched;
  *   - takes back every table grant, then grants SELECT column by column, leaving out
  *     whole tables and columns that hold secrets or private mail and card data;
  *   - saves the login's connection string in the Mac keychain as "spooky-db-readonly-url"
- *     (only when the password is new). It is never printed and never put on a command line.
+ *     (only when the password is new, saved before the password is set). It is never printed and never put on a command line.
  *   - checks itself: the login has no special powers (from pg_roles), is read-only with the
  *     time limit, can read, cannot read a secret column or the session table, and cannot write.
  *   - on failure, says which step stopped, never the SQL, the password or the connection string.
@@ -21,6 +24,8 @@ import { neon } from "@neondatabase/serverless";
 
 const ROLE = "spooky_agent_ro";
 const KEYCHAIN = "spooky-db-readonly-url";
+// This Mac holds two items under that service name; every read and write names this account.
+const ACCOUNT = "spooky";
 
 // Whole tables an agent never reads: sign-in sessions and codes, private mail, card details.
 const DENY_TABLES = new Set(["session", "verification", "messages", "receipts"]);
@@ -42,20 +47,20 @@ export function readable(table: string, column: string): boolean {
 
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
-function keychainHas(): boolean {
+/** The saved login on this machine, or null when there is none. Never printed. */
+function keychainRead(): string | null {
   try {
-    execFileSync("security", ["find-generic-password", "-s", KEYCHAIN], { stdio: "ignore" });
-    return true;
+    return execFileSync("security", ["find-generic-password", "-a", ACCOUNT, "-s", KEYCHAIN, "-w"], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] }).trim();
   } catch {
-    return false;
+    return null;
   }
 }
 
 /** Writes the secret through `security -i` on stdin, so it never appears in a process list. */
 function keychainSave(value: string) {
   execFileSync("security", ["-i"], {
-    input: `add-generic-password -U -a spooky -s ${KEYCHAIN} -w "${value}"\n`,
-    stdio: ["pipe", "ignore", "inherit"],
+    input: `add-generic-password -U -a ${ACCOUNT} -s ${KEYCHAIN} -w "${value}"\n`,
+    stdio: ["pipe", "ignore", "ignore"],
   });
 }
 
@@ -81,6 +86,103 @@ export function roleSteps(exists: boolean, password: string | null): Step[] {
   return steps;
 }
 
+export type RunPlan = {
+  newPassword: boolean;
+  notes: string[];
+  /** The ordered actions of this run, by name (grants and the checks follow the setup). */
+  actions: string[];
+  /** "login" signs in with the saved login; "owner" checks the role's settings through the owner connection. */
+  selfCheck: "login" | "owner";
+};
+
+/** What this run does, from facts only (pure, so the wiring can be tested). */
+export function runPlan(exists: boolean, rotateFlag: boolean, keychainPresent: boolean): RunPlan {
+  const newPassword = !exists || rotateFlag;
+  const notes: string[] = [];
+  if (!newPassword) {
+    notes.push("Login exists; password unchanged.");
+    if (!keychainPresent) notes.push("No saved login on this machine; run with --rotate on the Mac that should hold it.");
+  }
+  const actions = newPassword
+    ? ["save login", "check saved login", exists ? "set a new password" : "create the login"]
+    : [];
+  actions.push("set read-only default", "set the 15 second limit", "take back every table grant", "allow the public schema", "grant columns");
+  return { newPassword, notes, actions, selfCheck: newPassword || keychainPresent ? "login" : "owner" };
+}
+
+/** The read-only and time-limit settings, from pg_roles.rolconfig. */
+export function settingsFromRolconfig(cfg: string[] | null | undefined): { readOnlyDefault: boolean; timeLimit: boolean } {
+  const list = cfg ?? [];
+  return {
+    readOnlyDefault: list.includes("default_transaction_read_only=on"),
+    timeLimit: list.includes("statement_timeout=15s"),
+  };
+}
+
+export type Report = {
+  noSpecialPowers: boolean;
+  readOnlyDefault: boolean;
+  timeLimit: boolean;
+  secretColumnRefused: boolean | null;
+  sessionTableRefused: boolean | null;
+  writeRefused: boolean | null;
+};
+
+/** Passes only if nothing is false. A null means "not checked" and is reported as such. */
+export function reportOk(r: Report): boolean {
+  return r.noSpecialPowers && r.readOnlyDefault && r.timeLimit
+    && r.secretColumnRefused !== false && r.sessionTableRefused !== false && r.writeRefused !== false;
+}
+
+/**
+ * Runs the setup in a safe order. With a new password: remember the old saved login, save the new
+ * one, read it back and compare (a save that fails quietly must not reach the database), and only
+ * then create/alter. If the create/alter fails after the save, the old saved login is put back.
+ */
+export async function applyRoleSetup(opts: {
+  exists: boolean;
+  password: string | null;
+  url: string;
+  readSaved: () => string | null;
+  writeSaved: (value: string) => void;
+  run: (step: Step) => Promise<unknown>;
+}): Promise<void> {
+  const { exists, password, url, readSaved, writeSaved, run } = opts;
+  const [first, ...rest] = roleSteps(exists, password);
+  if (password) {
+    const old = readSaved();
+    let saved = false;
+    try {
+      writeSaved(url);
+      saved = readSaved() === url;
+    } catch {
+      saved = false;
+    }
+    const putBack = (): boolean => {
+      if (old === null) return false;
+      try {
+        writeSaved(old);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    if (!saved) {
+      putBack();
+      throw new Error("could not save the login to the keychain; password unchanged");
+    }
+    try {
+      await run(first);
+    } catch (e) {
+      const restored = putBack();
+      throw new Error(`${(e as Error).message}. ${restored ? "The old saved login was put back" : "The keychain now holds a login that will not work"}; run with --rotate again.`);
+    }
+  } else {
+    await run(first);
+  }
+  for (const step of rest) await run(step);
+}
+
 /** Runs one step; on failure the error names the step, with any password or URL removed. */
 export async function runStep(query: (q: string, p?: unknown[]) => Promise<unknown>, step: Step, secret: string | null) {
   try {
@@ -99,12 +201,28 @@ async function main() {
   const query = (q: string, p?: unknown[]) => sql.query(q, p);
 
   const exists = (await runStep(query, { name: "look for the login", sql: "select 1 from pg_roles where rolname = $1", params: [ROLE] }, null) as unknown[]).length > 0;
-  const rotate = process.argv.includes("--rotate") || !exists || !keychainHas();
+  const keychainPresent = keychainRead() !== null;
+  const plan = runPlan(exists, process.argv.includes("--rotate"), keychainPresent);
+  for (const n of plan.notes) console.log(n);
   // Hex only, so it is safe inside a quoted SQL literal and a URL.
-  const password = rotate ? randomBytes(24).toString("hex") : null;
+  const password = plan.newPassword ? randomBytes(24).toString("hex") : null;
   const run = (name: string, q: string) => runStep(query, { name, sql: q }, password);
 
-  for (const step of roleSteps(exists, password)) await runStep(query, step, password);
+  const newUrl = (() => {
+    if (!password) return "";
+    const u = new URL(ownerUrl);
+    u.username = ROLE;
+    u.password = password;
+    return u.toString();
+  })();
+  await applyRoleSetup({
+    exists,
+    password,
+    url: newUrl,
+    readSaved: keychainRead,
+    writeSaved: keychainSave,
+    run: (step) => runStep(query, step, password),
+  });
 
   // Start from nothing, then grant only what is readable.
   const cols = (await run(
@@ -136,42 +254,46 @@ async function main() {
   )) as Record<string, boolean>[];
   const noPowers = Boolean(attrs) && Object.values(attrs).every((v) => v === false);
 
-  if (password) {
-    const u = new URL(ownerUrl);
-    u.username = ROLE;
-    u.password = password;
-    keychainSave(u.toString());
+  // Self-check. With a saved login: sign in as it. Without one on this machine, those checks are
+  // reported as null (not checked), and the settings are read through the owner connection instead.
+  let users: { n: number }[] = [];
+  let noSecret: boolean | null = null;
+  let noSession: boolean | null = null;
+  let noWrite: boolean | null = null;
+  const [cfgRow] = (await run("read the login's settings", `select rolconfig from pg_roles where rolname = '${ROLE}'`)) as { rolconfig: string[] | null }[];
+  let { readOnlyDefault, timeLimit } = settingsFromRolconfig(cfgRow?.rolconfig);
+  if (plan.selfCheck === "login") {
+    const roUrl = keychainRead();
+    if (!roUrl) throw new Error("the saved login could not be read back from the keychain");
+    const ro = neon(roUrl);
+    const roQuery = (q: string, p?: unknown[]) => ro.query(q, p);
+    users = (await runStep(roQuery, { name: "sign in as the login and read", sql: 'select count(*)::int as n from "user"' }, null)) as { n: number }[];
+    const [settings] = (await runStep(roQuery, {
+      name: "read the login's settings",
+      sql: "select current_setting('default_transaction_read_only') as ro, current_setting('statement_timeout') as time_limit",
+    }, null)) as { ro: string; time_limit: string }[];
+    readOnlyDefault = settings?.ro === "on";
+    timeLimit = settings?.time_limit === "15s";
+    const refused = async (q: string) => {
+      try {
+        await ro.query(q);
+        return false;
+      } catch {
+        return true;
+      }
+    };
+    noSecret = await refused("select token from checkin_jobs limit 1");
+    noSession = await refused("select id from session limit 1");
+    noWrite = await refused(`update "user" set name = name where false`);
   }
-
-  // Self-check as the new login.
-  const roUrl = execFileSync("security", ["find-generic-password", "-s", KEYCHAIN, "-w"], { encoding: "utf8" }).trim();
-  const ro = neon(roUrl);
-  const roQuery = (q: string, p?: unknown[]) => ro.query(q, p);
-  const users = (await runStep(roQuery, { name: "sign in as the login and read", sql: 'select count(*)::int as n from "user"' }, null)) as { n: number }[];
-  const [settings] = (await runStep(roQuery, {
-    name: "read the login's settings",
-    sql: "select current_setting('default_transaction_read_only') as ro, current_setting('statement_timeout') as time_limit",
-  }, null)) as { ro: string; time_limit: string }[];
-  const readOnlyDefault = settings?.ro === "on";
-  const timeLimit = settings?.time_limit === "15s";
-  const refused = async (q: string) => {
-    try {
-      await ro.query(q);
-      return false;
-    } catch {
-      return true;
-    }
-  };
-  const noSecret = await refused("select token from checkin_jobs limit 1");
-  const noSession = await refused("select id from session limit 1");
-  const noWrite = await refused(`update "user" set name = name where false`);
   const denied = cols.length - [...byTable.values()].reduce((n, l) => n + l.length, 0);
   console.log(JSON.stringify({
     role: ROLE,
     passwordRotated: Boolean(password),
     tablesReadable: byTable.size,
     columnsHidden: denied,
-    canRead: users[0]?.n !== undefined,
+    selfCheck: plan.selfCheck === "login" ? "ran" : "settings only (no saved login on this machine)",
+    canRead: plan.selfCheck === "login" ? users[0]?.n !== undefined : null,
     noSpecialPowers: noPowers,
     readOnlyDefault,
     timeLimit,
@@ -179,7 +301,7 @@ async function main() {
     sessionTableRefused: noSession,
     writeRefused: noWrite,
   }));
-  if (!noPowers || !readOnlyDefault || !timeLimit || !noSecret || !noSession || !noWrite) process.exit(1);
+  if (!reportOk({ noSpecialPowers: noPowers, readOnlyDefault, timeLimit, secretColumnRefused: noSecret, sessionTableRefused: noSession, writeRefused: noWrite })) process.exit(1);
 }
 
 if (process.argv[1]?.endsWith("db-readonly-role.ts")) {

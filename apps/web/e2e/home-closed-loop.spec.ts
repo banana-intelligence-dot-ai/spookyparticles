@@ -173,3 +173,58 @@ test.describe("copy-prompt-390-and-desktop", () => {
     expect(m.trace[1]).toBeGreaterThan(m.ways[1]);
   });
 });
+
+async function filledButtons(page: Page): Promise<string[]> {
+  return page.evaluate(() => {
+    const alpha = (c: string) => {
+      if (c === "transparent") return 0;
+      const slash = /\/\s*([\d.]+)(%?)\s*\)/.exec(c);
+      if (slash) return Number(slash[1]) / (slash[2] ? 100 : 1);
+      const rgba = /^rgba\((?:[^,]+,){3}\s*([\d.]+)\)/.exec(c);
+      return rgba ? Number(rgba[1]) : 1;
+    };
+    return [...document.querySelectorAll<HTMLElement>("a, button")]
+      .filter((el) => {
+        const r = el.getBoundingClientRect();
+        const cs = getComputedStyle(el);
+        const visible = r.width > 0 && r.height > 0 && cs.visibility !== "hidden" && cs.display !== "none";
+        const inView = r.bottom > 0 && r.right > 0 && r.top < innerHeight && r.left < innerWidth;
+        return visible && inView && alpha(cs.backgroundColor) > 0.5;
+      })
+      .map((el) => (el.textContent ?? "").trim().slice(0, 40));
+  });
+}
+
+test.describe("t1c-one-primary-and-chip-words", () => {
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ]) {
+    test(`one filled button in the first viewport, and the chip words, at ${w}`, async ({ page }) => {
+      await open(page, w, h);
+      const chip = page.locator("[data-loop-chip]");
+      await expect(chip).toContainText("8");
+      const filled = await filledButtons(page);
+      expect(filled, `filled buttons: ${filled.join(" | ")}`).toHaveLength(1);
+      expect(filled[0]).toMatch(/^Continue with GitHub/);
+
+      const n = await page.locator("#fixes-h .tabular-nums").innerText();
+      expect((await chip.innerText()).replace(/\s+/g, " ").trim()).toBe(w >= 401 ? `${n} loops closed` : `${n} closed`);
+    });
+  }
+
+  for (const [w, h] of [
+    [1440, 900],
+    [390, 844],
+  ]) {
+    test(`returning visitor (last provider set): one filled button at ${w}`, async ({ page }) => {
+      await page.addInitScript(() => window.localStorage.setItem("sp:last-sign-in", "github"));
+      await open(page, w, h);
+      await expect(page.locator("header").getByRole("button", { name: "Continue with GitHub" })).toBeVisible();
+      const filled = await filledButtons(page);
+      expect(filled, `filled buttons: ${filled.join(" | ")}`).toHaveLength(1);
+      expect(filled[0]).toMatch(/^Continue with GitHub/);
+      expect(await page.locator("header").getByRole("button", { name: "Continue with GitHub" }).evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThanOrEqual(32);
+    });
+  }
+});

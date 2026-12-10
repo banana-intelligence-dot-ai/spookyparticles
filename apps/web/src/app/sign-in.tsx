@@ -139,7 +139,7 @@ export function SignIn({ large = false, ink = false, inline = false, vercelEnabl
  */
 export function NavSignIn({ vercelEnabled = false, target = "#sign-in" }: { vercelEnabled?: boolean; target?: string }) {
   const { signedIn, busy, error, last, returnTo, go } = useSignIn(vercelEnabled);
-  const cls = `${buttonStyles.ink} max-[400px]:px-3`;
+  const cls = `${buttonStyles.secondary} max-[400px]:px-3`;
   if (signedIn) return <Link href={returnTo} className={cls}>Open app</Link>;
   if (!last) return <a href={target} className={cls}>Get started</a>;
   const M = MARK[last];

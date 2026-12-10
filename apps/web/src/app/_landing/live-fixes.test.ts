@@ -60,7 +60,7 @@ const feedOf = (fixes: PublicFix[], loopClosed?: number): Feed => ({
 });
 
 const state = (feed: Feed | null, all: PublicFix[]) => ({ feed, all, complete: true, updating: false, loading: false, failed: false });
-const headerNumber = (html: string) => /<span>(\d+)<span/.exec(html)?.[1];
+const headerNumber = (html: string) => /data-loop-chip="true">(\d+)<span/.exec(html)?.[1];
 const stripNumber = (html: string) => /tabular-nums">(\d+)<\/span> loops closed/.exec(html)?.[1];
 
 describe("closed-loop-count-single-source", () => {

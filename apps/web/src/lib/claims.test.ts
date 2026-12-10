@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { CLAIMED, claimFor, liveClaims } from "./claims";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { CLAIMED, claimFor, liveClaims, LOOP_CHIP_CLAIMS } from "./claims";
+import { LiveCountView } from "@/app/_landing/live-fixes";
 import { FIX_CONFIRMED } from "./catches";
 import { formatIncidentsText, type Incident } from "./incidents";
 
@@ -53,5 +56,16 @@ describe("inbox text with claims and evidence", () => {
     expect(other).not.toContain("/api/v1/incidents/claim");
     const mine = formatIncidentsText({ incidents: [deploy] }, "acme/web", "https://spooky.example", { claims: [claim], viewerKeyId: "k2" });
     expect(mine).toContain("Claimed: by you");
+  });
+});
+
+describe("header chip claims", () => {
+  it("lists both visible strings, and the chip renders exactly them", () => {
+    expect(LOOP_CHIP_CLAIMS.map((c) => c.text)).toEqual(["{n} loops closed", "{n} closed"]);
+    const feed = { fixed: 22, loopClosed: 22, medianMinutes: 20, since: "2026-11-10T00:00:00.000Z", fixes: [], more: false, checkedAt: "2026-12-09T12:00:00.000Z" };
+    const html = renderToStaticMarkup(createElement(LiveCountView, { feed }));
+    const visible = /data-loop-chip="true">(\d+)<span class="max-\[400px\]:hidden"> loops<\/span> closed</.exec(html);
+    expect(visible?.[1]).toBe("22");
+    expect(html).toContain("22 loops closed since");
   });
 });

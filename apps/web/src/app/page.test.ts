@@ -71,7 +71,7 @@ describe("count-and-strip-one-query", () => {
     const html = await render();
     expect(mocks.publicFeed).toHaveBeenCalledTimes(1);
     expect(mocks.publicFeed).toHaveBeenCalledWith({ loop: "closed", limit: 5 });
-    expect(/<span>(\d+)<span/.exec(html)?.[1]).toBe("22");
+    expect(/data-loop-chip="true">(\d+)<span/.exec(html)?.[1]).toBe("22");
     expect(/tabular-nums">(\d+)<\/span> loops closed/.exec(html)?.[1]).toBe("22");
   });
 });

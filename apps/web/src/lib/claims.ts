@@ -69,3 +69,9 @@ export async function claimBreak(actor: Actor, project: string, nowMs = Date.now
   const claim: Claim = { project: name, apiKeyId: me, agent: held?.agent ?? null, at: at.toISOString(), until: new Date(nowMs + CLAIM_MS).toISOString() };
   return { claimed: true, yours: true, claim, message: `Claimed ${name} until ${claim.until}. Other sessions will see it is yours. A fix check that answers "fixed" ends the claim; asking again renews it.` };
 }
+
+/** The header chip's visible words (live source: /api/v1/public/fixes loopClosed, via closedLoopCount). {n} is that number. */
+export const LOOP_CHIP_CLAIMS = [
+  { text: "{n} loops closed", shownAbove: 400, source: "/api/v1/public/fixes loopClosed" },
+  { text: "{n} closed", shownAbove: 0, source: "/api/v1/public/fixes loopClosed" },
+] as const;

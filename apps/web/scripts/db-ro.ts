@@ -15,7 +15,7 @@ if (!query) {
 }
 let url: string;
 try {
-  url = execFileSync("security", ["find-generic-password", "-s", "spooky-db-readonly-url", "-w"], { encoding: "utf8" }).trim();
+  url = execFileSync("security", ["find-generic-password", "-a", "spooky", "-s", "spooky-db-readonly-url", "-w"], { encoding: "utf8" }).trim();
 } catch {
   console.error("No read-only login in the keychain. Create it: node --env-file-if-exists=.env.local --import tsx scripts/db-readonly-role.ts");
   process.exit(1);

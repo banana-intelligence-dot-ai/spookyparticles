@@ -190,12 +190,12 @@ export function LiveCountView({ feed, rows = [], updating = false }: { feed: Fee
   return (
     <a href="#live-fixes" className="ml-auto inline-flex min-h-11 items-center gap-2 font-mono text-t1 text-fg-2 tabular-nums hover:text-fg">
       <PairGlyph />
-      <span>
+      <span aria-hidden data-loop-chip>
         {closed}
-        <span className="max-[400px]:sr-only"> fixed</span>
+        <span className="max-[400px]:hidden"> loops</span> closed
       </span>
       {updating ? <span className="text-fg-3">updating</span> : null}
-      <span className="sr-only"> loops closed since {shortDate(feed.since ?? feed.checkedAt)}: an agent got the alert and a live check confirmed the fix</span>
+      <span className="sr-only">{closed} loops closed since {shortDate(feed.since ?? feed.checkedAt)}: an agent got the alert and a live check confirmed the fix</span>
     </a>
   );
 }
