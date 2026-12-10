@@ -73,6 +73,7 @@
   --t-5: 34px; /* numbers, closing head */
   --t-6: 38px; /* headline on a phone */
   --t-7: 64px; /* headline on a desktop */
+  --t-mark-sm: 13px; /* the wordmark on phones under 401 px */
   --section-gap: 96px; /* one rhythm between homepage sections */
 }
 
@@ -103,6 +104,7 @@
   --text-t5: var(--t-5);
   --text-t6: var(--t-6);
   --text-t7: var(--t-7);
+  --text-mark-sm: var(--t-mark-sm);
 }
 
 html,
@@ -464,6 +466,21 @@ body {
   }
 }
 
+/* Phones: the way in sits above the trace (CSS order only; the DOM order is the desktop's), so the first screen holds the headline, one button and the drawn trace. */
+@media (max-width: 767px) {
+  .hero {
+    padding-top: 32px;
+  }
+  .hero > .hero-ways {
+    order: 1;
+    margin-top: 24px;
+  }
+  .hero > .trace {
+    order: 2;
+    margin-top: 32px;
+  }
+}
+
 /* The trace. Wide: a horizontal UTC axis. Phones: the same span, top to bottom. */
 .trace {
   --ay: 268px;
@@ -774,8 +791,8 @@ body {
 .trace-dyn:not(.on) {
   opacity: 0;
 }
-@media (prefers-reduced-motion: no-preference) {
-  /* With JavaScript, hold the finished frame back until the sweep starts; reveal anyway after 3 s. */
+@media (prefers-reduced-motion: no-preference) and (min-width: 768px) {
+  /* With JavaScript, hold the finished frame back until the sweep starts; reveal anyway after 3 s. Phones skip this: drawn at first paint. */
   .js .trace:not([data-armed]) .trace-dyn,
   .js .trace:not([data-armed]) :is(.trace-red, .trace-wash, .trace-green) {
     opacity: 0;

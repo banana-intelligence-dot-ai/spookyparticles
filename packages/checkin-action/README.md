@@ -13,7 +13,7 @@ One composite action with no dependencies. It runs `curl` on the runner. MIT lic
 ```yaml
 - name: Check in with Spooky
   if: success()
-  uses: banana-intelligence-dot-ai/spookyparticles/packages/checkin-action@8546305d9b89b30601025c1bb63b814da7ecf2c7
+  uses: banana-intelligence-dot-ai/spookyparticles/packages/checkin-action@__PUBLISHED_SHA__
   with:
     ping-url: ${{ secrets.SPOOKY_PING_URL }}
 ```
@@ -23,7 +23,7 @@ To report a failure too, add a second step:
 ```yaml
 - name: Report a failed run to Spooky
   if: failure()
-  uses: banana-intelligence-dot-ai/spookyparticles/packages/checkin-action@8546305d9b89b30601025c1bb63b814da7ecf2c7
+  uses: banana-intelligence-dot-ai/spookyparticles/packages/checkin-action@__PUBLISHED_SHA__
   with:
     ping-url: ${{ secrets.SPOOKY_PING_URL }}
     status: fail

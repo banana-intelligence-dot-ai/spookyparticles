@@ -54,8 +54,9 @@ export function readout(t: number): Readout {
 }
 
 type MatchMedia = (query: string) => Pick<MediaQueryList, "matches">;
+/** Sweep only where the CSS holds the frame back (min-width 768 px, motion allowed): phones and reduced motion get the finished frame at once. */
 export function shouldSweep(matchMedia: MatchMedia) {
-  return !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  return !matchMedia("(prefers-reduced-motion: reduce)").matches && matchMedia("(min-width: 768px)").matches;
 }
 
 /** The count, with its units set smaller and quieter so the digits carry it. */

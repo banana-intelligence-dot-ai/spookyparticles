@@ -84,10 +84,13 @@ export default function Landing() {
         }}
       />
       <div className="landing-bar sticky top-0 z-20 border-b border-line-1 bg-bg-deep/[0.97] backdrop-blur-md">
-        <header className="wrap flex items-center py-2.5 sm:py-3.5">
+        <header className="wrap flex items-center py-2.5 max-[400px]:gap-2 sm:py-3.5">
           <Wordmark />
-          <div className="ml-auto flex items-center gap-2 sm:gap-5">
-            <LiveCount />
+          <div className="ml-auto flex items-center gap-1 min-[401px]:gap-2 sm:gap-5">
+            {/* Below 360 px the bar has room for the wordmark and the button only; the count stays in the strip. */}
+            <div className="max-[359px]:hidden max-[400px]:[&_.pair-glyph]:hidden max-[400px]:[&_.text-fg-3]:hidden">
+              <LiveCount />
+            </div>
             <NavSignIn vercelEnabled={vercelEnabled} />
           </div>
         </header>

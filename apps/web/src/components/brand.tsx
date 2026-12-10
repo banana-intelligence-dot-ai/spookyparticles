@@ -3,7 +3,7 @@ import { POSTAL_STREET } from "@/lib/postal-address";
 
 export function Wordmark({ href = "/" }: { href?: string }) {
   return (
-    <Link href={href} className="inline-flex items-center gap-2 font-mono text-t3 lowercase tracking-tight text-fg hover:text-fg">
+    <Link href={href} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-t3 max-[400px]:gap-1.5 max-[400px]:text-mark-sm lowercase tracking-tight text-fg hover:text-fg">
       <svg viewBox="0 0 32 32" className="size-5" aria-hidden>
         <circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.4" strokeDasharray="1.8 2.6" />
         <circle cx="16" cy="16" r="4" fill="none" stroke="currentColor" strokeWidth="1.8" />

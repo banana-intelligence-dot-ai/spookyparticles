@@ -67,7 +67,12 @@ describe("the trace", () => {
 
   it("does not sweep under reduced motion", () => {
     expect(shouldSweep(() => ({ matches: true }))).toBe(false);
-    expect(shouldSweep(() => ({ matches: false }))).toBe(true);
+    expect(shouldSweep((q) => ({ matches: q.includes("min-width: 768px") }))).toBe(true);
+  });
+
+  it("does not sweep on phones: the first screen shows the drawn trace at once", () => {
+    expect(shouldSweep(() => ({ matches: false }))).toBe(false);
+    expect(shouldSweep((q) => ({ matches: q.includes("reduce") }))).toBe(false);
   });
 
   it("server renders the finished frame with the real values", () => {
@@ -80,9 +85,9 @@ describe("the trace", () => {
     expect(html).toContain(`aria-label="Our production deploy of ${INCIDENT.failed.commit} failed`);
   });
 
-  it("holds the finished frame back only with motion allowed, and reveals it anyway", () => {
+  it("holds the finished frame back only with motion allowed on wide screens, and reveals it anyway", () => {
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) \{\s*\/\*[^*]*\*\/\s*\.js \.trace:not\(\[data-armed\]\)/);
+    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) and \(min-width: 768px\) \{\s*\/\*[^*]*\*\/\s*\.js \.trace:not\(\[data-armed\]\)/);
     expect(css).toContain("animation: trace-late 0s 3s forwards");
   });
 
