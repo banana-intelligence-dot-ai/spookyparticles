@@ -191,6 +191,8 @@ test.describe("the menu", () => {
 test("the homepage bar is the wordmark, the count and one sign-in button below 768", async ({ page }) => {
   for (const width of [390, 767]) {
     await open(page, "/", width);
+    // The count chip renders only after the feed loads in the browser, after first paint; measuring before it shows a bar without it.
+    await page.waitForSelector("header [data-loop-chip]", { state: "attached" });
     const m = await measure(page);
     expect(m.visible).toEqual(["spooky particles", expect.stringContaining("loops"), "Get started"]);
     expect(m.actions).toEqual(["Get started"]);

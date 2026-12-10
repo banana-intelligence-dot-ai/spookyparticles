@@ -684,7 +684,7 @@ export const checkinJobs = pgTable(
     /** Last real schedule or time zone change, set only by updateJob. A probe never catches up a slot from before it. */
     scheduleChangedAt: timestamp("schedule_changed_at", { withTimezone: true }),
     /** One GitHub Actions workflow Spooky starts when this job misses a window. Null: none. */
-    fallback: jsonb("fallback").$type<{ repo: string; workflow: string; ref: string; inputs?: Record<string, string>; configuredBy?: string }>(),
+    fallback: jsonb("fallback").$type<{ repo: string; workflow: string; ref: string; inputs?: Record<string, string>; maxPerDay?: number; configuredBy?: string }>(),
     createdAt: now("created_at"),
     updatedAt: now("updated_at"),
   },

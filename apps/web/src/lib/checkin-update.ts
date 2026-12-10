@@ -2,7 +2,7 @@ import type { Actor } from "@/lib/actor";
 import { cleanCount, cleanFactory, cleanPausedUntil, cleanMetricName, cleanMinutes, cleanName, cleanOwner, cleanRuleNumber, getJob, updateJob } from "@/lib/checkins";
 import { ApiError } from "@/lib/api-error";
 import { alertModeInput } from "@/lib/checkin-alert-mode";
-import { cleanFallback, fallbackRepoProblem } from "@/lib/fallback";
+import { cleanFallback, fallbackRepoProblem, FallbackLimitError } from "@/lib/fallback";
 import { fallbackBlockMessage, recordFallbackCheck, runFallbackCheck, type FallbackCheck } from "@/lib/fallback-check";
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
 
@@ -37,7 +37,7 @@ export async function updateJobFromBody(actor: Actor, id: string, body: Record<s
       const blocked = check ? fallbackBlockMessage(check) : null;
       if (blocked) throw new Error(blocked);
       patch.fallback = fallback;
-    } catch (err) { throw new ApiError(400, "fallback", (err as Error).message); }
+    } catch (err) { throw new ApiError(err instanceof FallbackLimitError ? 422 : 400, "fallback", (err as Error).message); }
   }
   if (body.name !== undefined) {
     const name = cleanName(body.name);

@@ -292,6 +292,7 @@ export function LiveFixesView({ feed, all, strip, complete, updating, loading, f
       {!feed ? <p className="since-sub" data-example>{`Example: our own break on ${INCIDENT_DATE}, caught and fixed in ${EXAMPLE_TOOK}.`}</p> : null}
       {hasLoop ? (
         <p className="fix-legend">
+          <span><span className="leg leg-caught" aria-hidden />caught</span>
           <span><span className="leg leg-agent" aria-hidden />agent got it</span>
           <span><span className="leg leg-checked" aria-hidden />checked live</span>
         </p>

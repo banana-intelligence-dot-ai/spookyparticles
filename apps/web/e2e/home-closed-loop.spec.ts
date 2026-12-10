@@ -126,6 +126,37 @@ test("the strip shows five closed-loop rows and hides the rest behind List every
   await expect(page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-row")).toHaveCount(FIXES.length);
 });
 
+test.describe("strip-legend", () => {
+  // 312 is 390 at 125% text, emulated like header.spec.ts: a narrower viewport and a larger root font.
+  for (const [w, scale] of [
+    [1440, 100],
+    [390, 100],
+    [312, 125],
+  ]) {
+    test(`the legend reads caught, agent got it, checked live and wraps with no sideways scroll at ${w}, text ${scale}%`, async ({ page }) => {
+      await open(page, w, 844);
+      if (scale !== 100) await page.evaluate((x) => void (document.documentElement.style.fontSize = `${x}%`), scale);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      const legend = page.locator("#live-fixes .fix-legend");
+      await expect(legend.locator("> span")).toHaveText(["caught", "agent got it", "checked live"]);
+      const m = await legend.evaluate((el) => ({
+        sw: document.documentElement.scrollWidth,
+        cw: document.documentElement.clientWidth,
+        right: el.getBoundingClientRect().right,
+        spans: [...el.children].map((c) => {
+          const r = c.getBoundingClientRect();
+          return { right: r.right, h: r.height, lh: Number.parseFloat(getComputedStyle(c).lineHeight) };
+        }),
+      }));
+      expect(m.sw).toBe(m.cw);
+      for (const sp of m.spans) {
+        expect(sp.right).toBeLessThanOrEqual(m.cw);
+        expect(sp.h, "one entry stays on one line").toBeLessThanOrEqual(sp.lh * 1.5);
+      }
+    });
+  }
+});
+
 test.describe("copy-prompt-390-and-desktop", () => {
   test.use({ permissions: ["clipboard-read", "clipboard-write"] });
 

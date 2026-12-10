@@ -43,7 +43,7 @@ type ApiRequestBody = {
 type ApiResponses = Record<string, { description: string }>;
 
 /** Simplest page check: an empty page loads the URL over https and passes on a 200 with no redirect. */
-const FALLBACK_DESCRIPTION = "{repo, workflow, ref, inputs?}: one GitHub Actions workflow Spooky starts once per missed window, after the grace. Spooky adds the input spooky_fallback=true. null clears it.";
+const FALLBACK_DESCRIPTION = "{repo, workflow, ref, inputs?, maxPerDay?}: one GitHub Actions workflow Spooky starts once per missed window, after the grace. Spooky adds the input spooky_fallback=true. maxPerDay (1, 2 or 3, default 3) lowers the job's daily cap. null clears it.";
 const PROBE_DESCRIPTION = "A check Spooky runs on the schedule. Send url plus one of expect (JSON rules), page or feed. The simplest page check is {\"url\":\"https://your-site.test/\",\"page\":{}}: it passes when the page answers 200 over https with no redirect. Add page.links or page.answer to check more.";
 
 export type ApiQueryParameter = {

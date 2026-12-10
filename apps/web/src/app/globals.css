@@ -1026,6 +1026,9 @@ body {
   border-radius: 9999px;
   vertical-align: 1px;
 }
+.leg-caught {
+  background: var(--red);
+}
 .leg-agent {
   border: 1.5px solid color-mix(in srgb, var(--fg) 60%, transparent);
 }

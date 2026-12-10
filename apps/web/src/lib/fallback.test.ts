@@ -6,13 +6,14 @@ import { PgDialect, getTableConfig } from "drizzle-orm/pg-core";
 import { getDb, schema } from "@/db";
 import { appendAudit } from "./audit";
 import { locateRepo } from "./github-refresh";
-import { CAP_PER_ACCOUNT_HOUR, cleanFallback, LINE_NO_PERMISSION, LINE_SKIPPED, LINK_GITHUB, startFallback, sweepFallbackResults, validRef, type StoredFallback } from "./fallback";
+import { CAP_PER_ACCOUNT_HOUR, cleanFallback, effectiveJobCap, LINE_NO_PERMISSION, LINE_SKIPPED, LINK_GITHUB, startFallback, sweepFallbackResults, validRef, type StoredFallback } from "./fallback";
 import { FALLBACK_CHECK_MODE, fallbackBlockMessage, runFallbackCheck } from "./fallback-check";
 import { dispatch422Reason } from "./github-dispatch";
 import { createJobFromBody } from "./checkin-create";
 import { updateJobFromBody } from "./checkin-update";
 import { createJob, updateJob } from "./checkins";
 import type { Actor } from "./actor";
+import { toolsFor } from "./mcp/tools";
 
 vi.mock("@/db", async (original) => ({ ...await original<typeof import("@/db")>(), getDb: vi.fn() }));
 vi.mock("./audit", () => ({ appendAudit: vi.fn() }));
@@ -589,5 +590,67 @@ describe("B21b v2 round 2: the 422 names the input GitHub reports", () => {
     expect(dispatch422Reason('Unexpected inputs provided: ["target"]', "b.yml")).toBe("b.yml doesn't declare input target");
     expect(dispatch422Reason('Unexpected inputs provided: ["target", "spooky_fallback"]', "b.yml")).toBe("b.yml doesn't declare spooky_fallback");
     expect(dispatch422Reason("Unexpected inputs provided", "b.yml")).toBe("b.yml doesn't declare an input Spooky sends");
+  });
+});
+
+describe("B21c: fallback.maxPerDay lowers a job's daily cap", () => {
+  const capped = (maxPerDay: unknown) => ({ ...job, fallback: { ...fb, maxPerDay } as StoredFallback });
+  const STARTED = "Fallback started: backup.yml on acme/jobs";
+  const body = { repo: "acme/jobs", workflow: "a.yml", ref: "main" };
+  it("1: maxPerDay 1 blocks the 2nd dispatch within 24 h", async () => {
+    expect(await startFallback(capped(1), WINDOW, clock)).toBe(STARTED);
+    clock = WINDOW + HOUR;
+    expect(await startFallback(capped(1), clock, clock)).toBe(LINE_SKIPPED);
+    expect(posts()).toHaveLength(1);
+  });
+  it("1: maxPerDay 2 blocks the 3rd", async () => {
+    for (let m = 0; m < 4; m += 1) { clock = WINDOW + m * HOUR; await startFallback(capped(2), clock, clock); }
+    expect(posts()).toHaveLength(2);
+  });
+  it("2: leaving it out keeps today's cap of 3", async () => {
+    for (let m = 0; m < 5; m += 1) { clock = WINDOW + m * MIN; await startFallback(job, clock, clock); }
+    expect(posts()).toHaveLength(3);
+  });
+  it("4: the account hourly cap still applies, whatever a job's own cap", async () => {
+    const results: (string | null)[] = [];
+    for (let i = 0; i < CAP_PER_ACCOUNT_HOUR + 2; i += 1) results.push(await startFallback({ ...capped(2), id: `job-${i}` }, WINDOW, clock));
+    expect(posts()).toHaveLength(CAP_PER_ACCOUNT_HOUR);
+    expect(results.slice(CAP_PER_ACCOUNT_HOUR)).toEqual([LINE_SKIPPED, LINE_SKIPPED]);
+  });
+  it("pre-mortem: a stored value above 3, or a bad one, is clamped to 3 at dispatch", async () => {
+    expect([effectiveJobCap(7), effectiveJobCap(0), effectiveJobCap(-2), effectiveJobCap("2"), effectiveJobCap(undefined), effectiveJobCap(2)]).toEqual([3, 1, 1, 3, 3, 2]);
+    for (let m = 0; m < 6; m += 1) { clock = WINDOW + m * MIN; await startFallback(capped(99), clock, clock); }
+    expect(posts()).toHaveLength(3);
+  });
+  it("pre-mortem: the audit rows record the effective cap", async () => {
+    await startFallback(capped(1), WINDOW, clock);
+    clock = WINDOW + HOUR;
+    await startFallback(capped(1), clock, clock);
+    await startFallback(capped(50), clock + MIN, clock + MIN);
+    const calls = vi.mocked(appendAudit).mock.calls.map((c) => c[0]);
+    expect(calls.find((c) => c.action === "checkin.fallback_dispatch")?.after).toMatchObject({ cap: 1 });
+    expect(calls.find((c) => c.action === "checkin.fallback_skipped")?.after).toMatchObject({ cap: 1, result: "limit_reached" });
+  });
+  it("accepts 1, 2 and 3 and keeps the value; leaving it out adds no key", () => {
+    for (const n of [1, 2, 3]) expect(cleanFallback({ ...body, maxPerDay: n })).toEqual({ ...body, maxPerDay: n });
+    expect(cleanFallback(body)).toEqual(body);
+  });
+  it.each([0, 4, 1.5, "2", -1, null, NaN])("3: maxPerDay %j returns 422 naming the input, on create and update", async (bad) => {
+    const want = { status: 422, message: "fallback.maxPerDay must be 1, 2 or 3" };
+    await expect(updateJobFromBody(actor, "job-1", { fallback: { ...body, maxPerDay: bad } })).rejects.toMatchObject(want);
+    await expect(createJobFromBody(actor, { name: "Nightly", periodMinutes: 60, fallback: { ...body, maxPerDay: bad } })).rejects.toMatchObject(want);
+    expect(updateJob).not.toHaveBeenCalled();
+    expect(createJob).not.toHaveBeenCalled();
+  });
+  it.each([0, 4, 1.5, "2", -1])("3: maxPerDay %j is refused the same way through MCP create_job and update_job", async (bad) => {
+    const tools = toolsFor(actor);
+    const fallback = { ...body, maxPerDay: bad };
+    await expect(tools.create_job.run({ name: "Nightly", periodMinutes: 60, fallback })).rejects.toThrow("fallback.maxPerDay must be 1, 2 or 3");
+    await expect(tools.update_job.run({ job_id: "6b1a1f0e-0000-4000-8000-000000000001", fallback })).rejects.toThrow("fallback.maxPerDay must be 1, 2 or 3");
+  });
+  it("a valid maxPerDay is saved through update", async () => {
+    vi.mocked(updateJob).mockResolvedValue({ id: "job-1" } as never);
+    await updateJobFromBody(actor, "job-1", { fallback: { ...body, maxPerDay: 1 } });
+    expect(updateJob).toHaveBeenLastCalledWith("user-1", "job-1", { fallback: { ...body, maxPerDay: 1 } }, "api_key:k1");
   });
 });

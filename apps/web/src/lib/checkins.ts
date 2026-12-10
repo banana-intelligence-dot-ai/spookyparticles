@@ -173,7 +173,7 @@ function view(j: typeof schema.checkinJobs.$inferSelect, nowMs = Date.now()): Jo
     owner: j.owner,
     alertMode: j.alertMode ?? "normal",
     maxRunMinutes: j.maxRunMinutes,
-    fallback: j.fallback ? { repo: j.fallback.repo, workflow: j.fallback.workflow, ref: j.fallback.ref, ...(j.fallback.inputs ? { inputs: j.fallback.inputs } : {}) } : null,
+    fallback: j.fallback ? { repo: j.fallback.repo, workflow: j.fallback.workflow, ref: j.fallback.ref, ...(j.fallback.inputs ? { inputs: j.fallback.inputs } : {}), ...(j.fallback.maxPerDay !== undefined ? { maxPerDay: j.fallback.maxPerDay } : {}) } : null,
     minCount: j.minCount,
     mode: j.valueMode,
     cap: j.valueCap,
@@ -377,7 +377,8 @@ export async function updateJob(userId: string, id: string, patch: { name?: stri
   if (patch.schedule !== undefined) set.schedule = patch.schedule;
   if (patch.timeZone !== undefined) set.timeZone = patch.timeZone;
   if (patch.probe !== undefined) set.probe = patch.probe;
-  if (patch.fallback !== undefined) set.fallback = patch.fallback ? { ...patch.fallback, configuredBy: actor } : null;
+  // An omitted maxPerDay keeps the saved one: the cap is the owner's choice, so a new repo, workflow, ref or inputs never resets it. Sending 3 resets it; null clears all.
+  if (patch.fallback !== undefined) set.fallback = patch.fallback ? { ...patch.fallback, ...(patch.fallback.maxPerDay === undefined && cur.fallback?.maxPerDay !== undefined ? { maxPerDay: cur.fallback.maxPerDay } : {}), configuredBy: actor } : null;
   if (patch.paused === true) set.status = "paused";
   // A timed pause never touches status: readers compare it with the clock.
   if (patch.pausedUntil !== undefined) set.pausedUntil = patch.pausedUntil;

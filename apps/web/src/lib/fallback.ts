@@ -10,7 +10,7 @@ import { getAuth } from "@/lib/auth";
 import { dispatchWorkflow, listDispatchRuns, readRunById } from "@/lib/github-dispatch";
 import { locateRepo } from "@/lib/github-refresh";
 
-export type Fallback = { repo: string; workflow: string; ref: string; inputs?: Record<string, string> };
+export type Fallback = { repo: string; workflow: string; ref: string; inputs?: Record<string, string>; maxPerDay?: number };
 /** What is stored: the three fields plus who set them, for the audit row. The API never returns configuredBy. */
 export type StoredFallback = Fallback & { configuredBy?: string };
 
@@ -29,12 +29,28 @@ export function validRef(ref: string): boolean {
   return ref.split("/").every((part) => part !== "" && !part.startsWith(".") && !part.endsWith(".lock"));
 }
 
+/** A bad fallback.maxPerDay. The API answers 422 for it; over MCP it is the tool error. */
+export class FallbackLimitError extends Error {}
+export const MAX_PER_DAY_MESSAGE = "fallback.maxPerDay must be 1, 2 or 3";
+
+/** The one validator for fallback.maxPerDay, used by the API and MCP alike: undefined, or an integer from 1 to 3. */
+export function cleanMaxPerDay(value: unknown): number | undefined {
+  if (value === undefined) return undefined;
+  if (typeof value !== "number" || !Number.isInteger(value) || value < 1 || value > CAP_PER_JOB_DAY) throw new FallbackLimitError(MAX_PER_DAY_MESSAGE);
+  return value;
+}
+
+/** The per-job daily cap in force: a job can lower it, never raise it. A stored value outside 1..3 (a direct write) is clamped. */
+export function effectiveJobCap(maxPerDay: unknown): number {
+  return typeof maxPerDay === "number" && Number.isFinite(maxPerDay) ? Math.min(CAP_PER_JOB_DAY, Math.max(1, Math.floor(maxPerDay))) : CAP_PER_JOB_DAY;
+}
+
 /** The fallback from an API or form body, or null to clear it. Throws a one-line message for a bad value. */
 export function cleanFallback(value: unknown): Fallback | null {
   if (value === null) return null;
   if (typeof value !== "object" || Array.isArray(value)) throw new Error("fallback: {repo, workflow, ref} or null");
   const v = value as Record<string, unknown>;
-  const extra = Object.keys(v).filter((k) => k !== "repo" && k !== "workflow" && k !== "ref" && k !== "inputs");
+  const extra = Object.keys(v).filter((k) => k !== "repo" && k !== "workflow" && k !== "ref" && k !== "inputs" && k !== "maxPerDay");
   if (extra.length) throw new Error(`fallback: unknown field ${extra[0].slice(0, 40)}`);
   const repo = typeof v.repo === "string" ? v.repo.trim() : "";
   const workflow = typeof v.workflow === "string" ? v.workflow.trim() : "";
@@ -42,7 +58,9 @@ export function cleanFallback(value: unknown): Fallback | null {
   if (!REPO_RE.test(repo) || repo.length > 140 || repo.includes("..")) throw new Error("fallback.repo: owner/name");
   if (!WORKFLOW_RE.test(workflow) || workflow.length > 100 || workflow.includes("..")) throw new Error("fallback.workflow: a file name like backup.yml, no slashes");
   if (!validRef(ref)) throw new Error("fallback.ref: a branch or tag name, up to 200 characters");
-  if (v.inputs === undefined || v.inputs === null) return { repo, workflow, ref };
+  const maxPerDay = cleanMaxPerDay(v.maxPerDay);
+  const cap = maxPerDay === undefined ? {} : { maxPerDay };
+  if (v.inputs === undefined || v.inputs === null) return { repo, workflow, ref, ...cap };
   if (typeof v.inputs !== "object" || Array.isArray(v.inputs)) throw new Error("fallback.inputs: an object of string values");
   const entries = Object.entries(v.inputs as Record<string, unknown>);
   if (entries.length > MAX_USER_INPUTS) throw new Error(`fallback.inputs: at most ${MAX_USER_INPUTS} (Spooky adds ${RESERVED_INPUT}, GitHub allows 10)`);
@@ -55,7 +73,7 @@ export function cleanFallback(value: unknown): Fallback | null {
     if (val.length > 256 || /[\u0000-\u001f\u007f]/.test(val)) throw new Error(`fallback.inputs.${key}: up to 256 characters, no control characters`);
     inputs[key] = val;
   }
-  return entries.length ? { repo, workflow, ref, inputs } : { repo, workflow, ref };
+  return entries.length ? { repo, workflow, ref, inputs, ...cap } : { repo, workflow, ref, ...cap };
 }
 
 /** The configuring person's own GitHub token from their linked sign-in account. Null when none. Never the App's token. */
@@ -133,7 +151,8 @@ export async function startFallback(job: FallbackJob, windowMs: number, nowMs = 
   if (!fb) return null;
   const db = getDb();
   const window = new Date(windowMs);
-  const attempt = { configuredBy: fb.configuredBy ?? null, repo: fb.repo, workflow: fb.workflow, ref: fb.ref, window: window.toISOString() };
+  const jobCap = effectiveJobCap(fb.maxPerDay);
+  const attempt = { configuredBy: fb.configuredBy ?? null, repo: fb.repo, workflow: fb.workflow, ref: fb.ref, window: window.toISOString(), cap: jobCap };
   const [claim] = await db.insert(schema.checkinFallbacks).values({ userId: job.userId, jobId: job.id, windowStart: window, repo: fb.repo, workflow: fb.workflow, ref: fb.ref, createdAt: new Date(nowMs) })
     .onConflictDoNothing({ target: [schema.checkinFallbacks.jobId, schema.checkinFallbacks.windowStart] }).returning({ id: schema.checkinFallbacks.id });
   if (!claim) return null;
@@ -144,7 +163,7 @@ export async function startFallback(job: FallbackJob, windowMs: number, nowMs = 
     job: sql<number>`count(*) filter (where ${schema.checkinFallbacks.jobId} = ${job.id} and ${schema.checkinFallbacks.createdAt} > ${day}::timestamptz)`,
     account: sql<number>`count(*) filter (where ${schema.checkinFallbacks.createdAt} > ${hour}::timestamptz)`,
   }).from(schema.checkinFallbacks).where(and(eq(schema.checkinFallbacks.userId, job.userId), ne(schema.checkinFallbacks.status, "skipped"), gt(schema.checkinFallbacks.createdAt, new Date(nowMs - DAY))));
-  if (Number(counts?.job ?? 0) > CAP_PER_JOB_DAY || Number(counts?.account ?? 0) > CAP_PER_ACCOUNT_HOUR) {
+  if (Number(counts?.job ?? 0) > jobCap || Number(counts?.account ?? 0) > CAP_PER_ACCOUNT_HOUR) {
     // One audit entry per job per UTC day: the skipped rows and the incident line still say it every window.
     const dayStart = new Date(Math.floor(nowMs / DAY) * DAY);
     const [already] = await db.select({ id: schema.checkinFallbacks.id }).from(schema.checkinFallbacks)

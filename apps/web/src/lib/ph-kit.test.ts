@@ -146,15 +146,14 @@ describe("slides.json", () => {
   it("passes its own config checks", () => {
     expect(configProblems(cfg)).toEqual([]);
   });
-  it("keeps the five agreed captions and marks slide 3 as needing a house account", () => {
+  it("keeps the four agreed captions and has no house-account slide", () => {
     expect(cfg.slides.map((s: { caption: string }) => s.caption)).toEqual([
       "Failed build to fix live: 9m 48s",
       "Each closed loop: caught, handed off, checked live",
-      "Spooky finds your Vercel crons right away",
       "One free command finds your crons",
       "Built for agents: agents.md and MCP",
     ]);
-    expect(cfg.slides[2].status).toBe("needs-house-account");
+    expect(cfg.slides.some((s: { status?: string }) => s.status)).toBe(false);
   });
   it("flags a bad config", () => {
     const bad = { slides: [{ id: "a", out: "a.png", caption: "Only here", source: { type: "element" } }, { id: "a", out: "a.png", caption: "ok", source: { type: "nope" } }] };

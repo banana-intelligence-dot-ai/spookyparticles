@@ -133,25 +133,6 @@
       ]
     },
     {
-      "id": "ph-3",
-      "out": "ph-3-first-run.png",
-      "caption": "Spooky finds your Vercel crons right away",
-      "status": "needs-house-account",
-      "reason": "The 'we found N Vercel crons' card shows only after sign-in with a connected Vercel account. Capture it from a signed-in house account; this script never signs in.",
-      "claims": [
-        {
-          "text": "Spooky finds your Vercel crons",
-          "source": "dom",
-          "check": {
-            "kind": "text-contains",
-            "all": [
-              "Vercel crons"
-            ]
-          }
-        }
-      ]
-    },
-    {
       "id": "ph-4",
       "out": "ph-4-scan.png",
       "caption": "One free command finds your crons",
