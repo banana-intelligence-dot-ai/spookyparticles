@@ -1,15 +1,16 @@
 import Link from "next/link";
 import { POSTAL_STREET } from "@/lib/postal-address";
 
+/**
+ * The logo (D46, direction B "full stop"): "spooky particles" in Geist SemiBold, then one signal-green period.
+ * Live text, so it never truncates: the full words show at every width and shrink with the phone sizes.
+ * The period is a circle drawn in CSS, the same round full stop as brand/logo/ and the favicon.
+ */
 export function Wordmark({ href = "/" }: { href?: string }) {
   return (
-    <Link href={href} className="inline-flex shrink-0 items-center gap-2 whitespace-nowrap font-mono text-t3 max-[400px]:gap-1.5 max-[400px]:text-mark-sm lowercase tracking-tight text-fg hover:text-fg">
-      <svg viewBox="0 0 32 32" className="size-5" aria-hidden>
-        <circle cx="16" cy="16" r="11" fill="none" stroke="currentColor" strokeOpacity="0.45" strokeWidth="1.4" strokeDasharray="1.8 2.6" />
-        <circle cx="16" cy="16" r="4" fill="none" stroke="currentColor" strokeWidth="1.8" />
-        <circle cx="6.5" cy="21.5" r="3" fill="var(--accent)" />
-      </svg>
-      spooky<span className="max-[339px]:sr-only"> particles</span>
+    <Link href={href} className="inline-flex shrink-0 items-baseline whitespace-nowrap font-sans text-t3 font-semibold leading-none tracking-[-0.02em] lowercase text-fg hover:text-fg max-[400px]:text-mark-sm max-[339px]:text-mark-xs">
+      spooky particles
+      <span aria-hidden className="ml-[0.11em] inline-block size-[0.155em] rounded-full bg-accent" />
     </Link>
   );
 }

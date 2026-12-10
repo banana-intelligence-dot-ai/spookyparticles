@@ -76,7 +76,8 @@
   --t-title: 48px; /* section heads (DESIGN.md role: title); no --t-N matches */
   --t-display: 80px; /* the one H1 at 821 px and up (role: display); no --t-N matches */
   --t-readout: 92px; /* the mono count on the trace (role: readout); no --t-N matches */
-  --t-mark-sm: 13px; /* the wordmark on phones under 401 px */
+  --t-mark-sm: 15px; /* the wordmark on phones under 401 px */
+  --t-mark-xs: 13px; /* the wordmark under 340 px, where the full words still have to share the row with the Menu button */
   --section-gap: 96px; /* one rhythm between homepage sections */
 }
 
@@ -108,6 +109,7 @@
   --text-t6: var(--t-6);
   --text-t7: var(--t-7);
   --text-mark-sm: var(--t-mark-sm);
+  --text-mark-xs: var(--t-mark-xs);
   /* Role tokens (DESIGN.md section 3): text-label, text-small, text-body, text-heading, text-title, text-display, text-readout. */
   --text-label: var(--t-1);
   --text-label--line-height: 1.4;
@@ -1213,7 +1215,10 @@ body {
 }
 
 /* A long URL in inline code wraps instead of pushing the page sideways (T7m). Code blocks keep their own scroll. */
-:not(pre) > code,
-main :is(p, li, td) {
+:not(pre) > code {
   overflow-wrap: anywhere;
+}
+/* Prose and table cells break only a word that is wider than its box. "anywhere" also shrank a cell's minimum width and cut words mid-letter. */
+main :is(p, li, td) {
+  overflow-wrap: break-word;
 }

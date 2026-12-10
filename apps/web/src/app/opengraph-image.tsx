@@ -2,6 +2,7 @@ import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { ImageResponse } from "next/og";
+import { LOCKUP, LOGO_GREEN, LOGO_INK } from "@/components/logo";
 import { INCIDENT } from "./_landing/incident";
 
 export const alt = "spooky particles: know when it breaks, keep your agents going.";
@@ -89,8 +90,12 @@ export default async function OpengraphImage() {
           {orb(RIGHT)}
         </svg>
 
-        <div style={{ position: "absolute", top: 44, left: 0, right: 0, display: "flex", justifyContent: "center", fontFamily: "Geist Mono", fontSize: 24, color: "#f2f2ef" }}>
-          spooky particles
+        {/* The logo (D46), as outlines so the card never depends on a font loading. */}
+        <div style={{ position: "absolute", top: 40, left: 0, right: 0, display: "flex", justifyContent: "center" }}>
+          <svg width={Math.round(LOCKUP.width * (36 / LOCKUP.height))} height={36} viewBox={LOCKUP.viewBox}>
+            <path d={LOCKUP.d} fill={LOGO_INK} />
+            <circle cx={LOCKUP.dot.cx} cy={LOCKUP.dot.cy} r={LOCKUP.dot.r} fill={LOGO_GREEN} />
+          </svg>
         </div>
 
         <div style={{ position: "absolute", top: 0, bottom: 0, left: 0, right: 0, display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", paddingBottom: 30 }}>

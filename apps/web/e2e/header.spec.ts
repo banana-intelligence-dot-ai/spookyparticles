@@ -18,7 +18,7 @@ const FEED = {
 
 /** One path per page template: home, answer page, docs, setup explainer, legal, error guides, 404. */
 const ROUTES = ["/", "/vercel-cron-job-not-running", "/docs", "/docs/quickstart", "/setup-md", "/terms", "/privacy", "/vercel-errors", "/no-such-page-t7m"];
-const WIDTHS = [320, 360, 375, 390, 430];
+const WIDTHS = [288, 320, 360, 375, 390, 430];
 /** Content pages that carry the Menu button below 768 px (the rest have the wordmark alone, or the sign-in button). */
 const MENU_PAGES = ["/vercel-cron-job-not-running", "/docs", "/docs/quickstart", "/setup-md", "/terms", "/privacy"];
 
