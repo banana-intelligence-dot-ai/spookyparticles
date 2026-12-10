@@ -345,7 +345,7 @@ describe("discovery routes", () => {
       expect(body).toContain("/.well-known/mcp.json");
       expect(body).toContain("GET /api/v1/public/fixes");
       expect(body).toMatch(/real, anonymized data with no key/i);
-      expect(body).toMatch(/responses may be cached for up to 40 minutes/i);
+      expect(body).toMatch(/responses may be cached for up to 6 minutes/i);
       expect(body).toMatch(/recomputes up to 200 accounts/i);
       expect(body).toMatch(/fixes Spooky confirmed across accounts that left the public feed on/i);
       expect(body).not.toContain("first-page");

@@ -12,7 +12,7 @@ An agent can try Spooky with no key at \`/api/v1/demo\` and MCP \`/api/mcp/demo\
 
 API discovery is at \`/openapi.json\`, and MCP server discovery is at \`/.well-known/mcp.json\`.
 
-\`GET /api/v1/public/fixes\` returns real, anonymized data with no key: fixes Spooky confirmed across accounts that left the public feed on. Responses may be cached for up to 40 minutes. Each uncached request for one page of results recomputes up to 200 accounts.
+\`GET /api/v1/public/fixes\` returns real, anonymized data with no key: fixes Spooky confirmed across accounts that left the public feed on. Responses may be cached for up to 6 minutes. Each uncached request for one page of results recomputes up to 200 accounts.
 
 The same fixes come as an RSS 2.0 feed at \`/fixes.xml\`: the latest 50, anonymized, no key.
 
