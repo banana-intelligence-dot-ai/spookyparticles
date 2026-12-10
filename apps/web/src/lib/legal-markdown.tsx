@@ -84,8 +84,10 @@ export function inline(text: string): ReactNode[] {
   return parts;
 }
 
-export function LegalDocument({ markdown, afterTitle }: { markdown: string; afterTitle?: ReactNode }) {
+export function LegalDocument({ markdown, afterTitle, afterIntro }: { markdown: string; afterTitle?: ReactNode; afterIntro?: ReactNode }) {
   const blocks = parseBlocks(markdown);
+  /** The intro is the first paragraph after the title. */
+  const introAt = blocks.findIndex((b, i) => b.kind === "paragraph" && blocks.slice(0, i).some((p) => p.kind === "heading" && p.level === 1));
   return (
     <article className="max-w-[68ch] text-[16px] leading-[1.6] text-fg-2">
       {blocks.map((b, i) => {
@@ -115,7 +117,7 @@ export function LegalDocument({ markdown, afterTitle }: { markdown: string; afte
               </div>
             );
           default:
-            return <p key={i} className="my-4">{inline(b.text)}</p>;
+            return afterIntro && i === introAt ? <Fragment key={i}><p className="my-4">{inline(b.text)}</p>{afterIntro}</Fragment> : <p key={i} className="my-4">{inline(b.text)}</p>;
         }
       })}
     </article>

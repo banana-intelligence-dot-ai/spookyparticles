@@ -1,3 +1,6 @@
+---
+figure: missed-run
+---
 # Vercel cron job not running: causes and how to get alerted
 
 A Vercel cron job that doesn't run is most often on a preview deployment, held back by the plan's limits, or turned away by its own route with a 401 because CRON_SECRET doesn't match. Add one check-in line to the route so Spooky alerts you and your coding agent the next time a run is missed.

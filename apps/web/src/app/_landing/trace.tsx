@@ -11,6 +11,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { INCIDENT } from "./incident";
+import { TraceDot, TraceLine, TraceMark, TraceNote, TraceStem, TraceTick, TraceWash } from "./trace-figure";
 import { at, clock, elapsed, SPAN, TRACE } from "./trace-math";
 
 // The pure time math lives in trace-math.ts so server components can use it; re-exported here for existing importers.
@@ -115,6 +116,8 @@ export function Trace() {
   const shown = pointer ?? (head < TRACE.t1 ? head : null);
   const reading = shown === null ? null : readout(shown);
   const on = (t: number) => head >= t;
+  /** A mark that lands as the head passes it. */
+  const dyn = (t: number) => `trace-dyn${on(t) ? " on" : ""}`;
   const redFill = clamp01((head - TRACE.fail) / (TRACE.live - TRACE.fail));
   /** The count follows the head: the sweep runs it up, the pointer scrubs it. */
   const count = Math.min(Math.max((pointer ?? head) - TRACE.fail, 0), TRACE.live - TRACE.fail);
@@ -139,41 +142,39 @@ export function Trace() {
       {/* Wide screens: one horizontal UTC axis, to scale. */}
       <div className="trace-wide" aria-hidden>
         <div ref={axis} className="trace-axis">
-          <span className="trace-line trace-grey" style={{ right: `${100 - at(TRACE.start)}%` }} />
-          <span className="trace-line trace-build" style={{ ...x(TRACE.start), width: `${at(TRACE.fail) - at(TRACE.start)}%`, opacity: on(TRACE.start) ? 1 : 0 }} />
-          <span className="trace-wash" style={{ ...x(TRACE.fail), width: `${at(TRACE.live) - at(TRACE.fail)}%` }} />
-          <span className="trace-line trace-red" style={{ ...x(TRACE.fail), width: `${at(TRACE.live) - at(TRACE.fail)}%` }} />
-          <span className="trace-line trace-green" style={x(TRACE.live)} />
+          <TraceLine kind="grey" style={{ right: `${100 - at(TRACE.start)}%` }} />
+          <TraceLine kind="build" style={{ ...x(TRACE.start), width: `${at(TRACE.fail) - at(TRACE.start)}%`, opacity: on(TRACE.start) ? 1 : 0 }} />
+          <TraceWash style={{ ...x(TRACE.fail), width: `${at(TRACE.live) - at(TRACE.fail)}%` }} />
+          <TraceLine kind="red" style={{ ...x(TRACE.fail), width: `${at(TRACE.live) - at(TRACE.fail)}%` }} />
+          <TraceLine kind="green" style={x(TRACE.live)} />
 
           {TICKS.map((t, i) => (
-            <span key={t} className={i % 2 ? "trace-tick trace-tick-major" : "trace-tick"} style={x(t)}>
-              {i % 2 && Math.abs(t - TRACE.commit) > 30 ? <span>{clock(t).slice(0, 5)}</span> : null}
-            </span>
+            <TraceTick key={t} left={at(t)} major={i % 2 === 1} label={i % 2 && Math.abs(t - TRACE.commit) > 30 ? clock(t).slice(0, 5) : null} />
           ))}
 
-          <span className={`trace-stem trace-stem-up trace-dyn red${on(TRACE.fail) ? " on" : ""}`} style={x(TRACE.fail)} />
-          <span className={`trace-stem trace-stem-down trace-dyn red${on(TRACE.fail) ? " on" : ""}`} style={x(TRACE.fail)} />
-          <span className={`trace-stem trace-stem-up trace-dyn green${on(TRACE.live) ? " on" : ""}`} style={x(TRACE.live)} />
-          <span className={`trace-stem trace-stem-down trace-dyn green${on(TRACE.commit) ? " on" : ""}`} style={x(TRACE.commit)} />
+          <TraceStem dir="up" tone="red" left={at(TRACE.fail)} on={on(TRACE.fail)} />
+          <TraceStem dir="down" tone="red" left={at(TRACE.fail)} on={on(TRACE.fail)} />
+          <TraceStem dir="up" tone="green" left={at(TRACE.live)} on={on(TRACE.live)} />
+          <TraceStem dir="down" tone="green" left={at(TRACE.commit)} on={on(TRACE.commit)} />
 
-          <span className={`trace-dot red trace-dyn${on(TRACE.fail) ? " on" : ""}`} style={x(TRACE.fail)} />
-          <span className={`trace-mark trace-dyn${on(TRACE.commit) ? " on" : ""}`} style={x(TRACE.commit)} />
-          <span className={`trace-dot green trace-dyn${on(TRACE.live) ? " on" : ""}`} style={x(TRACE.live)} />
+          <TraceDot tone="red" left={at(TRACE.fail)} className={dyn(TRACE.fail)} />
+          <TraceMark left={at(TRACE.commit)} className={dyn(TRACE.commit)} />
+          <TraceDot tone="green" left={at(TRACE.live)} className={dyn(TRACE.live)} />
 
-          <div className={`trace-note trace-note-top trace-dyn${on(TRACE.fail) ? " on" : ""}`} style={x(TRACE.fail)}>
+          <TraceNote left={at(TRACE.fail)} className={`trace-note-top ${dyn(TRACE.fail)}`}>
             <p className="trace-title">Production deploy failed</p>
             <p className="trace-meta">{INCIDENT.failed.failedAt} UTC <span>{INCIDENT.failed.commit}</span></p>
-          </div>
-          <p className={`trace-note trace-note-low trace-cause trace-dyn${on(TRACE.fail) ? " on" : ""}`} style={x(TRACE.fail)}>
+          </TraceNote>
+          <TraceNote as="p" left={at(TRACE.fail)} className={`trace-note-low trace-cause ${dyn(TRACE.fail)}`}>
             {INCIDENT.cause}
-          </p>
-          <div className={`trace-note trace-note-top trace-note-end trace-dyn${on(TRACE.live) ? " on" : ""}`} style={x(TRACE.live)}>
+          </TraceNote>
+          <TraceNote left={at(TRACE.live)} className={`trace-note-top trace-note-end ${dyn(TRACE.live)}`}>
             <p className="trace-title">Fix live</p>
             <p className="trace-meta trace-meta-green">{INCIDENT.fixed.readyAt} UTC <span>{INCIDENT.fixed.commit}</span></p>
-          </div>
-          <p className={`trace-note trace-note-low trace-note-end trace-meta trace-dyn${on(TRACE.commit) ? " on" : ""}`} style={x(TRACE.commit)}>
+          </TraceNote>
+          <TraceNote as="p" left={at(TRACE.commit)} className={`trace-note-low trace-note-end trace-meta ${dyn(TRACE.commit)}`}>
             fix committed {INCIDENT.fixed.committedAt}
-          </p>
+          </TraceNote>
 
           <div className={`trace-gap trace-dyn${on(TRACE.fail) ? " on" : ""}`} style={{ left: `${mid}%` }}>
             <p className="trace-meta">{gapLabel}</p>
@@ -197,7 +198,7 @@ export function Trace() {
         <span className="trace-v trace-v-grey" />
         <div className="trace-v-broken">
           <span className="trace-v trace-v-red" />
-          <span className={`trace-dot red trace-dyn${on(TRACE.fail) ? " on" : ""}`} />
+          <TraceDot tone="red" className={dyn(TRACE.fail)} />
           <div className={`trace-dyn${on(TRACE.fail) ? " on" : ""}`}>
             <p className="trace-title">Production deploy failed</p>
             <p className="trace-meta">{INCIDENT.failed.failedAt} UTC <span>{INCIDENT.failed.commit}</span></p>
@@ -208,7 +209,7 @@ export function Trace() {
         </div>
         <div className="trace-v-fixed">
           <span className="trace-v trace-v-green" />
-          <span className={`trace-dot green trace-dyn${on(TRACE.live) ? " on" : ""}`} />
+          <TraceDot tone="green" className={dyn(TRACE.live)} />
           <div className={`trace-dyn${on(TRACE.live) ? " on" : ""}`}>
             <p className="trace-title">Fix live</p>
             <p className="trace-meta trace-meta-green">{INCIDENT.fixed.readyAt} UTC <span>{INCIDENT.fixed.commit}</span></p>

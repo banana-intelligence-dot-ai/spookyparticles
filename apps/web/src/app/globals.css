@@ -790,6 +790,68 @@ body {
   }
 }
 
+/* The static figure on answer pages (trace-figure.tsx): the same marks, a smaller axis, no sweep. */
+.trace-figure {
+  --ay: 132px;
+  margin: 28px 0 8px;
+  max-width: 100%;
+}
+.trace-figure-tag {
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--fg-3);
+}
+.trace-figure .trace-axis {
+  width: calc(100% - 40px);
+  height: calc(var(--ay) + 72px);
+  margin-top: 8px;
+}
+.trace-figure .trace-grey {
+  left: -20px;
+  right: -20px;
+}
+.trace-figure .trace-wash {
+  top: 60px;
+  height: calc(var(--ay) - 60px);
+}
+.trace-figure .trace-stem-up {
+  top: 60px;
+  height: calc(var(--ay) - 60px - 20px);
+}
+.trace-figure .trace-fig-stem-alert {
+  top: 0;
+  height: calc(var(--ay) - 20px);
+}
+.trace-figure .trace-dot.miss {
+  box-sizing: border-box;
+  border: 2px dashed var(--red);
+  background: var(--bg);
+  box-shadow: none;
+}
+.trace-figure .trace-dot.alert {
+  background: var(--fg);
+  box-shadow: 0 0 0 6px var(--bg), 0 0 0 7px rgb(242 242 239 / 0.4);
+}
+.trace-figure .trace-fig-alert {
+  top: 0;
+}
+.trace-figure .trace-fig-miss {
+  top: 60px;
+}
+.trace-figure .trace-fig-grace {
+  top: calc(var(--ay) + 48px);
+  padding: 0;
+  margin: 0;
+  translate: -50% 0;
+  color: var(--red);
+}
+.trace-figure-caption {
+  margin-top: 4px;
+  font-size: var(--t-2);
+  line-height: 1.5;
+  color: var(--fg-2);
+}
+
 /* The sweep: what the head has not reached yet waits, then lands as it passes. */
 .trace-dyn {
   transition: opacity 0.45s cubic-bezier(0.23, 1, 0.32, 1);
