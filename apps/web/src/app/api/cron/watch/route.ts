@@ -9,6 +9,7 @@ import { and, eq, inArray } from "drizzle-orm";
 import { connection } from "next/server";
 import { getDb, schema } from "@/db";
 import { sweepQuietJobs } from "@/lib/checkins";
+import { sweepFallbackResults } from "@/lib/fallback";
 import { runDueProbes } from "@/lib/probes";
 import { executeDueDeletions, purgeRevokedConnectionData } from "@/lib/purge";
 import { json } from "@/lib/http";
@@ -71,6 +72,7 @@ export async function GET(req: Request) {
     console.error(`[watch] ${what} failed`, message);
     detail = detail ?? `${what}: ${message}`;
   };
+  try { await sweepFallbackResults(); } catch (err) { note("fallback results", err); }
   try { errors = await sweepServerErrors(); } catch (err) { note("error rate sweep", err); }
   try { uptime = await sweepUptime(); } catch (err) { note("uptime sweep", err); }
   try { sitemaps = await sweepSitemaps(); } catch (err) { note("sitemap sweep", err); }

@@ -6,10 +6,17 @@ export type ProbeRule = ExpectRule;
 export type Probe = { url: string; expect: ProbeRule[] } | { url: string; page: { links?: { text: string; hrefStartsWith: string }[]; answer?: string[] } } | { url: string; feed: FeedRules };
 export type JobSettingsRule = { path: string; op: RuleOp; value: string; whereOp?: ValueOp; whereValue?: string; cmp?: Exclude<ValueOp, "exists">; originalValue?: string | number | boolean; originalWhereValue?: string | number | boolean };
 
+export type FallbackSetting = { repo: string; workflow: string; ref: string; inputs?: Record<string, string> };
+
 export type JobSettingsValue = {
   alertMode: "normal" | "fixer_only" | "log_only";
   owner: string;
   maxRunMinutes: string;
+  fallbackRepo: string;
+  fallbackWorkflow: string;
+  fallbackRef: string;
+  /** Kept as stored: this form edits the three fields only, so inputs set through the API survive a save. */
+  fallbackInputs?: Record<string, string>;
   minCount: string;
   schedule: string;
   timeZone: string;
@@ -21,6 +28,7 @@ export type StoredJobSettings = {
   alertMode?: "normal" | "fixer_only" | "log_only";
   owner: string | null;
   maxRunMinutes: number | null;
+  fallback?: FallbackSetting | null;
   minCount: number | null;
   schedule: string | null;
   timeZone: string | null;
@@ -31,6 +39,7 @@ export type JobSettingsPatch = Partial<{
   alertMode: "normal" | "fixer_only" | "log_only";
   owner: string | null;
   maxRunMinutes: number | null;
+  fallback: FallbackSetting | null;
   minCount: number | null;
   schedule: string | null;
   timeZone: string | null;
@@ -42,6 +51,9 @@ export function emptyJobSettings(timeZone = ""): JobSettingsValue {
     alertMode: "normal",
     owner: "",
     maxRunMinutes: "",
+    fallbackRepo: "",
+    fallbackWorkflow: "",
+    fallbackRef: "",
     minCount: "",
     schedule: "",
     timeZone,
@@ -55,6 +67,10 @@ export function settingsFromJob(job: StoredJobSettings): JobSettingsValue {
     alertMode: job.alertMode ?? "normal",
     owner: job.owner ?? "",
     maxRunMinutes: job.maxRunMinutes?.toString() ?? "",
+    fallbackRepo: job.fallback?.repo ?? "",
+    fallbackWorkflow: job.fallback?.workflow ?? "",
+    fallbackRef: job.fallback?.ref ?? "",
+    fallbackInputs: job.fallback?.inputs,
     minCount: job.minCount?.toString() ?? "",
     schedule: job.schedule ?? "",
     timeZone: job.timeZone ?? "",
@@ -82,6 +98,15 @@ function numericRuleValue(value: string, label: string, min: number, max: number
   return Number(value);
 }
 
+/** Null when the three fields are empty. A half-filled form is sent as is, so the API's message reaches the person. */
+function fallbackFrom(value: JobSettingsValue): FallbackSetting | null {
+  const repo = value.fallbackRepo.trim();
+  const workflow = value.fallbackWorkflow.trim();
+  const ref = value.fallbackRef.trim();
+  if (!repo && !workflow && !ref) return null;
+  return { repo, workflow, ref, ...(value.fallbackInputs ? { inputs: value.fallbackInputs } : {}) };
+}
+
 function probeFrom(value: JobSettingsValue): Probe | null {
   const url = value.probeUrl.trim();
   const rules = value.rules.filter((rule) => rule.path.trim()).map((rule): ProbeRule => {
@@ -102,6 +127,8 @@ export function buildSettingsInput(value: JobSettingsValue): JobSettingsPatch {
   if (value.owner.trim()) input.owner = value.owner.trim();
   if (value.maxRunMinutes !== "") input.maxRunMinutes = Number(value.maxRunMinutes);
   if (value.minCount !== "") input.minCount = Number(value.minCount);
+  const fallback = fallbackFrom(value);
+  if (fallback) input.fallback = fallback;
   if (value.schedule.trim()) {
     input.schedule = value.schedule.trim();
     if (value.timeZone.trim()) input.timeZone = value.timeZone.trim();
@@ -124,6 +151,8 @@ export function buildSettingsPatch(original: StoredJobSettings, value: JobSettin
   if (owner !== original.owner) patch.owner = owner;
   if (maxRunMinutes !== original.maxRunMinutes) patch.maxRunMinutes = maxRunMinutes;
   if (minCount !== original.minCount) patch.minCount = minCount;
+  const fallback = fallbackFrom(value);
+  if (JSON.stringify(fallback) !== JSON.stringify(original.fallback ?? null)) patch.fallback = fallback;
   if (!manual) return patch;
 
   const schedule = value.schedule.trim() || null;

@@ -2,6 +2,7 @@ import type { Actor } from "@/lib/actor";
 import { cleanCount, cleanFactory, cleanPausedUntil, cleanMetricName, cleanMinutes, cleanName, cleanOwner, cleanRuleNumber, getJob, updateJob } from "@/lib/checkins";
 import { ApiError } from "@/lib/api-error";
 import { alertModeInput } from "@/lib/checkin-alert-mode";
+import { cleanFallback, fallbackRepoProblem } from "@/lib/fallback";
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
 
 /** Shared PATCH validation and audited update for REST and MCP. */
@@ -23,6 +24,14 @@ export async function updateJobFromBody(actor: Actor, id: string, body: Record<s
       if (body.probe !== undefined) patch.probe = outcome.probe;
     } catch (err) { throw new ApiError(400, "outcome", (err as Error).message); }
     if (patch.probe && !current.probe && !(await probeRoomLeft(actor.userId, id))) throw new ApiError(400, "outcome", `probe: at most ${MAX_PROBES_PER_ACCOUNT} watched URLs per account`);
+  }
+  if (body.fallback !== undefined) {
+    try {
+      const fallback = cleanFallback(body.fallback);
+      const problem = fallback ? await fallbackRepoProblem(actor.userId, fallback) : null;
+      if (problem) throw new Error(problem);
+      patch.fallback = fallback;
+    } catch (err) { throw new ApiError(400, "fallback", (err as Error).message); }
   }
   if (body.name !== undefined) {
     const name = cleanName(body.name);

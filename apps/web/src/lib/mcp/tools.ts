@@ -526,6 +526,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
         schedule: { type: "string", maxLength: 120, description: "Optional cron schedule" },
         timeZone: { type: "string", maxLength: 60, description: "Optional IANA time zone for the schedule" },
         maxRunMinutes: { type: "integer", minimum: 1, maximum: 10080, description: "Optional longest a run may take" },
+        fallback: { type: "object", additionalProperties: false, properties: { repo: { type: "string", maxLength: 140 }, workflow: { type: "string", maxLength: 100 }, ref: { type: "string", maxLength: 200 }, inputs: { type: "object", maxProperties: 9, additionalProperties: { type: "string", maxLength: 256 } } }, required: ["repo", "workflow", "ref"], description: "One GitHub Actions workflow Spooky starts once per missed window, past the grace: {repo, workflow, ref, inputs?}. Spooky adds the input spooky_fallback=true. Needs Actions write on the Spooky GitHub app. null clears it." },
         minCount: { type: "integer", minimum: 0, maximum: 1000000000, description: "Optional smallest item count a good run reports" },
         mode: { type: "string", enum: ["total", "count"], description: "Value is a running total or a per-ping count" },
         cap: { type: "number", exclusiveMinimum: 0, description: "Warn at 80 percent and page at 100 percent" },
@@ -534,7 +535,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
         milestone: { type: "number", exclusiveMinimum: 0, description: "Alert at each multiple" },
         probe: { type: "object", description: "JSON outcome check: {url, expect: [{path, op, value, where?, cmp?}]}. List paths may use * for array elements." },
       }, required: ["name"] },
-      validate: (input) => validate(input, ["name"], ["name", "periodMinutes", "graceMinutes", "project", "ref", "factory", "metricName", "owner", "alertMode", "schedule", "timeZone", "maxRunMinutes", "minCount", "mode", "cap", "resetText", "dailyThreshold", "milestone", "probe"])
+      validate: (input) => validate(input, ["name"], ["name", "periodMinutes", "graceMinutes", "project", "ref", "factory", "metricName", "owner", "alertMode", "schedule", "timeZone", "maxRunMinutes", "fallback", "minCount", "mode", "cap", "resetText", "dailyThreshold", "milestone", "probe"])
         ?? (input.alertMode !== undefined && input.alertMode !== "normal" && input.alertMode !== "fixer_only" && input.alertMode !== "log_only" ? "alertMode: normal, fixer_only or log_only" : null),
       run: async (input) => viaApi(async () => ({
         job: jobWithoutLink(await createJobFromBody(actor, input)),
@@ -596,6 +597,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
         owner: { type: ["string", "null"], maxLength: 80 },
         alertMode: { type: "string", enum: ["normal", "fixer_only", "log_only"] },
         maxRunMinutes: { type: ["integer", "null"], minimum: 1, maximum: 10080 },
+        fallback: { type: ["object", "null"], additionalProperties: false, properties: { repo: { type: "string", maxLength: 140 }, workflow: { type: "string", maxLength: 100 }, ref: { type: "string", maxLength: 200 }, inputs: { type: "object", maxProperties: 9, additionalProperties: { type: "string", maxLength: 256 } } }, required: ["repo", "workflow", "ref"], description: "One GitHub Actions workflow Spooky starts once per missed window, past the grace: {repo, workflow, ref, inputs?}. Spooky adds the input spooky_fallback=true. Needs Actions write on the Spooky GitHub app. null clears it." },
         minCount: { type: ["integer", "null"], minimum: 0, maximum: 1000000000 },
         mode: { type: "string", enum: ["total", "count"] },
         cap: { type: ["number", "null"], exclusiveMinimum: 0 },
@@ -608,7 +610,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
         timeZone: { type: ["string", "null"], maxLength: 60 },
         probe: { type: ["object", "null"], description: "null, or {url, expect: [{path, op, value, where?, cmp?}]}, or {url, page: {links, answer}}. List paths may use * for array elements. A page that reads a database runs on the schedule: keep it no more often than the jobs it watches." },
       }, required: ["job_id"] },
-      validate: (input) => validate(input, ["job_id"], ["job_id", "name", "periodMinutes", "graceMinutes", "project", "factory", "metricName", "owner", "alertMode", "maxRunMinutes", "minCount", "mode", "cap", "resetText", "dailyThreshold", "milestone", "paused", "pausedUntil", "schedule", "timeZone", "probe"])
+      validate: (input) => validate(input, ["job_id"], ["job_id", "name", "periodMinutes", "graceMinutes", "project", "factory", "metricName", "owner", "alertMode", "maxRunMinutes", "fallback", "minCount", "mode", "cap", "resetText", "dailyThreshold", "milestone", "paused", "pausedUntil", "schedule", "timeZone", "probe"])
         ?? (UUID.test(input.job_id as string) ? null : "job_id must be a job ID")
         ?? (input.alertMode !== undefined && input.alertMode !== "normal" && input.alertMode !== "fixer_only" && input.alertMode !== "log_only" ? "alertMode: normal, fixer_only or log_only" : null)
         ?? (input.paused !== undefined && typeof input.paused !== "boolean" ? "paused must be true or false" : null),

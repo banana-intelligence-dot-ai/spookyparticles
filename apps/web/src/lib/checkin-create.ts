@@ -2,6 +2,7 @@ import type { Actor } from "@/lib/actor";
 import { cleanCount, cleanFactory, cleanMetricName, cleanMinutes, cleanName, cleanOwner, cleanRuleNumber, createJob, schedulePeriodMinutes } from "@/lib/checkins";
 import { ApiError } from "@/lib/api-error";
 import { alertModeInput } from "@/lib/checkin-alert-mode";
+import { cleanFallback, fallbackRepoProblem } from "@/lib/fallback";
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
 import { cleanRef, recordUsage } from "@/lib/analytics/usage";
 
@@ -40,7 +41,15 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
     if (body[key] != null && value === null) throw new ApiError(400, key, `${key}: positive finite number`);
     return [key, value];
   })) as { cap: number | null; dailyThreshold: number | null; milestone: number | null };
-  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, mode, resetText, ...rules, ...outcome, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, onInserted: options.onInserted });
+  let fallback: ReturnType<typeof cleanFallback> = null;
+  if (body.fallback != null) {
+    try {
+      fallback = cleanFallback(body.fallback);
+      const problem = fallback ? await fallbackRepoProblem(actor.userId, fallback) : null;
+      if (problem) throw new Error(problem);
+    } catch (err) { throw new ApiError(400, "fallback", (err as Error).message); }
+  }
+  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, mode, resetText, ...rules, ...outcome, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, onInserted: options.onInserted });
   if (ref) await recordUsage({ event: "checkin_created", userId: actor.userId, arrival: { ref } });
   return job;
 }

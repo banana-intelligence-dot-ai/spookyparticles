@@ -683,10 +683,37 @@ export const checkinJobs = pgTable(
     pausedUntil: timestamp("paused_until", { withTimezone: true }),
     /** Last real schedule or time zone change, set only by updateJob. A probe never catches up a slot from before it. */
     scheduleChangedAt: timestamp("schedule_changed_at", { withTimezone: true }),
+    /** One GitHub Actions workflow Spooky starts when this job misses a window. Null: none. */
+    fallback: jsonb("fallback").$type<{ repo: string; workflow: string; ref: string; inputs?: Record<string, string>; configuredBy?: string }>(),
     createdAt: now("created_at"),
     updatedAt: now("updated_at"),
   },
   (t) => [uniqueIndex("checkin_jobs_token_uq").on(t.token), uniqueIndex("checkin_jobs_user_external_ref_uq").on(t.userId, t.externalRef), index("checkin_jobs_user_idx").on(t.userId), index("checkin_jobs_due_idx").on(t.status, t.nextDueAt)],
+);
+
+/** One row per fallback dispatch attempt. The unique (job, window) index is the once-per-window guard. */
+export const checkinFallbacks = pgTable(
+  "checkin_fallbacks",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    jobId: uuid("job_id").notNull().references(() => checkinJobs.id, { onDelete: "cascade" }),
+    /** The due time of the missed window. */
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    repo: text("repo").notNull(),
+    workflow: text("workflow").notNull(),
+    ref: text("ref").notNull(),
+    /** pending (claimed, not yet sent), started, no_permission, failed, succeeded, run_failed. */
+    status: text("status").$type<"pending" | "started" | "no_permission" | "failed" | "skipped" | "succeeded" | "run_failed" | "unknown">().notNull().default("pending"),
+    /** The incident line. Never holds a token. */
+    line: text("line"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    checkedAt: timestamp("checked_at", { withTimezone: true }),
+    /** The GitHub run this dispatch started, claimed by the read-back so no run is counted twice. */
+    runId: text("run_id"),
+    createdAt: now("created_at"),
+  },
+  (t) => [uniqueIndex("checkin_fallbacks_job_window_uq").on(t.jobId, t.windowStart), index("checkin_fallbacks_status_idx").on(t.status, t.startedAt), uniqueIndex("checkin_fallbacks_run_uq").on(t.repo, t.workflow, t.runId)],
 );
 
 /**

@@ -46,7 +46,7 @@ describe("GitHub dispatch", () => {
   it.each([[403, "Spooky needs permission to start Actions in this repo (Actions: write on the Spooky GitHub app)."], [404, "No .github/workflows/spooky-fix.yml in this repo's default branch, or Spooky can't see the repo."]])("maps HTTP %i without leaking the token", async (status, reason) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ default_branch: "main" }) }).mockResolvedValueOnce({ status }));
     const result = await pageGithub("user-1", job, "broken");
-    expect(result).toEqual({ ok: false, reason });
+    expect(result).toEqual({ ok: false, reason, ...(status === 403 ? { forbidden: true } : {}) });
     expect(JSON.stringify(result)).not.toContain("secret-installation-token");
   });
   it("does not return a token from thrown requests", async () => {

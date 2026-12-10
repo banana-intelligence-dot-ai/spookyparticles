@@ -44,6 +44,18 @@ export function JobSettingsFields({ value, onChange, manual, idPrefix, fixedProb
         <input type="number" min={1} max={10080} value={value.maxRunMinutes} onChange={(e) => set("maxRunMinutes", e.target.value)} className={INPUT} />
       </label>
       <label className="flex flex-col gap-1.5 text-[14px] text-fg-2">
+        Fallback repo
+        <input value={value.fallbackRepo} onChange={(e) => set("fallbackRepo", e.target.value)} maxLength={140} placeholder="owner/name" className={`${INPUT} font-mono`} />
+      </label>
+      <label className="flex flex-col gap-1.5 text-[14px] text-fg-2">
+        Fallback workflow file
+        <input value={value.fallbackWorkflow} onChange={(e) => set("fallbackWorkflow", e.target.value)} maxLength={100} placeholder="backup.yml" className={`${INPUT} font-mono`} />
+      </label>
+      <label className="flex flex-col gap-1.5 text-[14px] text-fg-2">
+        Fallback branch
+        <input value={value.fallbackRef} onChange={(e) => set("fallbackRef", e.target.value)} maxLength={200} placeholder="main" className={`${INPUT} font-mono`} />
+      </label>
+      <label className="flex flex-col gap-1.5 text-[14px] text-fg-2">
         Fewest items per run
         <input type="number" min={0} max={1_000_000_000} value={value.minCount} onChange={(e) => set("minCount", e.target.value)} className={INPUT} />
       </label>

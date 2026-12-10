@@ -19,6 +19,7 @@ import { retireUrl } from "./alerts/job-links";
 import { insertJobAlert } from "./alerts/job-alert";
 import type { Probe } from "./probes";
 import type { AlertMode } from "./checkin-alert-mode";
+import { markIncident, startFallback, type Fallback } from "./fallback";
 
 export { jobIssue, type JobIssue } from "./checkin-issue";
 
@@ -63,6 +64,8 @@ export type JobView = {
   owner: string | null;
   alertMode: AlertMode;
   maxRunMinutes: number | null;
+  /** One GitHub Actions workflow Spooky starts when a window is missed past grace. Null: none. */
+  fallback: Fallback | null;
   minCount: number | null;
   mode: "total" | "count";
   cap: number | null;
@@ -170,6 +173,7 @@ function view(j: typeof schema.checkinJobs.$inferSelect, nowMs = Date.now()): Jo
     owner: j.owner,
     alertMode: j.alertMode ?? "normal",
     maxRunMinutes: j.maxRunMinutes,
+    fallback: j.fallback ? { repo: j.fallback.repo, workflow: j.fallback.workflow, ref: j.fallback.ref, ...(j.fallback.inputs ? { inputs: j.fallback.inputs } : {}) } : null,
     minCount: j.minCount,
     mode: j.valueMode,
     cap: j.valueCap,
@@ -315,12 +319,12 @@ export async function getJob(userId: string, id: string): Promise<JobView | null
   return j ? view(j) : null;
 }
 
-export async function createJob(input: { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; actor: string; externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void }): Promise<JobView> {
+export async function createJob(input: { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; fallback?: Fallback | null; actor: string; externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void }): Promise<JobView> {
   const token = randomToken(18);
   const createdAt = new Date();
   const insert = getDb()
     .insert(schema.checkinJobs)
-    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token, externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, createdAt, nextDueAt: input.schedule ? new Date(nextRun(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC")!) : null });
+    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token, externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextRun(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC")!) : null });
   // A keyed create claims by insert: a second run with the same key returns the job the first one made.
   const [j] = input.externalRef
     ? await insert.onConflictDoNothing({ target: [schema.checkinJobs.userId, schema.checkinJobs.externalRef] }).returning()
@@ -350,7 +354,7 @@ function canonicalZone(zone: string | null | undefined): string {
   try { return new Intl.DateTimeFormat("en-US", { timeZone: zone ?? "UTC" }).resolvedOptions().timeZone; } catch { return zone ?? "UTC"; }
 }
 
-export async function updateJob(userId: string, id: string, patch: { name?: string; factory?: string | null; metricName?: string | null; periodMinutes?: number; graceMinutes?: number; project?: string | null; owner?: string | null; alertMode?: AlertMode; maxRunMinutes?: number | null; minCount?: number | null; mode?: "total" | "count"; cap?: number | null; resetText?: string | null; dailyThreshold?: number | null; milestone?: number | null; schedule?: string | null; timeZone?: string | null; probe?: Probe | null; paused?: boolean; pausedUntil?: Date | null; retired?: boolean }, actor: string): Promise<JobView | null> {
+export async function updateJob(userId: string, id: string, patch: { name?: string; factory?: string | null; metricName?: string | null; periodMinutes?: number; graceMinutes?: number; project?: string | null; owner?: string | null; alertMode?: AlertMode; maxRunMinutes?: number | null; minCount?: number | null; mode?: "total" | "count"; cap?: number | null; resetText?: string | null; dailyThreshold?: number | null; milestone?: number | null; schedule?: string | null; timeZone?: string | null; probe?: Probe | null; fallback?: Fallback | null; paused?: boolean; pausedUntil?: Date | null; retired?: boolean }, actor: string): Promise<JobView | null> {
   const db = getDb();
   const [cur] = await db.select().from(schema.checkinJobs).where(and(eq(schema.checkinJobs.userId, userId), eq(schema.checkinJobs.id, id))).limit(1);
   if (!cur) return null;
@@ -373,6 +377,7 @@ export async function updateJob(userId: string, id: string, patch: { name?: stri
   if (patch.schedule !== undefined) set.schedule = patch.schedule;
   if (patch.timeZone !== undefined) set.timeZone = patch.timeZone;
   if (patch.probe !== undefined) set.probe = patch.probe;
+  if (patch.fallback !== undefined) set.fallback = patch.fallback ? { ...patch.fallback, configuredBy: actor } : null;
   if (patch.paused === true) set.status = "paused";
   // A timed pause never touches status: readers compare it with the clock.
   if (patch.pausedUntil !== undefined) set.pausedUntil = patch.pausedUntil;
@@ -646,9 +651,16 @@ export async function sweepQuietJobs(nowMs = Date.now(), onlyJobIds?: string[], 
     const nextDue = new Date(j.source === "manual" && j.schedule ? nextRun(j.schedule, due, j.timeZone ?? "UTC")! : due + j.periodMinutes * 60_000);
     await db.update(schema.checkinJobs).set({ status: "down", missCount, nextDueAt: nextDue, updatedAt: now }).where(eq(schema.checkinJobs.id, j.id));
     down += 1;
+    // After the alert: start the named fallback workflow once for this window. It has its own timeout and can never stop or delay the alert.
+    const runFallback = async () => {
+      try {
+        const line = await startFallback(j, due, nowMs);
+        if (line) await markIncident(j.userId, j.id, due, line);
+      } catch (err) { console.error("[checkins] fallback step failed", (err as Error).message.slice(0, 120)); }
+    };
     // Repeats back off: a job that stays quiet alerts again at 1 h, 4 h and 24 h, then once a day.
     // alert.logged_only marks an alert that would have been sent, so a skipped miss writes no line in log_only mode either.
-    if (!shouldRealert(missCount, j.periodMinutes)) continue;
+    if (!shouldRealert(missCount, j.periodMinutes)) { await runFallback(); continue; }
     const lastHeard = j.lastPingAt ? `last heard ${ago(nowMs - j.lastPingAt.getTime())} ago` : "never heard from";
     await notifyJob({ ...j, status: "down", missCount }, "job_quiet", {
       subject: hung ? `${j.name}: started, never finished` : missCount === 1 ? `${j.name}: quiet` : `${j.name}: still quiet (${missCount} missed)`,
@@ -656,6 +668,7 @@ export async function sweepQuietJobs(nowMs = Date.now(), onlyJobIds?: string[], 
       priority: missCount === 1 ? "high" : "default",
       key: `job_quiet:${j.id}:${missCount}:${new Date(due).toISOString().slice(0, 16)}`,
     });
+    await runFallback();
   }
   return { late, down };
 }

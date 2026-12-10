@@ -239,6 +239,20 @@
       "when": 1796398466297,
       "tag": "0033_breaks",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796399466297,
+      "tag": "0034_checkin_fallback",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796400466297,
+      "tag": "0035_checkin_fallback_run",
+      "breakpoints": true
     }
   ]
 }

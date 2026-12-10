@@ -9,7 +9,7 @@ const { JobRow } = await import("./jobs-view");
 const now = Date.parse("2026-12-04T12:00:00Z");
 const job = {
   id: "j1", name: "Nightly digest", project: null, source: "vercel" as const, path: "/api/cron/digest", schedule: "0 3 * * *", timeZone: null, owner: null,
-  alertMode: "normal" as const, maxRunMinutes: null, minCount: null, probe: null, watched: false, evidenceState: "not_readable" as const,
+  alertMode: "normal" as const, maxRunMinutes: null, fallback: null, minCount: null, probe: null, watched: false, evidenceState: "not_readable" as const,
   watchNote: "Not readable yet. Open Settings to connect Vercel.", periodMinutes: 1440, graceMinutes: 60, status: "paused" as const, lastPingAt: null,
   lastPingKind: null, lastNote: null, nextDueAt: null, pausedUntil: null as string | null, missCount: 0, pingUrl: null,
 };
