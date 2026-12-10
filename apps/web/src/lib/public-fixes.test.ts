@@ -117,6 +117,21 @@ describe("buildFeed", () => {
     expect(last.fixes.map((f) => f.what)).toEqual(["a"]);
     expect(last.more).toBe(false);
   });
+
+  it("loop closed keeps only agent-and-checked rows, newest first, with the same totals", () => {
+    const row = (id: string, day: number, flags: { agent?: true; checked?: true }) => ({ id, at: `2026-11-0${day}T00:00:00.000Z`, what: id, minutes: day * 10, ...flags });
+    const rows = [row("a", 1, { agent: true, checked: true }), row("b", 2, { agent: true }), row("c", 3, { agent: true, checked: true }), row("d", 4, { checked: true }), row("e", 5, { agent: true, checked: true }), row("f", 6, {})];
+    const now = new Date("2026-11-15T00:00:00.000Z");
+    const all = buildFeed([rows], now);
+    const closed = buildFeed([rows], now, { loop: "closed", limit: 2 });
+    expect(closed.fixes.map((f) => f.id)).toEqual(["e", "c"]);
+    expect(closed.more).toBe(true);
+    expect(closed).toMatchObject({ fixed: all.fixed, loopClosed: 3, medianMinutes: all.medianMinutes, since: all.since });
+    expect(buildFeed([rows], now, { loop: "closed", limit: 5 }).more).toBe(false);
+    // The unfiltered feed does not change.
+    expect(buildFeed([rows], now, {})).toEqual(all);
+    expect(all.fixes).toHaveLength(6);
+  });
 });
 
 describe("mergeStored", () => {

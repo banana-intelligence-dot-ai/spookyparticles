@@ -51,6 +51,20 @@ it("counts anonymously without reading Authorization or sending Vercel Analytics
   });
 });
 
+it("api-loop-closed: loop=closed passes the filter and limit through, any other loop is a 400, no loop is as before", async () => {
+  const ok = await GET(new Request("https://example.com/api/v1/public/fixes?loop=closed&limit=5"), undefined);
+  expect(ok.status).toBe(200);
+  expect(ok.headers.get("cache-control")).toContain("s-maxage=60");
+  expect(mocks.publicFeed).toHaveBeenLastCalledWith({ before: undefined, beforeId: undefined, limit: 5, loop: "closed" });
+  for (const bad of ["open", "", "Closed", "all"]) {
+    const res = await GET(new Request(`https://example.com/api/v1/public/fixes?loop=${bad}`), undefined);
+    expect(res.status).toBe(400);
+  }
+  mocks.publicFeed.mockClear();
+  await GET(new Request("https://example.com/api/v1/public/fixes?limit=50"), undefined);
+  expect(mocks.publicFeed).toHaveBeenLastCalledWith({ before: undefined, beforeId: undefined, limit: 50 });
+});
+
 it("keeps the homepage list's params and redirects any other query string with a 308", async () => {
   const ok = await GET(new Request("https://spookyparticles.com/api/v1/public/fixes?limit=50&before=2026-12-09T10%3A00%3A00.000Z&beforeId=abc"), undefined);
   expect(ok.status).toBe(200);

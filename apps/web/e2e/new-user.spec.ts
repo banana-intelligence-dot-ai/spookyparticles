@@ -132,6 +132,7 @@ async function firstScreen(page: Page, name: string, primaryLabel: string) {
     await page.screenshot({ path: `${SHOTS}${name}-${w}x${h}.png` });
     shots.push(`${name}-${w}x${h}.png`);
   }
+  await exampleGeometry(page);
 }
 
 /** The PNGs this run took, by name. The matrix test at the end checks them against the arrivals. */
@@ -145,7 +146,7 @@ async function exampleRow(page: Page, height: number) {
   const row = page.getByRole("group", { name: /not your data/ });
   await expect(row).toHaveCount(1);
   await expect(row).toHaveAttribute("aria-label", /Example of a past Spooky catch, not your data/);
-  await expect(row.getByText("Example", { exact: true })).toBeVisible();
+  await expect(row.getByText("Example: our production, Nov 9", { exact: true })).toBeVisible();
   // T5c: drawn, not boxed: no border, one svg with two dots and one line.
   await expect(row).toHaveCSS("border-top-width", "0px");
   await expect(row.locator("svg circle")).toHaveCount(2);
@@ -161,6 +162,56 @@ async function exampleRow(page: Page, height: number) {
   expect(box!.y + box!.height).toBeLessThanOrEqual(height);
   // One primary above the fold, and it is still the lead card's.
   await expect(page.locator(".is-primary:visible")).toHaveCount(1);
+}
+
+/**
+ * T5e: the Example row reads like the homepage trace in small, at 360, 390 and 1440. Visible elements only.
+ * example-left-edge, example-strings, example-readout-centered, example-words-edge.
+ */
+async function exampleGeometry(page: Page) {
+  for (const w of [360, 390, 1440]) {
+    await page.setViewportSize({ width: w, height: 900 });
+    const row = page.getByRole("group", { name: /not your data/ });
+    // example-strings
+    for (const t of ["Example: our production, Nov 9", "Deploy failed", "Fix live", "9m 48s"]) await expect(row.getByText(t, { exact: true }).locator("visible=true")).toHaveCount(1);
+    const g = await row.evaluate((el) => {
+      const rect = (n: Element | null) => {
+        const r = n!.getBoundingClientRect();
+        const lh = parseFloat(getComputedStyle(n!).lineHeight) || parseFloat(getComputedStyle(n!).fontSize) * 1.2;
+        return { l: r.left, r: r.right, t: r.top, b: r.bottom, cx: (r.left + r.right) / 2, h: r.height, lh };
+      };
+      const byText = (t: string) => [...el.querySelectorAll("p, span")].find((n) => n.textContent === t) ?? null;
+      const dots = el.querySelectorAll("svg circle");
+      const line = el.querySelector("svg line");
+      return {
+        red: rect(dots[0]),
+        green: rect(dots[1]),
+        line: rect(line),
+        heading: rect(document.getElementById("setup-title")),
+        card: rect(el.previousElementSibling),
+        readout: rect(byText("9m 48s")),
+        fail: rect(byText("Deploy failed")),
+        live: rect(byText("Fix live")),
+      };
+    });
+    const at = `at ${w}`;
+    // example-left-edge
+    expect(Math.abs(g.red.l - g.heading.l), `red dot left vs Setup left ${at}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(g.green.r - g.card.r), `green dot right vs card right ${at}`).toBeLessThanOrEqual(1);
+    // example-readout-centered
+    expect(Math.abs(g.readout.cx - g.line.cx), `readout center vs line center ${at}`).toBeLessThanOrEqual(2);
+    expect(g.readout.b, `readout above the line ${at}`).toBeLessThanOrEqual(g.line.t);
+    // example-words-edge: each word's outer edge on its dot's outer edge, one line each.
+    expect(Math.abs(g.fail.l - g.red.l), `Deploy failed left vs red dot left ${at}`).toBeLessThanOrEqual(1);
+    expect(Math.abs(g.live.r - g.green.r), `Fix live right vs green dot right ${at}`).toBeLessThanOrEqual(1);
+    expect(g.fail.h, `Deploy failed one line ${at}`).toBeLessThanOrEqual(g.fail.lh * 1.3);
+    expect(g.live.h, `Fix live one line ${at}`).toBeLessThanOrEqual(g.live.lh * 1.3);
+    expect(g.fail.b, `Deploy failed above its dot ${at}`).toBeLessThanOrEqual(g.red.t);
+    expect(g.live.b, `Fix live above its dot ${at}`).toBeLessThanOrEqual(g.green.t);
+    expect(g.fail.r <= g.live.l || g.live.r <= g.fail.l, `the two words do not overlap ${at}`).toBe(true);
+  }
+  // Later steps in the same test expect the phone size firstScreen ended on.
+  await page.setViewportSize({ width: 390, height: 844 });
 }
 
 /** The disclosure opens from the keyboard, and the other doors are one click behind it. */

@@ -1,8 +1,15 @@
 /**
  * Homepage, brief T1: the closed loop leads, the page stays under 500 words, and the copy prompt is one row on phones.
- * Run against `next build && next start` with the public fixes feed mocked, so no database is needed.
+ * Run against `next build + next start`. Most checks mock the public fixes feed; the ssr-html check reads the real database, where it seeds one closed-loop fix.
  */
 import { expect, test, type Page } from "@playwright/test";
+import { neonConfig, Pool } from "@neondatabase/serverless";
+import { E2E } from "./ports";
+
+neonConfig.wsProxy = () => `${E2E.host}:${E2E.dbProxyPort}/v1`;
+neonConfig.useSecureWebSocket = false;
+neonConfig.pipelineTLS = false;
+neonConfig.pipelineConnect = false;
 
 const PROMPT = "Fetch and follow the instructions at https://spookyparticles.com/setup.md to set up Spooky Particles for me.";
 
@@ -51,6 +58,31 @@ test.describe("homepage-words-floor-and-cap", () => {
     expect(sub).toContain("automatically");
     expect(await page.locator(".hero-free").innerText()).toContain("Free");
     await expect(page.locator("#sign-in").getByRole("button", { name: /^Continue with GitHub/ })).toHaveCount(1);
+  });
+});
+
+test.describe("ssr-html", () => {
+  // One opted-in account (created after the feed default date) with one closed-loop fix, written the way the app stores it.
+  test.beforeAll(async () => {
+    const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:5432/spooky_e2e" });
+    try {
+      const id = "e2e-home-closed-loop-user";
+      await pool.query(`insert into "user" (id, name, email, email_verified) values ($1, 'E2E fix feed', 'e2e-home-feed@example.com', true) on conflict do nothing`, [id]);
+      const fix = { at: "2026-12-09T10:00:00.000Z", what: "Deploy failed", minutes: 10, agent: true, checked: true };
+      await pool.query(`insert into events (id, user_id, name, properties) values ('00000000-0000-4000-8000-0000000000e2', $1, 'public_feed.fix', $2) on conflict (id) do nothing`, [id, JSON.stringify({ key: `${fix.at}|${fix.what}|${fix.minutes}`, ...fix })]);
+    } finally {
+      await pool.end();
+    }
+  });
+
+  test("the raw server HTML holds the count of the seeded closed loop", async ({ request }) => {
+    test.setTimeout(150_000);
+    // The server read is cached for about a minute and the build may have cached an empty one: wait for the next refresh.
+    await expect
+      .poll(async () => (await request.get("/")).text(), { timeout: 120_000, intervals: [3_000] })
+      .toContain(">1</span> loops closed since");
+    const res = await request.get("/");
+    expect(res.status()).toBe(200);
   });
 });
 

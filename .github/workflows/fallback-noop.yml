@@ -1,0 +1,24 @@
+# A do-nothing workflow that Spooky can start as a check-in fallback (B21). It is the house target
+# for the live proof and for anyone checking that fallbacks still dispatch. It reads no secrets and
+# writes nothing.
+name: Fallback no-op
+
+on:
+  workflow_dispatch:
+    inputs:
+      spooky_fallback:
+        description: Set to "true" by Spooky when it starts this as a fallback
+        required: false
+        default: "false"
+
+permissions: {}
+
+jobs:
+  noop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Report the input
+        env:
+          SPOOKY_FALLBACK: ${{ inputs.spooky_fallback }}
+        run: echo "spooky_fallback=${SPOOKY_FALLBACK}"

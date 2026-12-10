@@ -8,7 +8,7 @@ import { anonymousApi, anonymousJson } from "@/lib/demo/http";
 import { publicFeed } from "@/lib/public-fixes";
 
 /** The only parameters the homepage list sends. Any other query string would miss the edge cache. */
-const ALLOWED = ["limit", "before", "beforeId"];
+const ALLOWED = ["limit", "before", "beforeId", "loop"];
 
 export const GET = anonymousApi(async (req) => {
   const url = new URL(req.url);
@@ -18,6 +18,10 @@ export const GET = anonymousApi(async (req) => {
     const qs = clean.toString();
     return Response.redirect(`${url.origin}${url.pathname}${qs ? `?${qs}` : ""}`, 308);
   }
+  const loopValue = url.searchParams.get("loop");
+  if (loopValue !== null && loopValue !== "closed") {
+    return anonymousJson({ error: { code: "bad_request", message: "loop must be closed" } }, { status: 400 });
+  }
   const beforeValue = url.searchParams.get("before");
   const beforeMs = beforeValue === null ? Number.NaN : Date.parse(beforeValue);
   const limitValue = url.searchParams.get("limit");
@@ -26,7 +30,7 @@ export const GET = anonymousApi(async (req) => {
   const rawBeforeId = before ? url.searchParams.get("beforeId") : null;
   const beforeId = rawBeforeId && rawBeforeId.length <= 64 ? rawBeforeId : undefined;
   const limit = Number.isFinite(parsedLimit) ? Math.min(50, Math.max(1, Math.trunc(parsedLimit))) : undefined;
-  return anonymousJson(await publicFeed({ before, beforeId, limit }), {
+  return anonymousJson(await publicFeed({ before, beforeId, limit, ...(loopValue === "closed" ? { loop: "closed" as const } : {}) }), {
     headers: { "cache-control": "public, max-age=0, s-maxage=60, stale-while-revalidate=300" },
   });
 }, "discovery");

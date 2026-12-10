@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
 import { Footer, Wordmark } from "@/components/brand";
-import { LiveCount, LiveFixes } from "./_landing/live-fixes";
+import { LiveCount, LiveFixes, type Feed } from "./_landing/live-fixes";
+import { cacheLife } from "next/cache";
+import { publicFeed } from "@/lib/public-fixes";
 import { HeroJobLinks } from "./_landing/hero-job-links";
 import { PastePrompt } from "./_landing/paste-prompt";
 import { SignInNotice } from "./_landing/signin-notice";
@@ -71,7 +73,27 @@ function WaysIn({ id, vercelEnabled, installEnabled, notice = false }: { id: str
   );
 }
 
-export default function Landing() {
+/** How many closed loops the strip shows. */
+const STRIP_COUNT = 5;
+
+/**
+ * One cached server read for the top-bar count and the strip (about a minute, like the public API's edge cache).
+ * If it throws, the page still renders, with the example and no count; that answer is kept only 30 s.
+ */
+async function cachedLoops(): Promise<Feed | null> {
+  "use cache";
+  try {
+    cacheLife("minutes");
+    return await publicFeed({ loop: "closed", limit: STRIP_COUNT });
+  } catch (err) {
+    console.error("[home] could not read the fix feed", (err as Error).message);
+    cacheLife({ stale: 30, revalidate: 30, expire: 300 });
+    return null;
+  }
+}
+
+export default async function Landing() {
+  const initial = await cachedLoops();
   const vercelEnabled = Boolean(vercelSignInConfig());
   const installEnabled = Boolean(vercelIntegrationConfig());
   return (
@@ -88,7 +110,7 @@ export default function Landing() {
           <div className="ml-auto flex items-center gap-1 min-[401px]:gap-2 sm:gap-5">
             {/* Below 360 px the bar has room for the wordmark and the button only; the count stays in the strip. */}
             <div className="max-[359px]:hidden max-[400px]:[&_.pair-glyph]:hidden max-[400px]:[&_.text-fg-3]:hidden">
-              <LiveCount />
+              <LiveCount initial={initial} />
             </div>
             <NavSignIn vercelEnabled={vercelEnabled} />
           </div>
@@ -110,7 +132,7 @@ export default function Landing() {
         </section>
 
         {/* Section two: every real fix since the feed began, from the same public feed as the count. */}
-        <LiveFixes />
+        <LiveFixes initial={initial} />
 
         <section id="get-started" aria-label="Get started" className="wrap close">
           <div className="close-copy">

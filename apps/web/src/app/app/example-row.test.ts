@@ -11,7 +11,7 @@ import { took } from "../_landing/live-fixes";
 import * as trace from "../_landing/trace";
 import * as math from "../_landing/trace-math";
 
-const { at, clock, elapsed, TRACE } = math;
+const { clock, elapsed, TRACE } = math;
 
 vi.mock("next/link", () => ({ default: ({ children, href, className }: { children: unknown; href: string; className?: string }) => createElement("a", { href, className }, children as never) }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { linkSocial: async () => undefined, useSession: () => ({ data: null, isPending: true }) } }));
@@ -28,7 +28,7 @@ afterEach(() => vi.unstubAllGlobals());
 describe("example-not-counted", () => {
   it("is labelled an example, visibly and to a screen reader", () => {
     const html = renderToStaticMarkup(createElement(ExampleRow));
-    expect(html).toContain(">Example<");
+    expect(html).toContain(">Example: our production, Nov 9<");
     expect(html).toContain("Your first catch lands here.");
     expect(EXAMPLE_LABEL).toMatch(/^Example of a past Spooky catch, not your data/);
     expect(html).toContain(`aria-label="${EXAMPLE_LABEL}"`);
@@ -54,10 +54,10 @@ describe("one-primary-per-arrival", () => {
     for (const goal of [null, "json"] as const) {
       const html = onboarding({ showExample: true, goal });
       expect(html.match(/is-primary/g)).toHaveLength(1);
-      expect(html.indexOf("is-primary")).toBeLessThan(html.indexOf(">Example<"));
-      expect(html.indexOf(">Example<")).toBeLessThan(html.indexOf("Other ways to set up"));
+      expect(html.indexOf("is-primary")).toBeLessThan(html.indexOf(">Example: our production, Nov 9<"));
+      expect(html.indexOf(">Example: our production, Nov 9<")).toBeLessThan(html.indexOf("Other ways to set up"));
     }
-    expect(onboarding({ goal: null })).not.toContain(">Example<");
+    expect(onboarding({ goal: null })).not.toContain(">Example: our production, Nov 9<");
   });
   it("gives the JSON card the other cards' shape: a sentence, a full-width button, and the second action under Other ways", () => {
     const html = onboarding({ goal: "json" });
@@ -104,14 +104,16 @@ describe("example-is-drawn", () => {
     expect(circles[1]).toContain('fill="var(--live)"');
     expect(html.match(/<line\b/g)).toHaveLength(1);
   });
-  it("puts the dots and the line where the homepage axis puts the break and the fix", () => {
-    expect(html).toContain(`x1="${at(TRACE.fail)}%"`);
-    expect(html).toContain(`x2="${at(TRACE.live)}%"`);
-    expect(html).toContain(`cx="${at(TRACE.fail)}%"`);
-    expect(html).toContain(`cx="${at(TRACE.live)}%"`);
+  it("T5e: runs the line the full column, dots at both ends, with the two words over them", () => {
+    expect(html).toContain('x1="0"');
+    expect(html).toContain('x2="100%"');
+    expect(html).toContain('cx="0"');
+    expect(html).toContain('cx="100%"');
+    expect(html).toContain(">Deploy failed<");
+    expect(html).toContain(">Fix live<");
   });
   it("writes Example in sentence case, not uppercase and not tracked", () => {
-    const label = html.match(/<p class="([^"]*)">Example<\/p>/);
+    const label = html.match(/<p class="([^"]*)">Example: our production, Nov 9<\/p>/);
     expect(label).not.toBeNull();
     expect(label![1]).not.toMatch(/uppercase|tracking/);
   });

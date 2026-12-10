@@ -19,6 +19,8 @@ async function open(page: Page, width: number, height: number, loopClosed = FEED
   await page.setViewportSize({ width, height });
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.waitForSelector("header a[href='#live-fixes']", { state: "attached" });
+  // The server HTML already has a count; wait for the client refresh to bring the mocked one.
+  await expect(page.locator("header a[href='#live-fixes']")).toContainText(String(loopClosed));
 }
 
 const redFill = (page: Page) => page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector(".trace")!).getPropertyValue("--p-red")));

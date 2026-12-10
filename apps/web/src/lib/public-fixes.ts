@@ -90,19 +90,25 @@ export function mergeStored(users: string[], stored: AccountFix[], fresh: Accoun
   return users.map((userId) => [...(rows.get(userId)?.values() ?? [])].map((fix) => ({ id: publicFixId(userId, fix), ...fix })));
 }
 
-/** Merge every account's rows, newest first. Totals and median always use the full history. */
-export function buildFeed(lists: PublicFix[][], now: Date, opts: { before?: string; beforeId?: string; limit?: number } = {}): PublicFeed {
+export type FeedOpts = { before?: string; beforeId?: string; limit?: number; loop?: "closed" };
+
+/** A closed loop: an agent got the alert and Spooky checked the fix live. */
+const isClosedLoop = (f: PublicFix) => Boolean(f.agent && f.checked);
+
+/** Merge every account's rows, newest first. Totals and median always use the full history; `loop: "closed"` narrows only the rows. */
+export function buildFeed(lists: PublicFix[][], now: Date, opts: FeedOpts = {}): PublicFeed {
   const all = lists.flat().sort((a, b) => b.at.localeCompare(a.at) || b.id.localeCompare(a.id));
   const median = medianFixMinutes(all.map((f) => ({ fixedAt: f.at, caughtAt: new Date(Date.parse(f.at) - f.minutes * 60_000).toISOString() })));
   const beforeMs = opts.before === undefined ? null : Date.parse(opts.before);
+  const pool = opts.loop === "closed" ? all.filter(isClosedLoop) : all;
   const eligible = beforeMs !== null && Number.isFinite(beforeMs)
-    ? all.filter((fix) => Date.parse(fix.at) < beforeMs || (Date.parse(fix.at) === beforeMs && opts.beforeId !== undefined && fix.id.localeCompare(opts.beforeId) < 0))
-    : all;
+    ? pool.filter((fix) => Date.parse(fix.at) < beforeMs || (Date.parse(fix.at) === beforeMs && opts.beforeId !== undefined && fix.id.localeCompare(opts.beforeId) < 0))
+    : pool;
   const requested = opts.limit ?? DEFAULT_LIMIT;
   const limit = Number.isFinite(requested) ? Math.min(MAX_LIMIT, Math.max(1, Math.trunc(requested))) : DEFAULT_LIMIT;
   return {
     fixed: all.length,
-    loopClosed: all.filter((f) => f.agent && f.checked).length,
+    loopClosed: all.filter(isClosedLoop).length,
     medianMinutes: median === null ? null : Math.round(median),
     since: all.at(-1)?.at ?? null,
     fixes: eligible.slice(0, limit),
@@ -160,7 +166,7 @@ export function storedFix(properties: Record<string, unknown>): FixDetails | nul
 }
 
 /** The whole feed. Reads each opted-in account the same way its Today page does. */
-export async function publicFeed(opts: { before?: string; beforeId?: string; limit?: number } = {}): Promise<PublicFeed> {
+export async function publicFeed(opts: FeedOpts = {}): Promise<PublicFeed> {
   const { catchesFor } = await import("./catches");
   const [all, rows] = await Promise.all([accounts(), choices()]);
   const users = inFeed(all, rows);

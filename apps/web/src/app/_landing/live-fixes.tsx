@@ -5,6 +5,8 @@
  * back through the same feed with a time and id cursor until it has every fix.
  */
 import { useEffect, useState, type CSSProperties } from "react";
+import { INCIDENT } from "./incident";
+import { elapsed, TRACE } from "./trace-math";
 
 export type PublicFix = { id: string; at: string; what: string; minutes: number; agent?: true; checked?: true };
 export type Feed = { fixed: number; loopClosed?: number; medianMinutes: number | null; since: string | null; fixes: PublicFix[]; more: boolean; checkedAt: string };
@@ -102,7 +104,11 @@ async function load() {
   }
 }
 
-function useFeed(): { feed: Feed | null; all: PublicFix[]; complete: boolean; updating: boolean; loading: boolean; failed: boolean } {
+/**
+ * The shared feed. `seed` is the server's own read (the newest closed loops and the totals), rendered in the first
+ * HTML; it stands in until the client's full read lands, and a failed refresh never replaces it with an error.
+ */
+function useFeed(seed: Feed | null = null): { feed: Feed | null; all: PublicFix[]; complete: boolean; updating: boolean; loading: boolean; failed: boolean } {
   const [, bump] = useState(0);
   useEffect(() => {
     const sub = () => bump((n) => n + 1);
@@ -119,6 +125,7 @@ function useFeed(): { feed: Feed | null; all: PublicFix[]; complete: boolean; up
       }
     };
   }, []);
+  if (!shared.feed && seed) return { feed: seed, all: seed.fixes, complete: true, updating: false, loading: false, failed: false };
   return { feed: shared.feed, all: shared.all, complete: shared.complete, updating: shared.loading || shared.failed, loading: shared.loading, failed: shared.failed };
 }
 
@@ -177,8 +184,8 @@ export function LiveCountView({ feed, rows = [], updating = false }: { feed: Fee
 }
 
 /** Top bar: one quiet live number. */
-export function LiveCount() {
-  const { feed, all, updating } = useFeed();
+export function LiveCount({ initial = null }: { initial?: Feed | null }) {
+  const { feed, all, updating } = useFeed(initial);
   return <LiveCountView feed={feed} rows={all} updating={updating} />;
 }
 
@@ -227,6 +234,12 @@ function FixRow({ fix }: { fix: PublicFix }) {
   );
 }
 
+/** The product example shown when no live feed is available: our Nov 9 break to fix, built from the trace's own times. */
+const EXAMPLE_SECONDS = TRACE.live - TRACE.fail;
+const EXAMPLE_TOOK = elapsed(EXAMPLE_SECONDS);
+const INCIDENT_ISO = new Date(`${INCIDENT.date} UTC`).toISOString();
+const INCIDENT_DATE = shortDate(INCIDENT_ISO);
+
 export type LiveFixesState = { feed: Feed | null; all: PublicFix[]; complete: boolean; updating: boolean; loading: boolean; failed: boolean };
 
 /**
@@ -256,13 +269,10 @@ export function LiveFixesView({ feed, all, complete, updating, loading, failed }
         <p className="since-sub" role="status">Could not load fixes. Retrying.</p>
       ) : feed && hasLoop ? (
         <p className="since-sub">Newest closed loops are below. <span className="font-mono tabular-nums">{feed.fixed}</span> fixes in all.{loading ? " Updating." : null}</p>
-      ) : loading && !feed ? (
-        <p className="since-sub">Updating.</p>
       ) : feed ? (
         <p className="since-sub" data-empty>Nothing to show yet. A fix shows here once an agent gets the alert and a live check confirms it.</p>
-      ) : (
-        <p className="since-sub" aria-hidden>&nbsp;</p>
-      )}
+      ) : null}
+      {!feed ? <p className="since-sub" data-example>{`Example: our own break on ${INCIDENT_DATE}, caught and fixed in ${EXAMPLE_TOOK}.`}</p> : null}
       {hasLoop ? (
         <p className="fix-legend">
           <span><span className="leg leg-agent" aria-hidden />agent got it</span>
@@ -305,8 +315,21 @@ export function LiveFixesView({ feed, all, complete, updating, loading, failed }
               {feedSummary(feed, all, updating)} The feed is anonymous: a time, the kind of break and how long the fix took.
             </p>
           </>
-        ) : (
+        ) : feed ? (
           <div className="fix-list-empty" />
+        ) : (
+          <ol className="fix-list" aria-label="Example fix">
+            <li className="fix-row" data-example>
+              <time className="fix-at" dateTime={INCIDENT_ISO.slice(0, 10)}>
+                {INCIDENT_DATE} <span className="fix-clock">example</span>
+              </time>
+              <span className="fix-what">Deploy failed</span>
+              <span className="fix-pair" data-checked="" style={{ "--len": ly(EXAMPLE_SECONDS / 60).toFixed(3) } as CSSProperties} aria-hidden>
+                <span className="fix-agent" />
+              </span>
+              <span className="fix-took">{EXAMPLE_TOOK}</span>
+            </li>
+          </ol>
         )}
       </div>
     </section>
@@ -314,6 +337,6 @@ export function LiveFixesView({ feed, all, complete, updating, loading, failed }
 }
 
 /** Section two of the homepage, from the live feed. */
-export function LiveFixes() {
-  return <LiveFixesView {...useFeed()} />;
+export function LiveFixes({ initial = null }: { initial?: Feed | null }) {
+  return <LiveFixesView {...useFeed(initial)} />;
 }

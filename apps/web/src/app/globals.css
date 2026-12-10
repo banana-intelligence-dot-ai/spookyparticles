@@ -73,6 +73,9 @@
   --t-5: 34px; /* numbers, closing head */
   --t-6: 38px; /* headline on a phone */
   --t-7: 64px; /* headline on a desktop */
+  --t-title: 48px; /* section heads (DESIGN.md role: title); no --t-N matches */
+  --t-display: 80px; /* the one H1 at 821 px and up (role: display); no --t-N matches */
+  --t-readout: 92px; /* the mono count on the trace (role: readout); no --t-N matches */
   --t-mark-sm: 13px; /* the wordmark on phones under 401 px */
   --section-gap: 96px; /* one rhythm between homepage sections */
 }
@@ -105,6 +108,22 @@
   --text-t6: var(--t-6);
   --text-t7: var(--t-7);
   --text-mark-sm: var(--t-mark-sm);
+  /* Role tokens (DESIGN.md section 3): text-label, text-small, text-body, text-heading, text-title, text-display, text-readout. */
+  --text-label: var(--t-1);
+  --text-label--line-height: 1.4;
+  --text-small: var(--t-2);
+  --text-small--line-height: 1.5;
+  --text-body: var(--t-3);
+  --text-body--line-height: 1.65;
+  --text-heading: var(--t-4);
+  --text-heading--line-height: 1.3;
+  --text-title: var(--t-title);
+  --text-title--line-height: 1.1;
+  --text-title--letter-spacing: -0.02em;
+  --text-display: var(--t-display);
+  --text-display--line-height: 1.02;
+  --text-display--letter-spacing: -0.025em;
+  --text-readout: var(--t-readout);
 }
 
 html,

@@ -9,14 +9,17 @@ vi.mock("next/link", () => ({ default: ({ children, href, className }: { childre
 vi.mock("@/lib/auth-client", () => ({ authClient: { useSession: () => ({ data: null, isPending: false }), signIn: { social: async () => ({}) } } }));
 vi.mock("@/lib/env", async (original) => ({ ...(await original<typeof import("@/lib/env")>()), vercelSignInConfig: () => ({ clientId: "id", clientSecret: "secret" }) }));
 
+vi.mock("next/cache", () => ({ cacheLife: () => undefined }));
+vi.mock("@/lib/public-fixes", () => ({ publicFeed: async () => null }));
+
 const { default: Landing } = await import("../page");
 const { GET: agentsMarkdown } = await import("../agents.md/route");
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, " ");
 
-describe("homepage for any host", () => {
-  const t = text(renderToStaticMarkup(createElement(Landing)));
+const t = text(renderToStaticMarkup(await Landing()));
 
+describe("homepage for any host", () => {
   it("says Vercel or any URL", () => {
     expect(t).toContain("For apps on Vercel, or any URL.");
   });

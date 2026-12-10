@@ -123,3 +123,25 @@ describe("closed-loop-empty-state", () => {
     expect(renderToStaticMarkup(createElement(LiveFixesView, state(null, [])))).not.toContain(">0<");
   });
 });
+
+describe("list-every-fix-unchanged", () => {
+  it("keeps every fix, closed or not, behind List every fix once the full list is loaded", () => {
+    const closed = Array.from({ length: 6 }, (_, i) => row(i + 1, "both"));
+    const others = [row(20, "agent"), row(21, "check"), row(22, "neither")];
+    const all = mergeFixes(closed, others);
+    const html = renderToStaticMarkup(createElement(LiveFixesView, state(feedOf(all, 6), all)));
+    const hidden = html.split('id="fix-list"')[1];
+    for (const f of others) expect(hidden).toContain(`dateTime="${f.at}"`);
+    expect(html.match(/class="fix-row"/g)).toHaveLength(all.length);
+  });
+});
+
+describe("the example when there is no feed", () => {
+  it("is labelled, built from the trace, and has no loops-closed number", () => {
+    const html = renderToStaticMarkup(createElement(LiveFixesView, state(null, [])));
+    expect(html).toContain("Example: our own break on Nov 9");
+    expect(html).toContain("9m 48s");
+    expect(html).not.toContain("loops closed");
+    expect(renderToStaticMarkup(createElement(LiveCountView, { feed: null }))).toBe("");
+  });
+});
