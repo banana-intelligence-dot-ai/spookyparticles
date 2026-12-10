@@ -146,6 +146,12 @@ async function exampleRow(page: Page, height: number) {
   await expect(row).toHaveCount(1);
   await expect(row).toHaveAttribute("aria-label", /Example of a past Spooky catch, not your data/);
   await expect(row.getByText("Example", { exact: true })).toBeVisible();
+  // T5c: drawn, not boxed: no border, one svg with two dots and one line.
+  await expect(row).toHaveCSS("border-top-width", "0px");
+  await expect(row.locator("svg circle")).toHaveCount(2);
+  await expect(row.locator("svg line")).toHaveCount(1);
+  await expect(row.getByText("22:30:55 UTC")).toBeVisible();
+  await expect(row.getByText("22:40:43 UTC")).toBeVisible();
   await expect(row.getByText("9m 48s")).toBeVisible();
   await expect(row.getByText("Your first catch lands here.")).toBeVisible();
   await expect(row.locator("a, button, [role=button], [role=link], .is-primary")).toHaveCount(0);
@@ -188,6 +194,24 @@ async function tabBarReachesSettings(page: Page) {
     return { isFade: hit === el, link: Boolean(hit?.closest("nav[aria-label=App] a")), tag: hit?.tagName ?? null };
   });
   expect(under, "elementFromPoint at the fade's centre").toMatchObject({ isFade: false, link: true });
+  // T5c: the fade is 32 px wide. A tab is either clear of it, fully off the bar, or under it with the fade showing.
+  expect((await fade.boundingBox())!.width).toBe(32);
+  const tabs = await nav.evaluate((el) => {
+    const bar = el.getBoundingClientRect();
+    const f = document.querySelector("[data-testid=tab-fade]") as HTMLElement;
+    return {
+      fadeOpacity: Number(getComputedStyle(f).opacity),
+      edge: bar.right - 32,
+      bar: bar.right,
+      tabs: [...el.querySelectorAll("a")].map((a) => ({ name: a.textContent, left: a.getBoundingClientRect().left, right: a.getBoundingClientRect().right })),
+    };
+  });
+  for (const t of tabs.tabs) {
+    const clear = t.right <= tabs.edge + 0.5;
+    const off = t.left >= tabs.bar - 0.5;
+    const underFade = !clear && !off;
+    expect(clear || off || (underFade && tabs.fadeOpacity === 1), `tab ${t.name} is not clipped without the fade`).toBe(true);
+  }
   await nav.evaluate((el) => {
     el.scrollLeft = el.scrollWidth;
   });
@@ -199,6 +223,8 @@ async function tabBarReachesSettings(page: Page) {
   expect(l).not.toBeNull();
   expect(l!.x).toBeGreaterThanOrEqual(n!.x);
   expect(l!.x + l!.width).toBeLessThanOrEqual(n!.x + n!.width + 1);
+  // T5c: the right padding leaves room, so the last label ends clear of the bar's edge.
+  expect(l!.x + l!.width).toBeLessThanOrEqual(n!.x + n!.width - 16);
   // A tap lands on Settings: nothing sits over it.
   await last.click();
   await page.waitForURL((u) => u.pathname === "/app/settings");

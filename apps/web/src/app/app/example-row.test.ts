@@ -8,7 +8,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { INCIDENT } from "../_landing/incident";
 import { took } from "../_landing/live-fixes";
-import { elapsed, TRACE } from "../_landing/trace";
+import * as trace from "../_landing/trace";
+import * as math from "../_landing/trace-math";
+
+const { at, clock, elapsed, TRACE } = math;
 
 vi.mock("next/link", () => ({ default: ({ children, href, className }: { children: unknown; href: string; className?: string }) => createElement("a", { href, className }, children as never) }));
 vi.mock("@/lib/auth-client", () => ({ authClient: { linkSocial: async () => undefined, useSession: () => ({ data: null, isPending: true }) } }));
@@ -79,9 +82,61 @@ describe("landing-untouched-and-took", () => {
     expect(took(Math.floor(EXAMPLE_GAP / 60))).toBe("9 min");
     expect(EXAMPLE_LABEL).toContain(`fixed ${took(Math.floor(EXAMPLE_GAP / 60))} ${EXAMPLE_GAP % 60} s later`);
   });
-  it("imports only the pair glyph module and the record, never the trace animation", () => {
+  it("imports only the record and the trace's time math, never the trace animation or the pair glyph", () => {
     const imports = (file: string) => [...readFileSync(new URL(file, import.meta.url), "utf8").matchAll(/^import .* from "([^"]+)"/gm)].map((m) => m[1]);
-    expect(imports("./example-row.tsx")).toEqual(["../_landing/live-fixes", "../_landing/incident"]);
-    expect(imports("../_landing/live-fixes.tsx")).toEqual(["react"]);
+    expect(imports("./example-row.tsx")).toEqual(["../_landing/incident", "../_landing/trace-math"]);
+    expect(imports("../_landing/trace-math.ts")).toEqual(["./incident"]);
+    expect(readFileSync(new URL("./example-row.tsx", import.meta.url), "utf8")).not.toContain("PairGlyph");
+  });
+});
+
+describe("example-is-drawn", () => {
+  const html = renderToStaticMarkup(createElement(ExampleRow));
+  it("has no box: no border, surface or card class anywhere in the row", () => {
+    const classes = [...html.matchAll(/class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/));
+    expect(classes.filter((c) => /^(border|bg-|rounded|shadow|ring|surface|card|p[xy]?-)/.test(c))).toEqual([]);
+  });
+  it("draws one svg: exactly 2 dots (red, green) and one line", () => {
+    expect(html.match(/<svg\b/g)).toHaveLength(1);
+    const circles = html.match(/<circle\b[^>]*>/g) ?? [];
+    expect(circles).toHaveLength(2);
+    expect(circles[0]).toContain('fill="var(--red)"');
+    expect(circles[1]).toContain('fill="var(--live)"');
+    expect(html.match(/<line\b/g)).toHaveLength(1);
+  });
+  it("puts the dots and the line where the homepage axis puts the break and the fix", () => {
+    expect(html).toContain(`x1="${at(TRACE.fail)}%"`);
+    expect(html).toContain(`x2="${at(TRACE.live)}%"`);
+    expect(html).toContain(`cx="${at(TRACE.fail)}%"`);
+    expect(html).toContain(`cx="${at(TRACE.live)}%"`);
+  });
+  it("writes Example in sentence case, not uppercase and not tracked", () => {
+    const label = html.match(/<p class="([^"]*)">Example<\/p>/);
+    expect(label).not.toBeNull();
+    expect(label![1]).not.toMatch(/uppercase|tracking/);
+  });
+});
+
+describe("example-times-true", () => {
+  const html = renderToStaticMarkup(createElement(ExampleRow));
+  it("reads its times and span from the homepage's own clock() and elapsed()", () => {
+    expect(html).toContain(`${clock(TRACE.fail)} UTC`);
+    expect(html).toContain(`${clock(TRACE.live)} UTC`);
+    expect(html).toContain(`>${elapsed(TRACE.live - TRACE.fail)}<`);
+    expect(clock(TRACE.fail)).toBe(INCIDENT.failed.failedAt);
+    expect(clock(TRACE.live)).toBe(INCIDENT.fixed.readyAt);
+  });
+  it("holds no time or span literal in its source", () => {
+    const src = readFileSync(new URL("./example-row.tsx", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
+    expect(src).not.toMatch(/\d{2}:\d{2}:\d{2}|\d+m \d{2}s/);
+  });
+});
+
+describe("homepage-unchanged", () => {
+  it("trace.tsx only re-exports the shared math, so the homepage uses the very same functions", () => {
+    expect(trace.clock).toBe(math.clock);
+    expect(trace.at).toBe(math.at);
+    expect(trace.elapsed).toBe(math.elapsed);
+    expect(trace.TRACE).toBe(math.TRACE);
   });
 });

@@ -11,35 +11,12 @@
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { INCIDENT } from "./incident";
+import { at, clock, elapsed, SPAN, TRACE } from "./trace-math";
 
-const sec = (hms: string) => hms.split(":").map(Number).reduce((a, v) => a * 60 + v, 0);
+// The pure time math lives in trace-math.ts so server components can use it; re-exported here for existing importers.
+export { at, clock, elapsed, TRACE };
 
-/** Seconds since midnight UTC. The axis runs 22:29 to 22:42, whole minutes around the incident. */
-export const TRACE = {
-  t0: sec("22:29:00"),
-  t1: sec("22:42:00"),
-  start: sec(INCIDENT.failed.startedAt),
-  fail: sec(INCIDENT.failed.failedAt),
-  commit: sec(INCIDENT.fixed.committedAt),
-  live: sec(INCIDENT.fixed.readyAt),
-} as const;
-
-const SPAN = TRACE.t1 - TRACE.t0;
-/** Where a time sits on the axis, in percent. */
-export const at = (t: number) => ((t - TRACE.t0) / SPAN) * 100;
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-
-export function clock(t: number) {
-  const s = Math.round(t);
-  const p = (n: number) => String(n).padStart(2, "0");
-  return `${p(Math.floor(s / 3600))}:${p(Math.floor((s % 3600) / 60))}:${p(s % 60)}`;
-}
-
-/** "9m 48s": the gap in the build's own units, tabular so the count never jitters. */
-export function elapsed(seconds: number) {
-  const s = Math.max(0, Math.round(seconds));
-  return `${Math.floor(s / 60)}m ${String(s % 60).padStart(2, "0")}s`;
-}
 
 export type Readout = { time: string; state: string; tone: "fg" | "green" };
 

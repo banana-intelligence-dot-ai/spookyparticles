@@ -3,34 +3,44 @@
  * record) so a new person sees what a catch looks like before they have one. The data is the INCIDENT constant only:
  * nothing here reads an API, writes a row, or counts as the person's incident, job or alert.
  *
- * PairGlyph comes from the homepage's live-fixes.tsx, read-only (took() is a client export, so the server cannot call it; a test holds the text equal to it).
- * Render this on the server and pass it down as a node: INCIDENT carries the whole build log, which must not ship in the /app client bundle. The homepage's trace (the animation) is not
- * imported: its "9m 48s" is composed here from the same INCIDENT times, in the same format.
+ * T5c: it is drawn as the homepage trace's own line, with no box: a red dot at the break, a line to scale, a green dot at the
+ * fix, mono times under them. The positions, times and "9m 48s" come from trace-math.ts, the same module the homepage trace uses.
+ * Render this on the server and pass it down as a node: INCIDENT carries the whole build log, which must not ship in the /app client bundle. The homepage's trace (the animation) is not imported.
  */
-import { PairGlyph } from "../_landing/live-fixes";
 import { INCIDENT } from "../_landing/incident";
-
-const seconds = (hms: string) => hms.split(":").map(Number).reduce((a, v) => a * 60 + v, 0);
+import { at, clock, elapsed, TRACE } from "../_landing/trace-math";
 
 /** Break to fix, in seconds: the failure's time to the fix going live. */
-export const EXAMPLE_GAP = seconds(INCIDENT.fixed.readyAt) - seconds(INCIDENT.failed.failedAt);
+export const EXAMPLE_GAP = TRACE.live - TRACE.fail;
 
 /** "9m 48s", the way the homepage trace writes it. */
-export const exampleSpan = `${Math.floor(EXAMPLE_GAP / 60)}m ${String(EXAMPLE_GAP % 60).padStart(2, "0")}s`;
+export const exampleSpan = elapsed(EXAMPLE_GAP);
 
 /** What a screen reader hears: plainly an example, not the person's data. */
 export const EXAMPLE_LABEL = `Example of a past Spooky catch, not your data: ${INCIDENT.subject} on ${INCIDENT.date}, fixed ${INCIDENT.minutesToFix} later.`;
 
+const from = `${at(TRACE.fail)}%`;
+const to = `${at(TRACE.live)}%`;
+
 export function ExampleRow() {
   return (
-    <div role="group" aria-label={EXAMPLE_LABEL} className="mt-4 rounded-2xl border border-line-1 px-4 py-4 sm:px-6">
-      <p className="font-mono text-[12px] tracking-[0.04em] text-fg-3 uppercase">Example</p>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2" aria-hidden>
-        <PairGlyph />
-        <span className="min-w-0 flex-1 basis-56 text-[14px] leading-[1.45] text-pretty text-fg">{INCIDENT.subject}</span>
-        <span className="num font-mono text-[14px] text-fg-2">
-          {INCIDENT.date}, fixed in {exampleSpan}
-        </span>
+    <div role="group" aria-label={EXAMPLE_LABEL} className="mt-6">
+      <p className="text-[13px] text-fg-3">Example</p>
+      <div aria-hidden>
+        <svg className="mt-3 block h-4 w-full overflow-visible" role="presentation">
+          <line x1={from} x2={to} y1="8" y2="8" stroke="var(--red)" strokeWidth="2" />
+          <circle cx={from} cy="8" r="5" fill="var(--red)" />
+          <circle cx={to} cy="8" r="5" fill="var(--live)" />
+        </svg>
+        <div className="num relative mt-2 h-5 font-mono text-[12px] text-fg-2">
+          <span className="absolute -translate-x-1" style={{ left: from }}>
+            {clock(TRACE.fail)} UTC
+          </span>
+          <span className="absolute -translate-x-full" style={{ left: to }}>
+            {clock(TRACE.live)} UTC
+          </span>
+        </div>
+        <p className="num mt-1 font-mono text-[14px] text-fg">{exampleSpan}</p>
       </div>
       <p className="mt-3 text-[14px] leading-[1.5] text-fg-2">Your first catch lands here.</p>
     </div>
