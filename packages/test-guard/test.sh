@@ -62,12 +62,14 @@ H=$(commit head); run "$B" "$H"
 check "new describe.skip fails at its line" 'fails_with "file=a.spec.js,line=2,title=New skip"'
 check "new t.Skip fails at its line" 'fails_with "file=a_test.go,line=2,title=New skip"'
 check "new pytest skip fails at its line" 'fails_with "file=test_a.py,line=1,title=New skip"'
+check "the summary says '3 findings' for three, not '(s)'" 'echo "$SUM" | grep -q "^3 findings\. This pull request"'
 n=0
 for form in 'it.only("a", () => {});' 'xit("a", () => {});' 'xdescribe("a", () => {});' 'it.todo("a");'; do
   n=$((n + 1)); newrepo skipform$n; printf 'it("a", () => {});\n' > "$R/f.test.js"; B=$(commit base)
   printf '%s\n' "$form" > "$R/f.test.js"; H=$(commit head); run "$B" "$H"
   check "new skip form $form fails" 'fails_with "file=f.test.js,line=1,title=New skip"'
 done
+check "the summary says '1 finding' for one, not '(s)'" 'echo "$SUM" | grep -q "^1 finding\. This pull request"'
 newrepo skipold
 printf 'it.skip("a", () => {});\nit("b", () => {});\n' > "$R/f.test.js"; B=$(commit base)
 printf 'it.skip("a", () => {});\nit("b", () => {});\nit("c", () => {});\n' > "$R/f.test.js"; H=$(commit head); run "$B" "$H"

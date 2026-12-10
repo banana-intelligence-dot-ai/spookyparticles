@@ -364,10 +364,11 @@ function main() {
   for (const x of ignoredNotes)
     console.log(`::notice file=${escProp(x.file)},line=${x.line},title=${escProp("New skip")}::${escData(`ignored after rollout: inside a ${x.why}`)}`);
 
+  const count = `${findings.length} finding${findings.length === 1 ? "" : "s"}`;
   const lines = ["## Test guard", ""];
   if (!findings.length) lines.push("No test weakening found.");
   else {
-    lines.push(allowed ? `${findings.length} finding(s), allowed by the PR author.` : `${findings.length} finding(s). This pull request weakens the tests that judge it.`, "");
+    lines.push(allowed ? `${count}, allowed by the PR author.` : `${count}. This pull request weakens the tests that judge it.`, "");
     if (allowed) lines.push(`Allowed with \`test-guard: allow\`. Reason: \`${md(reason)}\``, "");
     lines.push("| Kind | File | Line | Detail |", "|---|---|---|---|");
     for (const f of findings) lines.push(`| ${md(f.kind)} | \`${md(f.file)}\` | ${f.line} | ${md(f.detail)}${f.codePath ? ` ${span(f.codePath)}` : ""} |`);
@@ -377,7 +378,7 @@ function main() {
   const text = lines.join("\n") + "\n";
   if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, text);
   else process.stdout.write(text);
-  if (allowed) console.log(`test-guard: ${findings.length} finding(s) allowed by the PR author.`);
+  if (allowed) console.log(`test-guard: ${count} allowed by the PR author.`);
   return findings.length && !allowed ? 1 : 0;
 }
 

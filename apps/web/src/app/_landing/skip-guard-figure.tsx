@@ -6,6 +6,7 @@
  * The run's repo is private today, so the figure links nothing and gives only the date. If the fixture ever says
  * "public", the date links to the run.
  */
+import { Fragment } from "react";
 import run from "../../../content/figures/skip-guard-run.json";
 
 export const SKIP_GUARD_LABEL = "Example from a real run";
@@ -20,6 +21,21 @@ function DiffLine({ sign, text, tone }: { sign: "-" | "+"; text: string; tone: "
       <span aria-hidden className={`select-none ${fg}`}>{sign}</span>
       <span className="min-w-0 whitespace-pre-wrap text-fg [overflow-wrap:anywhere]">{text}</span>
     </p>
+  );
+}
+
+/** A path that may wrap after any "/", never inside the line number that follows it. */
+function PathBreaks({ path }: { path: string }) {
+  const parts = path.split("/");
+  return (
+    <>
+      {parts.map((part, i) => (
+        <Fragment key={i}>
+          {part}
+          {i < parts.length - 1 ? <>/<wbr /></> : null}
+        </Fragment>
+      ))}
+    </>
   );
 }
 
@@ -41,7 +57,10 @@ export function SkipGuardFigure() {
         <div className="mt-2 border-t border-line-1 px-3 py-2">
           <p className={`${mono} flex flex-wrap items-baseline gap-x-2 text-fg-3`}>
             <span className="text-red">{annotation.title}</span>
-            <span className="[overflow-wrap:anywhere]">{annotation.path}:{annotation.line}</span>
+            <span className="[overflow-wrap:anywhere]">
+              <PathBreaks path={annotation.path} />
+              <span data-line="" className="whitespace-nowrap">{`:${annotation.line}`}</span>
+            </span>
           </p>
           <p className="mt-1 text-small text-fg">{annotation.message}</p>
         </div>

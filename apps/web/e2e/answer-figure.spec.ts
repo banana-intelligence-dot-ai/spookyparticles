@@ -116,6 +116,25 @@ for (const [width, scale] of [[390, 100], [390, 125], [1440, 100]] as const) {
   });
 }
 
+/** T3d: the annotation's `:<line>` never breaks inside the number, and the page does not scroll sideways. 312 is 390 at 125% text. */
+for (const [width, scale] of [[375, 100], [390, 100], [390, 125]] as const) {
+  test(`skip-guard figure keeps :<line> on one line at ${width} and ${scale}% text`, async ({ page }) => {
+    await page.setViewportSize({ width: Math.round((width * 100) / scale), height: 900 });
+    await page.goto(SKIP);
+    if (scale !== 100) await page.evaluate((s) => void (document.documentElement.style.fontSize = `${s}%`), scale);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const line = page.locator("figure [data-line]");
+    await expect(line).toHaveCount(1);
+    await expect(line).toHaveText(/^:\d+$/);
+    const m = await line.evaluate((el) => ({
+      rects: el.getClientRects().length,
+      page: document.documentElement.scrollWidth === document.documentElement.clientWidth,
+    }));
+    expect(m.rects).toBe(1);
+    expect(m.page).toBe(true);
+  });
+}
+
 test("the Install link lands on the workflow snippet", async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 800 });
   await page.goto(SKIP);

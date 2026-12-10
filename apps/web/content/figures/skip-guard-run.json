@@ -23,13 +23,13 @@
   },
   "summary": {
     "heading": "Test guard",
-    "result": "1 finding(s). This pull request weakens the tests that judge it.",
+    "result": "1 finding. This pull request weakens the tests that judge it.",
     "row": {
       "kind": "New skip",
       "file": "apps/web/src/app/_landing/incident.test.ts",
       "line": 18,
       "detail": "a test is skipped, focused or marked todo"
     },
-    "note": "The job summary is not readable through the API. This row is the output of the same guard.mjs run again on the same two commits; the annotation is read from the run's check annotations."
+    "note": "The job summary is not readable through the API. The summary row is the output of the current guard.mjs run again on the same two commits, so it reflects the current wording of the guard; the annotation is unchanged from the run; the annotation is read from the run's check annotations."
   }
 }

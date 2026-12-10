@@ -25,7 +25,8 @@ const guard = path.join(web, "../../packages/test-guard/guard.mjs");
 const md = readFileSync(path.join(web, "content/ai-agent-skipped-tests.md"), "utf8");
 
 const decode = (s: string) => s.replace(/&quot;/g, '"').replace(/&#x27;/g, "'").replace(/&gt;/g, ">").replace(/&lt;/g, "<").replace(/&amp;/g, "&");
-const text = (html: string) => decode(html.replace(/<!--.*?-->/g, "").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
+// <wbr> (a break chance after "/") and the no-wrap span around ":<line>" add no words.
+const text = (html: string) => decode(html.replace(/<!--.*?-->/g, "").replace(/<wbr\s*\/?>/g, "").replace(/<span data-line="[^"]*" class="[^"]*">(:\d+)<\/span>/g, "$1").replace(/<[^>]+>/g, " ")).replace(/\s+/g, " ").trim();
 const figureHtml = renderToStaticMarkup(createElement(SkipGuardFigure));
 
 describe("the figure's text equals the saved run", () => {
