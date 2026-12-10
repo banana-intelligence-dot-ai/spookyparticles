@@ -73,8 +73,11 @@ for (const provider of ["github", "google"] as const) {
     const page = await first.newPage();
     await queue(who);
     await signIn(page, provider);
-    // The setup card's first step, in the words onboarding.tsx renders.
-    await expect(page.getByText("Connect a host").first()).toBeVisible();
+    // T5: the lead card, in the words onboarding.tsx renders, with the one green button above the fold at both sizes.
+    await expect(page.getByText("Watch any URL").first()).toBeVisible();
+    await firstScreen(page, `no-arrival-${provider}`, "Add a URL");
+    await otherWaysReachable(page);
+    await tabBarReachesSettings(page);
 
     const after = await rows(who.email);
     expect(after.users).toHaveLength(1);
@@ -94,15 +97,65 @@ for (const provider of ["github", "google"] as const) {
   });
 }
 
-// The two signed-in first screens, proven and photographed. The PNGs go to e2e/shots (git-ignored) and the
+// The signed-in first screens, proven and photographed. The PNGs go to e2e/shots (git-ignored) and the
 // workflow uploads them as the `onboarding-shots` artifact.
 const SHOTS = `${process.cwd()}/e2e/shots/`; // playwright runs from apps/web
-async function shoot(page: Page, name: string) {
+const SIZES = [[1440, 900], [390, 844]] as const;
+
+/**
+ * T5: at 1440x900 and 390x844 the first screen has exactly one green button, it is the lead's, it sits above the
+ * fold with the page unscrolled, and "Other ways to set up" is closed. Photographs both sizes for the artifact.
+ */
+async function firstScreen(page: Page, name: string, primaryLabel: string) {
   mkdirSync(SHOTS, { recursive: true });
-  for (const [w, h] of [[390, 844], [1440, 900]] as const) {
+  for (const [w, h] of SIZES) {
     await page.setViewportSize({ width: w, height: h });
+    const primary = page.locator(".is-primary:visible");
+    await expect(primary).toHaveCount(1);
+    await expect(primary).toHaveText(primaryLabel);
+    const box = await primary.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.y).toBeGreaterThanOrEqual(0);
+    expect(box!.y + box!.height).toBeLessThanOrEqual(h);
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.getByRole("button", { name: "Other ways to set up" })).toHaveAttribute("aria-expanded", "false");
     await page.screenshot({ path: `${SHOTS}${name}-${w}x${h}.png` });
   }
+}
+
+/** The disclosure opens from the keyboard, and the other doors are one click behind it. */
+async function otherWaysReachable(page: Page) {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const button = page.getByRole("button", { name: "Other ways to set up" });
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveAttribute("aria-expanded", "true");
+  for (const name of ["Connect Vercel", "Install on GitHub"]) await expect(page.getByRole("link", { name, exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Copy the setup line" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Connect with an agent" })).toHaveAttribute("href", "/app/agents?connect=1");
+  await page.keyboard.press("Enter");
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+}
+
+/** At 390 the tab bar scrolls sideways on its own; the page never does, and at the end the last label is whole. */
+async function tabBarReachesSettings(page: Page) {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const page_ = await page.evaluate(() => ({ sw: document.documentElement.scrollWidth, cw: document.documentElement.clientWidth }));
+  expect(page_.sw).toBeLessThanOrEqual(page_.cw);
+  const nav = page.getByRole("navigation", { name: "App" });
+  await nav.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  await expect(nav).toHaveAttribute("data-more", "false");
+  const last = page.getByRole("link", { name: "Settings", exact: true });
+  const [n, l] = [await nav.boundingBox(), await last.boundingBox()];
+  expect(n).not.toBeNull();
+  expect(l).not.toBeNull();
+  expect(l!.x).toBeGreaterThanOrEqual(n!.x);
+  expect(l!.x + l!.width).toBeLessThanOrEqual(n!.x + n!.width + 1);
+  await nav.evaluate((el) => {
+    el.scrollLeft = 0;
+  });
 }
 
 test("B14: arriving on /monitor-json-endpoint, then signing in, shows the JSON goal at /app", async ({ browser }) => {
@@ -126,7 +179,7 @@ test("B14: arriving on /monitor-json-endpoint, then signing in, shows the JSON g
   expect(await page.evaluate(() => window.scrollY)).toBe(0);
   await expect(page.locator(".is-primary:visible")).toHaveCount(1);
   await expect(page.locator(".is-primary:visible")).toHaveText("Have your agent do it");
-  await shoot(page, "arrival-json-goal");
+  await firstScreen(page, "arrival-json-goal", "Have your agent do it");
   await ctx.close();
 });
 
@@ -157,6 +210,6 @@ test("B16: a Vercel sign-in with no Vercel connection puts Connect Vercel in Set
   }
   await expect(page.locator(".is-primary:visible")).toHaveCount(1);
   await expect(connect).toHaveClass(/\bis-primary\b/);
-  await shoot(page, "connect-vercel-card");
+  await firstScreen(page, "connect-vercel-card", "Connect Vercel");
   await ctx.close();
 });

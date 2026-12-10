@@ -1,4 +1,4 @@
-/** B16: a Vercel sign-in with no live connection gets no extra card; Setup row 1 says so and takes the one primary. The goal, then that row, then the agent banner lead. */
+/** B16, tightened by T5: the first screen has one lead card with the one primary. The goal, else the Vercel sign-in lead, else Add a URL; the agent banner is a row under "Other ways to set up" while Setup shows. */
 import { createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -64,13 +64,14 @@ describe("First screen order (B16)", () => {
     expect(html).not.toContain('aria-label="Connect Vercel"');
     expect(html).not.toContain("Install Spooky on Vercel and it finds their crons.");
   });
-  it("a Vercel sign-in: Setup row 1 has the new line and the one primary, above the banner", () => {
+  it("a Vercel sign-in: the lead has the new line and the one primary, and the banner is not drawn beside it", () => {
     const html = render({ vercel: true });
     expect(html).toContain(NOTE.replace("'", "&#x27;"));
     expect(html).toContain("Connect Vercel</a>");
     expect(primaries(html)).toBe(1);
     expect(html).toMatch(/<a href="\/app\/settings\?vercel=open#vercel" class="[^"]*\bis-primary\b[^"]*">Connect Vercel<\/a>/);
-    expect(label(html, "Connect a host")).toBeLessThan(label(html, "Connect your coding agent"));
+    expect(html).not.toContain("Connect your coding agent");
+    expect(label(html, "Connect a host")).toBeLessThan(label(html, "Other ways to set up"));
     expect(html).not.toContain("Watch your Vercel crons");
     expect(html).not.toMatch(/[–—]/);
   });
@@ -80,22 +81,24 @@ describe("First screen order (B16)", () => {
     expect(render({ vercel: false })).not.toContain(NOTE);
     expect(render({ vercel: true, connections: [live] })).not.toContain(NOTE);
   });
-  it("a goal leads: Setup above the banner and the install card, and its button is the only primary", () => {
+  it("a goal leads: above the disclosure and the install card, and its button is the only primary", () => {
     for (const vercel of [false, true]) {
       const html = render({ vercel, goal: "json" });
       expect(label(html, "You came to watch")).toBeGreaterThan(-1);
-      expect(label(html, "You came to watch")).toBeLessThan(label(html, "Connect your coding agent"));
+      expect(label(html, "You came to watch")).toBeLessThan(label(html, "Other ways to set up"));
+      expect(html).not.toContain("Connect your coding agent");
       expect(primaries(html)).toBe(1);
       expect(html).toContain("Have your agent do it");
       expect(html).toMatch(/<button[^>]*class="[^"]*\bis-primary\b[^"]*"[^>]*>Have your agent do it/);
     }
     expect(label(render({ vercel: false, goal: "json" }), "You came to watch")).toBeLessThan(label(render({ vercel: false, goal: "json" }), "Watch your Vercel crons"));
   });
-  it("otherwise today's order stays and Connect with an agent is the one primary", () => {
+  it("otherwise Add a URL leads and is the one primary", () => {
     const html = render({ vercel: false });
-    expect(label(html, "Connect your coding agent")).toBeLessThan(label(html, "Watch your Vercel crons"));
-    expect(label(html, "Watch your Vercel crons")).toBeLessThan(label(html, "Connect a host"));
     expect(primaries(html)).toBe(1);
-    expect(html).toMatch(/<a href="\/app\/agents\?connect=1" class="[^"]*\bis-primary\b[^"]*">Connect with an agent/);
+    expect(html).toMatch(/<a href="\/app\/jobs\?add=page" class="[^"]*\bis-primary\b[^"]*">Add a URL/);
+    expect(html).not.toContain("Connect your coding agent");
+    expect(label(html, "Watch any URL")).toBeLessThan(label(html, "Other ways to set up"));
+    expect(label(html, "Other ways to set up")).toBeLessThan(label(html, "Watch your Vercel crons"));
   });
 });

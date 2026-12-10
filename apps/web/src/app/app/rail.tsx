@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Footer, Wordmark } from "@/components/brand";
 import { HelpPanel } from "@/components/help-panel";
 import { useApi } from "@/components/use-api";
@@ -75,7 +75,22 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
   const items: { href: string; label: string; count: number }[] = RAIL_ITEMS.map((i) => ({ ...i, count: i.href === "/app" ? onYou : 0 }));
   if (feedback) items.push(feedback);
   const nav = useRef<HTMLElement>(null);
-  // Phones scroll the rail sideways: bring the current page's tab into view so it is never cut off.
+  // Phones scroll the rail sideways. The fade on the right edge shows only while more tabs wait past it, so the last
+  // label is never left half hidden once you reach the end (T5).
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    const el = nav.current;
+    if (!el) return;
+    const update = () => setMore(el.scrollLeft + el.clientWidth < el.scrollWidth - 1);
+    update();
+    el.addEventListener("scroll", update, { passive: true });
+    window.addEventListener("resize", update);
+    return () => {
+      el.removeEventListener("scroll", update);
+      window.removeEventListener("resize", update);
+    };
+  }, [feedback]);
+  // Bring the current page's tab into view so it is never cut off.
   useEffect(() => {
     const el = nav.current;
     const current = el?.querySelector<HTMLElement>('[aria-current="page"]');
@@ -91,7 +106,7 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
           <HelpPanel />
         </div>
       </div>
-      <nav ref={nav} className="relative flex gap-0.5 overflow-x-auto px-2 pb-2 [scrollbar-width:none] [mask-image:linear-gradient(to_right,black_85%,transparent)] md:flex-col md:[mask-image:none] md:gap-1 md:overflow-visible md:px-3 md:pb-0" aria-label="App">
+      <nav ref={nav} data-more={more} className="relative flex gap-0.5 overflow-x-auto px-2 pb-2 [scrollbar-width:none] data-[more=true]:[mask-image:linear-gradient(to_right,black_85%,transparent)] md:flex-col md:data-[more=true]:[mask-image:none] md:gap-1 md:overflow-visible md:px-3 md:pb-0" aria-label="App">
         {items.map((item) => {
           const active = item.href === FEEDBACK_ITEM.href ? under(item.href, pathname) : isActive(item.href, pathname);
           const count = item.count;

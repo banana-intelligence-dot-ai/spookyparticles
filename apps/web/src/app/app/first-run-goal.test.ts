@@ -66,7 +66,7 @@ const { Suspense } = await import("react");
 
 const now = Date.parse("2026-12-08T12:00:00Z");
 const card = (goal?: "json" | "feed" | "page" | null) =>
-  renderToStaticMarkup(createElement(Onboarding, { connections: [], params: new URLSearchParams(), now, agents: 0, ...(goal === undefined ? {} : { goal }) }));
+  renderToStaticMarkup(createElement(Onboarding, { connections: [], params: new URLSearchParams(), now, ...(goal === undefined ? {} : { goal }) }));
 
 describe("arrival tag to check kind", () => {
   it("maps check-page tags and nothing else", () => {

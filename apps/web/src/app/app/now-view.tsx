@@ -162,7 +162,7 @@ export function NowScreen({
   installUrl?: string | null;
   /** They signed in with Vercel (the account row). Sign-in alone makes no connection, so this asks for one. */
   signedInWithVercel?: boolean;
-  /** The agent banner, drawn here so it can sit under the goal and Setup; the flag says to draw it secondary. */
+  /** The agent banner, drawn here once setup is done; while Setup shows, its action is a row in Setup. */
   banner?: (demoted: boolean) => React.ReactNode;
 }) {
   // Items the owner just cleared stay on screen, at the top, until they leave or undo.
@@ -198,11 +198,12 @@ export function NowScreen({
   const empty = Boolean(s && nowIsEmpty(s));
   // A Vercel sign-in with no live Vercel connection: Setup row 1 says so and takes the primary button (B16).
   const vercelRow = connectionsReady && signedInWithVercel && !connections.some((c) => c.provider === "vercel" && c.status === "active");
-  const onboarding = <Onboarding connections={connections} params={params} now={now} agents={s ? s.agents : null} goal={goal} vercelSignIn={vercelRow} />;
-  // One primary on the first screen: the goal, then the Vercel row, then Connect with an agent.
-  const leads = setup && goal ? "goal" : setup && vercelRow ? "vercel" : "agent";
-  const setupFirst = setup && empty && leads !== "agent";
-  const banner = bannerFor ? bannerFor(leads !== "agent") : null;
+  // The Vercel install card: one door. Inside "Other ways to set up" while Setup shows, its own card after.
+  const installOffer = connectionsReady && installUrl && !vercelRow && !connections.some((c) => c.provider === "vercel") ? installUrl : null;
+  const onboarding = <Onboarding connections={connections} params={params} now={now} goal={goal} vercelSignIn={vercelRow} installUrl={setup ? installOffer : null} />;
+  // One primary on the first screen: the lead card's button. The agent banner is a row in Setup while it shows (T5).
+  const setupFirst = setup && empty;
+  const banner = bannerFor && !setup ? bannerFor(false) : null;
   const lead = s ? nowLead(s) : null;
   const held = Object.values(done);
   const [first, ...queue] = (report?.onYou ?? []).filter((i) => !done[i.id]);
@@ -216,18 +217,19 @@ export function NowScreen({
       <h1 className="sr-only">Now</h1>
       {setupFirst ? onboarding : null}
       {banner}
-      {connectionsReady && installUrl && !vercelRow && !connections.some((c) => c.provider === "vercel") ? (
+      {installOffer && !setup ? (
         <section className="mb-8 rounded-2xl border border-line-2 bg-raised p-5 sm:p-6">
           <h2 className="text-[20px] font-medium text-fg">Watch your Vercel crons</h2>
           <p className="mt-2 text-[14px] text-fg-2">Install Spooky on Vercel and every cron is watched.</p>
-          <a href={installUrl} className={`mt-5 ${buttonStyles.secondary}`}>Install on Vercel</a>
+          <a href={installOffer} className={`mt-5 ${buttonStyles.secondary}`}>Install on Vercel</a>
         </section>
       ) : null}
       {connectionsReady && connections.some((c) => c.provider === "vercel" && c.status === "active") ? <VercelCrons /> : null}
       {error ? <ErrorLine message={error} /> : null}
       {!ready && !error ? <p className="text-[16px] text-fg-2">Loading…</p> : null}
       {setup && empty && !setupFirst ? onboarding : null}
-      {ready && empty && ask ? <div className="mt-12">{ask}</div> : null}
+      {/* The email ask waits until the first setup step is done (T5): it is not a ninth thing on the first screen. */}
+      {ready && empty && !setup && ask ? <div className="mt-12">{ask}</div> : null}
 
       {ready && report && s && lead && !empty ? (
         <>

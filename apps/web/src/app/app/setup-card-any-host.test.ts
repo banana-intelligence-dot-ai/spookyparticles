@@ -24,7 +24,7 @@ const conn = (provider: Connection["provider"], synced = true): Connection => ({
   sync: synced ? { phase: "done", finishedAt: "2026-12-08T11:05:00Z" } : { phase: "search", finishedAt: null },
 } as unknown as Connection);
 const card = (connections: Connection[], goal: "json" | null = null) =>
-  renderToStaticMarkup(createElement(Onboarding, { connections, params: new URLSearchParams(), now, agents: 0, goal }));
+  renderToStaticMarkup(createElement(Onboarding, { connections, params: new URLSearchParams(), now, goal }));
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
 
 describe("setup card for any host, or none", () => {
@@ -42,15 +42,15 @@ describe("setup card for any host, or none", () => {
     expect(t.indexOf("Or have your agent set it up")).toBeLessThan(t.indexOf("Install on GitHub so your agent can fix"));
   });
 
-  it("#105: Add a URL is back as a step between Connect a host and the agent line, and ?add=page opens it", () => {
+  it("#105 and T5: Add a URL is the lead, once, and ?add=page opens it", () => {
     const html = card([conn("github")]);
     const t = text(html);
-    expect(t).toContain("Or watch any URL");
+    expect(t).toContain("Watch any URL");
     expect(t).toContain("Add a URL");
-    expect(html).toContain('href="/app/jobs?add=page"');
+    expect(html.match(/href="\/app\/jobs\?add=page"/g)).toHaveLength(1);
     expect(addKindFrom("?add=page")).toBe("page");
-    expect(t.indexOf("Connect a host")).toBeLessThan(t.indexOf("Or watch any URL"));
-    expect(t.indexOf("Or watch any URL")).toBeLessThan(t.indexOf("Or have your agent set it up"));
+    expect(t.indexOf("Watch any URL")).toBeLessThan(t.indexOf("Connect a host"));
+    expect(t.indexOf("Connect a host")).toBeLessThan(t.indexOf("Or have your agent set it up"));
   });
 
   it("a new account with nothing connected sees the same three steps", () => {
