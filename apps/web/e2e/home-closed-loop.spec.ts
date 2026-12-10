@@ -70,6 +70,18 @@ test.describe("ssr-html", () => {
       await pool.query(`insert into "user" (id, name, email, email_verified) values ($1, 'E2E fix feed', 'e2e-home-feed@example.com', true) on conflict do nothing`, [id]);
       const fix = { at: "2026-12-09T10:00:00.000Z", what: "Deploy failed", minutes: 10, agent: true, checked: true };
       await pool.query(`insert into events (id, user_id, name, properties) values ('00000000-0000-4000-8000-0000000000e2', $1, 'public_feed.fix', $2) on conflict (id) do nothing`, [id, JSON.stringify({ key: `${fix.at}|${fix.what}|${fix.minutes}`, ...fix })]);
+      // Six more closed loops older than the first unfiltered page: stored with no steps (as rows stored before the steps existed),
+      // then the steps added as flags rows. 55 newer fixes with no steps push the six past page 1 (limit 50).
+      const row = (kind: string, n: number, at: string, extra: object) => {
+        const f = { at, what: "Scheduled job went quiet", minutes: 10 + n };
+        return pool.query(`insert into events (id, user_id, name, properties) values ($1, $2, $3, $4) on conflict (id) do nothing`, [`00000000-0000-4000-8000-${kind}${String(n).padStart(8, "0")}`, id, kind === "0e2a" ? "public_feed.fix_flags" : "public_feed.fix", JSON.stringify({ key: `${at}|${f.what}|${f.minutes}`, ...f, ...extra })]);
+      };
+      for (let n = 1; n <= 6; n++) {
+        const at = `2026-12-0${n}T10:00:00.000Z`;
+        await row("0e2b", n, at, {});
+        await row("0e2a", n, at, { agent: true, checked: true });
+      }
+      for (let n = 1; n <= 55; n++) await row("0e2c", n, `2026-12-08T${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}:00.000Z`, {});
     } finally {
       await pool.end();
     }
@@ -80,9 +92,25 @@ test.describe("ssr-html", () => {
     // The server read is cached for about a minute and the build may have cached an empty one: wait for the next refresh.
     await expect
       .poll(async () => (await request.get("/")).text(), { timeout: 120_000, intervals: [3_000] })
-      .toContain(">1</span> loops closed since");
+      .toContain(">7</span> loops closed since");
     const res = await request.get("/");
     expect(res.status()).toBe(200);
+  });
+});
+
+test.describe("strip-from-the-real-server", () => {
+  test("the unmocked strip shows min(5, loopClosed) rows, older ones with steps added later", async ({ page, request }) => {
+    test.setTimeout(180_000);
+    // The API read is cached for about a minute: wait until it holds the seeded loops. `request` is not intercepted by page routes.
+    await expect
+      .poll(async () => ((await (await request.get("/api/v1/public/fixes?loop=closed&limit=5")).json()) as { loopClosed: number }).loopClosed, { timeout: 150_000, intervals: [3_000] })
+      .toBe(7);
+    const { loopClosed } = (await (await request.get("/api/v1/public/fixes?loop=closed&limit=5")).json()) as { loopClosed: number };
+    await page.goto("/", { waitUntil: "domcontentloaded" });
+    await expect(page.locator('ol[aria-label="Newest closed loops"] > li:visible')).toHaveCount(Math.min(5, loopClosed), { timeout: 30_000 });
+    // Every older fix with its steps added later shows its steps in the full list.
+    await page.getByRole("button", { name: "List every fix" }).click();
+    await expect(page.locator("#live-fixes ol#fix-list .fix-agent")).toHaveCount(2, { timeout: 30_000 });
   });
 });
 
@@ -91,8 +119,9 @@ test("the strip shows five closed-loop rows and hides the rest behind List every
   const visible = page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-row");
   await expect(visible).toHaveCount(5);
   await expect(page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-agent")).toHaveCount(5);
-  expect(await page.locator("header a[href='#live-fixes']").innerText()).toContain("8");
-  expect(await page.locator("#fixes-h").innerText()).toContain("8");
+  // The server's own count (the seeded database) shows first; wait for the mocked feed's 8.
+  await expect(page.locator("header a[href='#live-fixes']")).toContainText("8");
+  await expect(page.locator("#fixes-h")).toContainText("8");
   await page.getByRole("button", { name: "List every fix" }).click();
   await expect(page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-row")).toHaveCount(FIXES.length);
 });

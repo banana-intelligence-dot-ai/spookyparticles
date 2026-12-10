@@ -1,7 +1,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vitest";
-import { closedLoopCount, feedSummary, LiveCountView, LiveFixesView, mergeFixes, STRIP_ROWS, stripRows, took, type Feed, type PublicFix } from "./live-fixes";
+import { describe, expect, it, vi } from "vitest";
+import { closedLoopCount, feedSummary, LiveCountView, LiveFixesView, loadFeed, mergeFixes, readSharedFeed, STRIP_ROWS, stripRows, took, type Feed, type PublicFix } from "./live-fixes";
 
 describe("the fix strip", () => {
   it("merges pages without duplicates, newest first", () => {
@@ -143,5 +143,38 @@ describe("the example when there is no feed", () => {
     expect(html).toContain("9m 48s");
     expect(html).not.toContain("loops closed");
     expect(renderToStaticMarkup(createElement(LiveCountView, { feed: null }))).toBe("");
+  });
+});
+
+describe("the strip comes from the closed-loop read, not the paged list", () => {
+  it("renders five rows when the paged list's older rows carry no flags", () => {
+    const seed = Array.from({ length: 5 }, (_, i) => row(i + 1, "both"));
+    const older = Array.from({ length: 20 }, (_, i) => row(40 + i, "neither"));
+    const all = mergeFixes(older);
+    // The paged list holds only unflagged older rows; the strip is the server's closed-loop read.
+    const html = renderToStaticMarkup(createElement(LiveFixesView, { ...state(feedOf(all, 22), older), strip: seed }));
+    const [shown] = html.split('id="fix-list"');
+    expect(shown.match(/class="fix-row"/g)).toHaveLength(5);
+    expect(stripNumber(html)).toBe("22");
+  });
+});
+
+describe("the count after paging finishes", () => {
+  it("stays the closed-loop read's number, not the unfiltered page's", async () => {
+    const closedRows = Array.from({ length: 5 }, (_, i) => row(i + 1, "both"));
+    const older = Array.from({ length: 20 }, (_, i) => row(40 + i, "neither"));
+    const closedFeed = { ...feedOf(closedRows, 22), fixed: 25 };
+    const pagedFeed = { ...feedOf(older, 3), fixed: 25 };
+    vi.stubGlobal("fetch", async (url: string) => ({ ok: true, json: async () => (url.includes("loop=closed") ? closedFeed : pagedFeed) }));
+    try {
+      await loadFeed();
+    } finally {
+      vi.unstubAllGlobals();
+    }
+    const shared = readSharedFeed();
+    expect(shared.complete).toBe(true);
+    expect(shared.feed?.loopClosed).toBe(22);
+    expect(closedLoopCount(shared.feed, shared.all)).toBe(22);
+    expect(shared.strip).toHaveLength(5);
   });
 });

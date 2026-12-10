@@ -15,6 +15,8 @@ import { fixedAfterAlert, medianFixMinutes } from "./fix-stats";
 export const FEED_ON = "public_feed.on";
 export const FEED_OFF = "public_feed.off";
 export const PUBLIC_FIX = "public_feed.fix";
+/** Add-only: a stored fix that gained its agent or checked step later. Same shape as PUBLIC_FIX; flags only turn on. */
+export const PUBLIC_FIX_FLAGS = "public_feed.fix_flags";
 const DEFAULT_LIMIT = 25;
 const MAX_LIMIT = 50;
 /** Accounts recomputed live per uncached first-page request; stored rows cover everyone. */
@@ -85,7 +87,11 @@ export function mergeStored(users: string[], stored: AccountFix[], fresh: Accoun
   const allowed = new Set(users);
   const rows = new Map(users.map((userId) => [userId, new Map<string, FixDetails>()]));
   for (const { userId, fix } of [...stored, ...fresh]) {
-    if (allowed.has(userId)) rows.get(userId)?.set(fixKey(fix), fix);
+    const mine = rows.get(userId);
+    if (!allowed.has(userId) || !mine) continue;
+    // A step once on record stays on: a later row without it never turns it off.
+    const prev = mine.get(fixKey(fix));
+    mine.set(fixKey(fix), prev ? { ...fix, ...(prev.agent || fix.agent ? { agent: true as const } : {}), ...(prev.checked || fix.checked ? { checked: true as const } : {}) } : fix);
   }
   return users.map((userId) => [...(rows.get(userId)?.values() ?? [])].map((fix) => ({ id: publicFixId(userId, fix), ...fix })));
 }
@@ -185,9 +191,9 @@ export async function publicFeed(opts: FeedOpts = {}): Promise<PublicFeed> {
   const db = getDb();
   const storedRows = users.length
     ? await db
-        .select({ id: schema.events.id, userId: schema.events.userId, properties: schema.events.properties })
+        .select({ id: schema.events.id, name: schema.events.name, userId: schema.events.userId, properties: schema.events.properties })
         .from(schema.events)
-        .where(and(eq(schema.events.name, PUBLIC_FIX), inArray(schema.events.userId, users)))
+        .where(and(inArray(schema.events.name, [PUBLIC_FIX, PUBLIC_FIX_FLAGS]), inArray(schema.events.userId, users)))
         .catch((err) => {
           console.error("[public-feed] could not read stored fixes", (err as Error).message);
           return [];
@@ -196,16 +202,23 @@ export async function publicFeed(opts: FeedOpts = {}): Promise<PublicFeed> {
   const fresh = live.flatMap((userId, i) => lists[i].map((fix) => ({ userId, fix })));
 
   try {
-    const known = new Map<string, Set<string>>();
+    // What each stored fix already has on record: its own row, and any flags rows added since.
+    const known = new Map<string, { stored: boolean; agent: boolean; checked: boolean }>();
     for (const row of storedRows) {
       if (!row.userId || typeof row.properties.key !== "string") continue;
-      const keys = known.get(row.userId) ?? new Set<string>();
-      keys.add(row.properties.key);
-      known.set(row.userId, keys);
+      const id = `${row.userId}\0${row.properties.key}`;
+      const have = known.get(id) ?? { stored: false, agent: false, checked: false };
+      if (row.name === PUBLIC_FIX) have.stored = true;
+      if (row.properties.agent === true) have.agent = true;
+      if (row.properties.checked === true) have.checked = true;
+      known.set(id, have);
     }
-    const additions = fresh
-      .filter(({ userId, fix }) => !known.get(userId)?.has(fixKey(fix)))
-      .map(({ userId, fix }) => ({ userId, name: PUBLIC_FIX, properties: { key: fixKey(fix), ...fix } }));
+    const additions = fresh.flatMap(({ userId, fix }) => {
+      const have = known.get(`${userId}\0${fixKey(fix)}`);
+      const properties = { key: fixKey(fix), ...fix };
+      if (!have?.stored) return [{ userId, name: PUBLIC_FIX, properties }];
+      return (fix.agent && !have.agent) || (fix.checked && !have.checked) ? [{ userId, name: PUBLIC_FIX_FLAGS, properties }] : [];
+    });
     if (additions.length) await db.insert(schema.events).values(additions);
   } catch (err) {
     console.error("[public-feed] could not store fixes", (err as Error).message);

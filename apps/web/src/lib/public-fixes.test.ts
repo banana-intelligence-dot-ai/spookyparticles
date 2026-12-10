@@ -1,6 +1,41 @@
-import { describe, expect, it } from "vitest";
+import { readFileSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Catch } from "./catches";
-import { buildFeed, FEED_OFF, FEED_ON, inFeed, mergeStored, publicFixes, storedFix } from "./public-fixes";
+import { buildFeed, FEED_OFF, FEED_ON, inFeed, mergeStored, PUBLIC_FIX, PUBLIC_FIX_FLAGS, publicFeed, publicFixes, storedFix } from "./public-fixes";
+
+type Row = { id: string; name: string; userId: string | null; properties: Record<string, unknown> };
+const fake = vi.hoisted(() => ({
+  users: [] as { id: string; createdAt: Date }[],
+  events: [] as Row[],
+  inserts: [] as Row[],
+  catches: [] as unknown[],
+}));
+
+vi.mock("@/db", async () => {
+  const schema = await import("@/db/schema");
+  const getDb = () => ({
+    select: (cols: Record<string, unknown>) => ({
+      from: (table: unknown) => ({
+        orderBy: async () => (table === schema.user ? fake.users : []),
+        where: () =>
+          "properties" in cols
+            ? Promise.resolve(fake.events.filter((e) => e.name === "public_feed.fix" || e.name === "public_feed.fix_flags"))
+            : { orderBy: async () => fake.events.filter((e) => e.name.startsWith("public_feed.o")) },
+      }),
+    }),
+    insert: () => ({
+      values: async (rows: Omit<Row, "id">[]) => {
+        for (const r of rows) {
+          const row = { id: `e${fake.events.length}`, ...r };
+          fake.events.push(row);
+          fake.inserts.push(row);
+        }
+      },
+    }),
+  });
+  return { schema, getDb };
+});
+vi.mock("./catches", () => ({ catchesFor: async () => ({ catches: fake.catches }) }));
 
 const base: Catch = {
   id: "c1",
@@ -180,5 +215,92 @@ describe("inFeed", () => {
 
   it("starts new accounts on and older accounts off", () => {
     expect(inFeed([{ id: "old", createdAt: before }, { id: "new", createdAt: after }], [])).toEqual(["new"]);
+  });
+});
+
+describe("flags that arrive after a fix was stored", () => {
+  const key = (c: Catch) => {
+    const [f] = publicFixes([c]);
+    return { f, key: `${f.at}|${f.what}|${f.minutes}` };
+  };
+  // 30 fixes: 22 where an agent heard and a live check confirmed, 8 where only an agent heard.
+  const catches: Catch[] = Array.from({ length: 30 }, (_, i) => {
+    const fixedAt = new Date(Date.UTC(2026, 10, 1 + i, 10, 0)).toISOString();
+    return {
+      ...base,
+      id: `c${i}`,
+      caughtAt: new Date(Date.parse(fixedAt) - (10 + i) * 60_000).toISOString(),
+      fixedAt,
+      heardAt: fixedAt,
+      confirmedAt: i < 22 ? fixedAt : null,
+    };
+  });
+  const seed = (user: string, list: Catch[]) =>
+    list.forEach((c, i) => {
+      const { f, key: k } = key(c);
+      // Stored before the steps were on record: only a time, a kind and minutes.
+      fake.events.push({ id: `s${user}${i}`, name: PUBLIC_FIX, userId: user, properties: { key: k, at: f.at, what: f.what, minutes: f.minutes } });
+    });
+
+  beforeEach(() => {
+    fake.users = [
+      { id: "u1", createdAt: new Date("2026-12-01T00:00:00Z") },
+      { id: "off", createdAt: new Date("2026-11-01T00:00:00Z") },
+    ];
+    fake.events = [];
+    fake.inserts = [];
+    fake.catches = catches;
+    seed("u1", catches);
+  });
+
+  it("gives older pages the flags the live read found, adds each flags row once, and never rewrites a row", async () => {
+    const first = await publicFeed({ limit: 50 });
+    expect(first.fixed).toBe(30);
+    expect(first.loopClosed).toBe(22);
+    const flagRows = fake.inserts.filter((r) => r.name === PUBLIC_FIX_FLAGS);
+    expect(flagRows).toHaveLength(30);
+    expect(fake.inserts.every((r) => r.name === PUBLIC_FIX_FLAGS)).toBe(true);
+
+    const before = fake.inserts.length;
+    const older = await publicFeed({ before: "2027-01-01T00:00:00Z", limit: 50 });
+    expect(older.loopClosed).toBe(22);
+    expect(older.fixes.filter((f) => f.agent && f.checked)).toHaveLength(22);
+    expect(older.fixes.filter((f) => f.agent)).toHaveLength(30);
+    expect(fake.inserts).toHaveLength(before);
+
+    await publicFeed({ limit: 50 });
+    expect(fake.inserts).toHaveLength(before);
+    expect((await publicFeed({ loop: "closed", limit: 5 })).fixes).toHaveLength(5);
+  });
+
+  it("turns a flag on when it arrives later, then keeps it on when a later read lacks it", async () => {
+    fake.catches = catches.map((c) => ({ ...c, confirmedAt: null }));
+    expect((await publicFeed({ limit: 50 })).loopClosed).toBe(0);
+    fake.catches = catches;
+    expect((await publicFeed({ limit: 50 })).loopClosed).toBe(22);
+    fake.catches = catches.map((c) => ({ ...c, confirmedAt: null }));
+    expect((await publicFeed({ limit: 50 })).loopClosed).toBe(22);
+    expect((await publicFeed({ before: "2027-01-01T00:00:00Z", limit: 50 })).loopClosed).toBe(22);
+  });
+
+  it("never shows an opted-out account's rows, stored or flagged", async () => {
+    seed("off", catches);
+    fake.events.push(...catches.slice(0, 5).map((c, i) => ({ id: `f${i}`, name: PUBLIC_FIX_FLAGS, userId: "off", properties: { ...key(c).f, key: key(c).key, agent: true, checked: true } })));
+    const feed = await publicFeed({ limit: 50 });
+    expect(feed.fixed).toBe(30);
+    expect(feed.loopClosed).toBe(22);
+  });
+
+  it("is add-only: no update or delete in the feed code", () => {
+    const src = readFileSync(new URL("./public-fixes.ts", import.meta.url), "utf8");
+    expect(src).not.toMatch(/\.(update|delete)\(\s*schema/);
+  });
+
+  it("merges flags rows onto a stored fix and never turns a step off", () => {
+    const d = { at: "2026-11-14T10:00:00.000Z", what: "Deploy failed", minutes: 10 };
+    const on = mergeStored(["a"], [{ userId: "a", fix: d }, { userId: "a", fix: { ...d, agent: true, checked: true } }], []);
+    expect(on[0][0]).toMatchObject({ agent: true, checked: true });
+    const kept = mergeStored(["a"], [{ userId: "a", fix: { ...d, agent: true, checked: true } }], [{ userId: "a", fix: d }]);
+    expect(kept[0][0]).toMatchObject({ agent: true, checked: true });
   });
 });

@@ -41,22 +41,26 @@ export function mergeFixes(...lists: PublicFix[][]): PublicFix[] {
 type Shared = {
   feed: Feed | null;
   all: PublicFix[];
+  /** The newest closed loops, from the server's own closed-loop query. The paged list never builds it. */
+  strip: PublicFix[];
   complete: boolean;
   loading: boolean;
   failed: boolean;
   subs: Set<() => void>;
   timer: ReturnType<typeof setInterval> | null;
 };
-let shared: Shared = { feed: null, all: [], complete: false, loading: false, failed: false, subs: new Set(), timer: null };
+let shared: Shared = { feed: null, all: [], strip: [], complete: false, loading: false, failed: false, subs: new Set(), timer: null };
+/** Test hook: the shared feed state as it stands. */
+export const readSharedFeed = () => shared;
 const emit = () => shared.subs.forEach((s) => s());
 
 type Cursor = { at: string; id: string };
 
-async function page(before?: Cursor): Promise<Feed | null> {
+async function page(before?: Cursor, loop?: "closed"): Promise<Feed | null> {
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
   try {
-    const q = new URLSearchParams({ limit: String(PAGE) });
+    const q = new URLSearchParams(loop ? { loop, limit: String(STRIP_ROWS) } : { limit: String(PAGE) });
     if (before) {
       q.set("before", before.at);
       q.set("beforeId", before.id);
@@ -70,7 +74,8 @@ async function page(before?: Cursor): Promise<Feed | null> {
   }
 }
 
-async function load() {
+/** Reads the closed-loop strip and count, then pages the full list. Exported for tests. */
+export async function loadFeed() {
   if (shared.loading) return;
   shared.loading = true;
   shared.failed = false;
@@ -78,14 +83,26 @@ async function load() {
   let feed: Feed | null = null;
   let rows: PublicFix[] = [];
   let before: Cursor | undefined;
+  let closed: Feed | null = null;
   try {
+    // The strip and the count come from the server's closed-loop query. A failed read keeps what is shown.
+    closed = await page(undefined, "closed");
+    if (closed) {
+      shared.strip = stripRows(closed.fixes);
+      if (!shared.complete) {
+        shared.feed = closed;
+        shared.all = mergeFixes(shared.all, shared.strip);
+      }
+      emit();
+    }
     while (true) {
       const next = await page(before);
       if (!next) break;
       feed ??= next;
       rows = mergeFixes(rows, next.fixes);
       if (!next.more) {
-        shared.feed = feed;
+        // The count stays the closed-loop read's; the paged list only supplies the rows.
+        shared.feed = closed ?? feed;
         shared.all = rows;
         shared.complete = true;
         shared.failed = false;
@@ -108,14 +125,14 @@ async function load() {
  * The shared feed. `seed` is the server's own read (the newest closed loops and the totals), rendered in the first
  * HTML; it stands in until the client's full read lands, and a failed refresh never replaces it with an error.
  */
-function useFeed(seed: Feed | null = null): { feed: Feed | null; all: PublicFix[]; complete: boolean; updating: boolean; loading: boolean; failed: boolean } {
+function useFeed(seed: Feed | null = null): { feed: Feed | null; all: PublicFix[]; strip: PublicFix[]; complete: boolean; updating: boolean; loading: boolean; failed: boolean } {
   const [, bump] = useState(0);
   useEffect(() => {
     const sub = () => bump((n) => n + 1);
     shared.subs.add(sub);
     if (!shared.timer) {
-      void load();
-      shared.timer = setInterval(() => void load(), REFRESH_MS);
+      void loadFeed();
+      shared.timer = setInterval(() => void loadFeed(), REFRESH_MS);
     }
     return () => {
       shared.subs.delete(sub);
@@ -125,8 +142,8 @@ function useFeed(seed: Feed | null = null): { feed: Feed | null; all: PublicFix[
       }
     };
   }, []);
-  if (!shared.feed && seed) return { feed: seed, all: seed.fixes, complete: true, updating: false, loading: false, failed: false };
-  return { feed: shared.feed, all: shared.all, complete: shared.complete, updating: shared.loading || shared.failed, loading: shared.loading, failed: shared.failed };
+  if (!shared.feed && seed) return { feed: seed, all: seed.fixes, strip: stripRows(seed.fixes), complete: true, updating: false, loading: false, failed: false };
+  return { feed: shared.feed, all: shared.all, strip: shared.strip.length ? shared.strip : stripRows(shared.all), complete: shared.complete, updating: shared.loading || shared.failed, loading: shared.loading, failed: shared.failed };
 }
 
 export function took(minutes: number): string {
@@ -240,17 +257,17 @@ const EXAMPLE_TOOK = elapsed(EXAMPLE_SECONDS);
 const INCIDENT_ISO = new Date(`${INCIDENT.date} UTC`).toISOString();
 const INCIDENT_DATE = shortDate(INCIDENT_ISO);
 
-export type LiveFixesState = { feed: Feed | null; all: PublicFix[]; complete: boolean; updating: boolean; loading: boolean; failed: boolean };
+export type LiveFixesState = { feed: Feed | null; all: PublicFix[]; strip?: PublicFix[]; complete: boolean; updating: boolean; loading: boolean; failed: boolean };
 
 /**
  * Section two: the fixes that closed the loop (an agent got it, Spooky checked it live), newest five.
  * Every other fix sits behind "List every fix". With none closed yet it says so calmly, with no number.
  */
-export function LiveFixesView({ feed, all, complete, updating, loading, failed }: LiveFixesState) {
+export function LiveFixesView({ feed, all, strip, complete, updating, loading, failed }: LiveFixesState) {
   const [listOpen, setListOpen] = useState(false);
   const closed = closedLoopCount(feed, all);
   const hasLoop = Boolean(feed && closed > 0);
-  const top = stripRows(all);
+  const top = strip ?? stripRows(all);
   const shown = new Set(top.map((f) => f.id));
   const rest = all.filter((f) => !shown.has(f.id));
 
