@@ -12,3 +12,9 @@ it("llms.txt tool counts equal the MCP registry", () => {
   expect(numberAfter(text, "write keys get")).toBe(mcpWriteTools().length);
   expect(numberAfter(text, "full control keys get")).toBe(mcpFullTools().length);
 });
+
+it("llms.txt says Spooky acts within the rules set in the repo, not that it ships where rules allow", () => {
+  const text = norm(readFileSync(path.join(process.cwd(), "src/app/llms.txt/route.ts"), "utf8"));
+  expect(text).toContain("spooky acts within the rules set in your repo: the workflow and branch rules you set up.");
+  expect(text).not.toContain("ships it only where");
+});

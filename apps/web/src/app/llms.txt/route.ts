@@ -18,9 +18,9 @@ The same fixes come as an RSS 2.0 feed at \`/fixes.xml\`: the latest 50, anonymi
 
 ## Start
 - Sign in with GitHub, Vercel or Google, in that order on the sign-in page. Signing in doesn't connect anything: connecting Vercel or installing the GitHub App is a separate step the person clicks.
-- Connect Vercel through its integration or with a pasted read token. Connect GitHub through the Spooky GitHub App. It reads repos, deploys and Actions runs; its one write is starting the fix workflow in repos where you added it.
+- Connect Vercel through its integration or with a pasted read token. Connect GitHub through the Spooky GitHub App. It reads repos, deploys and Actions runs; its one write permission starts workflows in repos where you add them: the fix workflow, and a backup workflow if you set one up.
 - The Vercel integration uses Vercel's read scopes and lets you choose projects. It lists schedules but cannot watch their runs alone.
-- Vercel cannot make a pasted token read-only. Spooky Particles enforces read-only access in code with GET requests and one read-only request history query.
+- Vercel access tokens have no read-only scope: each scope can read and write. Spooky Particles enforces read-only access in code with GET requests and one read-only request history query.
 
 ## What it does today
 - Schedules: lists every Vercel cron job and schedule, with path and timing. A read token watches runs without a code change. Missed runs and error responses trigger alerts. Recovery triggers another alert. Add one check-in line to watch through the integration alone.
@@ -28,7 +28,7 @@ The same fixes come as an RSS 2.0 feed at \`/fixes.xml\`: the latest 50, anonymi
 - Alerts reach a phone through ntfy or email, routed per project, plus a daily digest.
 - Agent inbox: open problems reach Claude Code sessions at start, with the build log line or job note. Any agent can ask through /api/v1/incidents or MCP.
 - Outcome checks (new): Spooky reads a public JSON URL on a schedule and judges the answer, for example 'date is today, sentCount at least 1'.
-- Automate fixes: a failed deploy or a missed scheduled job starts a GitHub workflow in your repo, where your own coding agent gets the cause and opens a fix as a pull request, or ships it only where the repo's own rules allow. Spooky never merges. Guide at /automate-fixes.
+- Automate fixes: a failed deploy or a missed scheduled job starts a GitHub workflow in your repo, where your own coding agent gets the cause and opens a fix as a pull request. Spooky acts within the rules set in your repo: the workflow and branch rules you set up. Spooky never merges. Guide at /automate-fixes.
 - Failed deploys: alerts name the cause from a build log line for Vercel and GitHub Actions.
 - Expirations: the Check page, /api/v1/expirations and MCP list_expirations show published Vercel Node.js runtime deprecations and registration dates Vercel returns for its domains. Domains registered elsewhere have an unknown date. Alerts go out at 30, 7 and 1 days before a known date; auto-renewing domains start at 7 days.
 - Did my push go live: /api/v1/push-check and MCP did_my_push_land say whether a commit is live in production and, given expectText, whether the production page answers 200 and shows that text.
@@ -39,7 +39,7 @@ The same fixes come as an RSS 2.0 feed at \`/fixes.xml\`: the latest 50, anonymi
 - Optional Gmail: a read-only inbox for bills and renewals, by request. Google has not finished verifying the app. Spend appears as a column, not a reason to connect.
 
 ## Security
-- Reads by default. Its one write is starting the fix workflow on GitHub, in repos where you added it. It never deletes resources in connected accounts.
+- Reads by default. Its one write permission starts workflows on GitHub, in repos where you add them: the fix workflow, and a backup workflow if you set one up. It never deletes resources in connected accounts.
 - Access is recorded in an audit log. Environment variable values are never stored.
 
 ## Pages
@@ -81,6 +81,7 @@ The same fixes come as an RSS 2.0 feed at \`/fixes.xml\`: the latest 50, anonymi
 - [Pause scheduled jobs during a demo](https://spookyparticles.com/pause-jobs-during-demo): set a quiet window before a demo or a call, and every agent and job that checks Spooky Particles holds heavy work until it ends
 - [Stop two coding agents fixing the same bug](https://spookyparticles.com/claim-a-break-before-fixing): claim a break before fixing so open_items shows who has it, then ask Spooky to confirm the fix
 - [Alert when a cron job's number crosses a limit](https://spookyparticles.com/alert-on-job-value): send a number with each check-in, then use a cap, daily threshold, or milestone
+- [How to get your coding agent to fix production failures](https://spookyparticles.com/setup-md): paste "Fetch and follow https://spookyparticles.com/setup.md" into Claude Code or Codex. You approve a sign-in code on screen and click the connection links, so the agent never holds an OAuth token. From then on it asks Spooky what is broken (whats_broken), claims a break (claim_break) and writes the fix as a pull request. Spooky never changes your code itself.
 - [What is a setup.md file for AI agents?](https://spookyparticles.com/setup-md): let an AI agent set up a tool while the person handles sign-in and connection links
 - [Vercel monitoring MCP server](https://spookyparticles.com/vercel-monitoring-mcp): connect an agent to ask what is broken, check pushes, and inspect Vercel projects and scheduled jobs
 - [Vercel "Module not found" error and fix](https://spookyparticles.com/vercel-module-not-found): check file name capitals, a missing package and the relative path, then redeploy

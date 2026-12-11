@@ -77,7 +77,7 @@ an agent can try spooky with no key at /api/v1/demo and mcp /api/mcp/demo, befor
 get /api/v1/public/fixes returns real, anonymized data with no key: fixes spooky confirmed across accounts that left the public feed on. || get /api/v1/public/fixes returns real, anonymized data with no key: fixes spooky confirmed across accounts that left the public feed on.
 connect vercel through its integration or with a pasted read token. || connect vercel through its integration or with a pasted read token.
 connect github through the spooky github app. || connect github through the spooky github app.
-it reads repos, deploys and actions runs; its one write is starting the fix workflow in repos where you added it. || it reads repos, deploys and actions runs; its one write is starting the fix workflow in repos where you added it.
+it reads repos, deploys and actions runs; its one write permission starts workflows in repos where you add them: the fix workflow, and a backup workflow if you set one up. || it reads repos, deploys and actions runs; its one write permission starts workflows in repos where you add them: the fix workflow, and a backup workflow if you set one up.
 guide at /automate-fixes. || guide at /automate-fixes.
 coding agents: read keys can look at account data. || coding agents: read keys can look at account data.
 write keys can change and remove spooky records, including jobs, expirations, alert channels, findings and connections. || write keys can change and remove spooky records, including jobs, expirations, alert channels, findings and connections.
@@ -122,3 +122,9 @@ spooky's watcher runs every 5 minutes. || spooky's watcher runs every 5 minutes 
 spooky particles enforces read-only access in code with get requests and one read-only request history query. || enforces read-only access in code with get requests and one read-only request history query || trust: lib/claims-proofs#vercelWriteViolations
 responses may be cached for up to 6 minutes. || responses may be cached for up to 6 minutes || source: lib/public-fixes-cache#publicFixesMaxCacheMinutes after "up to"
 optional gmail: a read-only inbox for bills and renewals, by request. || optional gmail: a read-only inbox for bills and renewals, by request || trust: lib/claims-proofs#gmailReadOnlyViolations
+# B22f: the CEO's decisions on the four Unbacked sentences (D44: factual correction to match code).
+the rules for using spooky particles: reads only, except starting the fix workflow and the backup workflow you set up, your data, and our liability. || reads only, except starting the fix workflow and the backup workflow you set up || trust: lib/claims-proofs#readsOnlyExceptViolations
+automate fixes: a failed deploy or a missed scheduled job starts a github workflow in your repo, where your own coding agent gets the cause and opens a fix as a pull request. || fixes run as a github workflow in your repo
+spooky acts within the rules set in your repo: the workflow and branch rules you set up. || fixes run as a github workflow in your repo
+by default, feedback goes to the private repo banana-intelligence-dot-ai/spooky-particles (the maker_repo default in the code). || by default, feedback goes to the private repo banana-intelligence-dot-ai/spooky-particles || trust: lib/claims-proofs#makerRepoViolations
+vercel access tokens have no read-only scope: each scope can read and write. || vercel access tokens have no read-only scope: each scope can read and write

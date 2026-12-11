@@ -1,0 +1,27 @@
+# Heavy-job rules for CI (.github/workflows/tests.yml, job "changes").
+# One extended regex per line, matched against each changed file path. If any changed file matches,
+# the heavy jobs (e2e-new-user) run. If none match, they are skipped (a skipped job reports as passing).
+# Always run, whatever this file says (hard-coded in the workflow): anything under .github/, and any
+# change the diff cannot be computed for.
+# The workflow reads THIS file from the base branch (git show origin/<base>:.github/ci-skip-rules.txt),
+# never from the PR, so a PR cannot widen its own skips. It never skips the trust gates: `test` (types,
+# unit tests, claims and rule checks) and `guard` always run in full on every non-draft PR.
+# Sign-in code, plus the files that decide how the e2e builds and runs.
+^apps/web/src/lib/auth
+^apps/web/src/app/api/auth/
+^apps/web/src/app/sign-in
+^apps/web/src/app/app/setup
+^apps/web/src/instrumentation
+^apps/web/src/proxy\.ts
+^apps/web/src/db/
+^apps/web/src/app/app/(layout|page|onboarding|now-view)\.tsx
+^apps/web/src/lib/analytics/
+^apps/web/src/lib/setup-status\.ts
+^apps/web/e2e/
+^apps/web/playwright\.config\.ts
+^apps/web/package\.json
+^apps/web/drizzle/
+^apps/web/next\.config\.ts
+^package\.json
+^package-lock\.json
+^packages/

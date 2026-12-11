@@ -45,7 +45,7 @@ Statements the live site already makes, worded as on the site. New claims are no
 - GET /api/v1/public/fixes returns real, anonymized data with no key: fixes Spooky confirmed across accounts that left the public feed on.
 - Connect Vercel through its integration or with a pasted read token.
 - Connect GitHub through the Spooky GitHub App.
-- It reads repos, deploys and Actions runs; its one write is starting the fix workflow in repos where you added it.
+- It reads repos, deploys and Actions runs; its one write permission starts workflows in repos where you add them: the fix workflow, and a backup workflow if you set one up.
 - Guide at /automate-fixes.
 - Coding agents: Read keys can look at account data.
 - Write keys can change and remove Spooky records, including jobs, expirations, alert channels, findings and connections.
@@ -91,3 +91,16 @@ Each line has a source in claims/claims.txt; claims-sources.test.ts checks the l
 - Spooky Particles enforces read-only access in code with GET requests and one read-only request history query.
 - Responses may be cached for up to 6 minutes.
 - Optional Gmail: a read-only inbox for bills and renewals, by request.
+
+## Tied to the code (B22f, D44: factual correction to match code)
+
+- Spooky Particles reads only, except starting the fix workflow and the backup workflow you set up. For a pasted Vercel token that is GET requests and one read-only request history query (the Vercel check above). The two named exceptions are the fix workflow, started in lib/pager.ts, and the backup workflow, started in lib/fallback.ts: each a POST to GitHub's workflow dispatch endpoint through your own GitHub installation. The proof asserts those two are the only modules that start a workflow in a user's repo; feedback goes to Spooky's own repo (MAKER_REPO).
+- Fixes run as a GitHub workflow in your repo, so Spooky acts within the rules set in your repo: the workflow and branch rules you set up.
+- By default, feedback goes to the private repo banana-intelligence-dot-ai/spooky-particles. That is the MAKER_REPO default in src/lib/forum/pr.ts, read from SPOOKY_MAKER_REPO when it is set, so the repo can be changed by configuration. The repo's visibility was read with `gh repo view` on 2026-12-10: PRIVATE. Nothing promises who can read a repo a deployment points it at.
+
+## Outside sources (B22f)
+
+Checked weekly by .github/workflows/claims-outside-sources.yml: the page is fetched and the quoted phrase must still be on it.
+
+- Vercel access tokens have no read-only scope: each scope can read and write. (outside source: https://vercel.com/docs/accounts/access-tokens; checked: 2026-12-10; phrase: "The token can read and write")
+- Vercel access tokens have no read-only scope: each scope can read and write. (outside source: https://vercel.com/docs/accounts/access-tokens; checked: 2026-12-10; phrase: "The token can only read and write")

@@ -82,3 +82,40 @@ export async function gmailReadOnlyViolations(): Promise<string[]> {
   }
   return out;
 }
+
+/**
+ * Violations of "reads only, except starting the fix workflow and the backup workflow you set up" (the terms description):
+ * the Vercel read-only proof holds; the one non-GET fetch in github-dispatch.ts is the workflow dispatch POST; and the set
+ * of modules that call dispatchWorkflow (or name the dispatches endpoint) is EXACTLY lib/pager.ts (the fix job) and
+ * lib/fallback.ts (the backup), plus forum/pr.ts, which may only target MAKER_REPO. A third caller fails the claim.
+ */
+export const USER_REPO_DISPATCHERS = ["lib/fallback.ts", "lib/pager.ts"];
+/** Starts the feedback workflow in Spooky's own repo (MAKER_REPO), never a user's repo. */
+const MAKER_DISPATCHER = "lib/forum/pr.ts";
+
+export function readsOnlyExceptViolations(): string[] {
+  const out = vercelWriteViolations();
+  const dispatch = read("lib/github-dispatch.ts");
+  const writes = dispatch.match(/method:\s*"(POST|PUT|PATCH|DELETE)"/g) ?? [];
+  if (writes.length !== 1 || writes[0] !== 'method: "POST"') out.push(`github-dispatch.ts has ${writes.length} write method(s), expected one POST`);
+  if (!/\/actions\/workflows\/[^`]*\/dispatches`,\s*\{[^}]*method:\s*"POST"/.test(dispatch)) out.push("github-dispatch.ts POST is not the workflow dispatch");
+  const callers: string[] = [];
+  for (const f of sourceFiles()) {
+    if (f === "lib/github-dispatch.ts" || f === "lib/claims-proofs.ts" || f.startsWith("lib/test/")) continue;
+    if (/\bdispatchWorkflow\(|\/dispatches\b/.test(read(f))) callers.push(f);
+  }
+  const user = callers.filter((f) => f !== MAKER_DISPATCHER).sort();
+  if (user.join(",") !== USER_REPO_DISPATCHERS.join(",")) out.push(`modules that start a workflow are [${user.join(", ")}], expected exactly [${USER_REPO_DISPATCHERS.join(", ")}]`);
+  if (callers.includes(MAKER_DISPATCHER) && !/dispatchWorkflow\(makerId, MAKER_REPO,/.test(read(MAKER_DISPATCHER))) out.push("forum/pr.ts starts a workflow somewhere other than MAKER_REPO");
+  return out;
+}
+
+/** Violations of "feedback goes by default to banana-intelligence-dot-ai/spooky-particles, changeable by configuration": the MAKER_REPO default in forum/pr.ts. */
+export function makerRepoViolations(): string[] {
+  const out: string[] = [];
+  const line = read("lib/forum/pr.ts").split("\n").find((l) => /^export const MAKER_REPO\b/.test(l)) ?? "";
+  if (!line) out.push("forum/pr.ts has no exported MAKER_REPO");
+  if (!line.includes('|| "banana-intelligence-dot-ai/spooky-particles"')) out.push(`MAKER_REPO default is not banana-intelligence-dot-ai/spooky-particles: ${line.trim().slice(0, 120)}`);
+  if (!line.includes("process.env.SPOOKY_MAKER_REPO")) out.push("MAKER_REPO is not read from SPOOKY_MAKER_REPO (it cannot be changed by configuration)");
+  return out;
+}

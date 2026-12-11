@@ -62,7 +62,7 @@ Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-
    It prints a code and a link, and opens the link in their browser on a Mac. If no browser opens (Linux, ssh), send them the printed link. The code lasts 10 minutes; if it expires, run \`start\` again for a new one. Tell your human the code and ask them to:
    1. Sign in with **Continue with Vercel** if asked.
    2. Check the code matches, then click **Approve**. The key it makes is read-only, belongs to this computer, is saved in the macOS Keychain (elsewhere, a file only they can read), and can be revoked on the Agents page.
-   3. On the same page, click **Install on GitHub** and choose the repositories (all is fine; it reads metadata, deployments and Actions runs, and its one write is starting the fix workflow once you add it).
+   3. On the same page, click **Install on GitHub** and choose the repositories (all is fine; it reads metadata, deployments and Actions runs, and its one write permission starts workflows once you add them: the fix workflow, and a backup workflow if you set one up).
    4. Click **Connect Vercel**. **Install on Vercel** is one click with Vercel-set read scopes. Pasting a token instead also watches schedules with no code change, because Vercel's integration scopes do not include request history yet. Either works; they can add the other later. You stay out of that page.
 
    Never ask for a token in chat and never accept one if offered; the human pastes it on that page and nobody else sees it. A pasted Vercel token cannot be made read-only by Vercel, so read-only is enforced in Spooky Particles' code: it sends GET requests, plus one read-only query of request history that shows whether each schedule ran. Say that if they ask.

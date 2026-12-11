@@ -56,7 +56,7 @@ If a scheduled job is still failing 15 minutes later, Spooky alerts your people 
 
 ## What does Spooky never do?
 
-- Spooky never merges a pull request and never deletes anything in your accounts. Its one action in your repos is starting the fix workflow.
+- Spooky never merges a pull request and never deletes anything in your accounts. Its one action in your repos is starting workflows: the fix workflow, and a backup workflow if you set one up.
 - It never changes DNS, billing or provider settings.
 - It never stores the values of your environment variables.
 - Every change made through Spooky is kept in an audit log.

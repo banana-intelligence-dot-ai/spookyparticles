@@ -4,7 +4,7 @@ Last updated: 9 December 2026
 
 ## Summary
 
-Spooky Particles (spookyparticles.com) is run by Banana Intelligence LLC. It builds a map of your projects, domains, subscriptions and hosting accounts. It reads Vercel projects, deployments, domains and schedules, and GitHub repositories, deployments and Actions runs. Gmail is optional, by request, for bills and renewals. It reads only what it needs to find bills and project facts. Its one change is starting the fix workflow on GitHub, in repositories where you add it. It never deletes anything of yours. We do not sell your data, show ads, or train general AI models on it. No person at Banana Intelligence reads your mail unless you ask us to, one message at a time. You can export everything or delete your account whenever you want.
+Spooky Particles (spookyparticles.com) is run by Banana Intelligence LLC. It builds a map of your projects, domains, subscriptions and hosting accounts. It reads Vercel projects, deployments, domains and schedules, and GitHub repositories, deployments and Actions runs. Gmail is optional, by request, for bills and renewals. It reads just what it needs to find bills and project facts. Its one change is starting workflows on GitHub, in repositories where you add them: the fix workflow, and a backup workflow if you set one up. It never deletes anything of yours. We do not sell your data, show ads, or train general AI models on it. No person at Banana Intelligence reads your mail unless you ask us to, one message at a time. You can export everything or delete your account whenever you want.
 
 ## 1. Who we are
 
@@ -143,7 +143,7 @@ We do **not** use third-party advertising trackers. We do **not** record session
 
 - Encryption in transit and at rest.
 - Connection tokens are encrypted. The Vercel integration uses Vercel's read scopes; for pasted Vercel tokens, our software enforces read-only access.
-- Read-only by default. The one write is starting the fix workflow on GitHub, in repositories where you add it. We never delete anything of yours.
+- Read-only by default. The one write permission starts workflows on GitHub, in repositories where you add them: the fix workflow, and a backup workflow if you set one up. We never delete anything of yours.
 - In later releases that can change things in your accounts, each action needs your approval, and we follow a "never delete" rule: the product does not delete resources in your accounts.
 - Environment variable values are never stored.
 - An append-only audit log records every token read and, later, every write.

@@ -13,7 +13,7 @@ After a push, see [how to check if a Vercel deployment is live](/check-vercel-de
 Fetch and follow the instructions at https://spookyparticles.com/setup.md to set up Spooky Particles for me.
 ```
 
-3. Your agent posts links. You click them to connect Vercel and GitHub, and to approve its sign-in. Spooky reads these accounts. Its one write is on GitHub: starting the fix workflow in repos where you added it.
+3. Your agent posts links. You click them to connect Vercel and GitHub, and to approve its sign-in. Spooky reads these accounts. Its one write permission is on GitHub: it starts workflows in repos where you add them, the fix workflow and a backup workflow if you set one up.
 4. Your agent saves a key in this computer's Keychain, where it stays out of chat. You never paste a key into chat.
 
 ## What happens next

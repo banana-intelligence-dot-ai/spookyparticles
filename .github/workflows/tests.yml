@@ -2,90 +2,174 @@ name: Tests
 # Every push to master and every pull request: types, unit tests and the agent-inbox shell tests,
 # read from the commit under test. The unit-test job blocks on red since Dec 9, after B11 (#62) root-caused
 # the load flakes; e2e-new-user stays log-only until 5 green runs.
-# Docs-only changes skip the whole workflow (CI minutes). Ignored: root *.md except README.md, docs/**,
-# archive/**, content/**. Kept on purpose, because tests read them or they ship: apps/web/content/**
-# (served pages, read by tests), skills/** (skill-copy test), README.md (scan-command-docs test).
-# Branch protection is unavailable on this plan, so no required check can sit pending on a skipped run.
-# A later pattern wins, so README.md comes back after the root *.md ignore.
+# No workflow-level paths filter: `test` and `e2e-new-user` must report on every PR so a required check
+# is never left pending. `test` (types, unit tests, claims and rule checks) is a trust gate and always
+# runs in full. Only the heavy job e2e-new-user is skipped by change, from .github/ci-skip-rules.txt read
+# from the base branch. Draft PRs run nothing until ready for review.
 on:
   push:
     branches: [master]
-    paths:
-      - "**"
-      - "!*.md"
-      - "README.md"
-      - "!docs/**"
-      - "!archive/**"
-      - "!content/**"
   pull_request:
-    paths:
-      - "**"
-      - "!*.md"
-      - "README.md"
-      - "!docs/**"
-      - "!archive/**"
-      - "!content/**"
+    types: [opened, synchronize, reopened, ready_for_review]
+  workflow_dispatch:
 # A newer push to the same PR cancels the older run. Master runs are never cancelled.
 concurrency:
   # Unique per run on master, so a pending master run is never cancelled by a newer push.
-  group: tests-${{ github.event_name == 'push' && github.run_id || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event_name == 'push' && github.run_id || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 permissions:
   contents: read
+  pull-requests: read
+  actions: read
 jobs:
   test:
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 10
+    # Decides whether the heavy job runs (a separate job would bill a whole extra minute per run).
+    # Rules come from the base branch, never from the PR head. This step only reads; it never skips a step here.
+    outputs:
+      heavy: ${{ steps.dup.outputs.skip == 'true' && steps.dup.outputs.heavy || steps.paths.outputs.heavy }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
           # Full history, so the pre-review step can diff the PR against its base branch.
           fetch-depth: 0
+      # A push to master whose tree is the tree of the merged PR's head, where the LATEST run of this workflow
+      # file for that head passed, repeats that run, so it skips the work (the job still reports success).
+      # The e2e is skipped too only if that run actually ran it and it passed, or the rules never matched this PR.
+      # Any doubt, and it runs in full.
+      - name: Same tree as a passed PR run?
+        id: dup
+        if: github.event_name == 'push'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+        run: |
+          pr=$(gh api "repos/$REPO/commits/$SHA/pulls" --jq '.[0].number // empty') || exit 0
+          [ -n "$pr" ] || exit 0
+          head=$(gh api "repos/$REPO/pulls/$pr" --jq .head.sha) || exit 0
+          git fetch -q origin "refs/pull/$pr/head" || exit 0
+          [ "$(git rev-parse "$head^{tree}")" = "$(git rev-parse "$SHA^{tree}")" ] || exit 0
+          # The LATEST run of this workflow file for that head, from this repo, on a pull request, must have succeeded.
+          last=$(gh api "repos/$REPO/actions/runs?head_sha=$head&event=pull_request&per_page=100" \
+            | jq -c --arg repo "$REPO" '[.workflow_runs[] | select(.path == ".github/workflows/tests.yml" and .event == "pull_request" and .head_repository.full_name == $repo)] | sort_by(.created_at) | last // empty') || exit 0
+          [ -n "$last" ] || exit 0
+          [ "$(echo "$last" | jq -r .conclusion)" = success ] || exit 0
+          echo "skip=true" >> "$GITHUB_OUTPUT"
+          # The e2e may be skipped too only if that run ran it and it passed, or the rules never matched this PR.
+          heavy=true
+          e2e=$(gh api "repos/$REPO/actions/runs/$(echo "$last" | jq -r .id)/jobs?per_page=100" --jq '[.jobs[] | select(.name == "e2e-new-user")][0].conclusion // empty') || e2e=""
+          if [ "$e2e" = success ]; then
+            heavy=false
+          elif git show "HEAD:.github/ci-skip-rules.txt" > "$RUNNER_TEMP/rules.txt" 2>/dev/null \
+            && git diff --name-only "$(git merge-base "$SHA^" "$head")" "$head" > "$RUNNER_TEMP/changed.txt" 2>/dev/null; then
+            # grep exits 0 on a match, 1 on none, 2 or more on an error. Only 0 and 1 are answers; an error means run.
+            set +e
+            grep -vE '^[[:space:]]*(#|$)' "$RUNNER_TEMP/rules.txt" > "$RUNNER_TEMP/patterns.txt"; rc1=$?
+            grep -qE '^\.github/' "$RUNNER_TEMP/changed.txt"; rc2=$?
+            if [ -s "$RUNNER_TEMP/patterns.txt" ]; then grep -qEf "$RUNNER_TEMP/patterns.txt" "$RUNNER_TEMP/changed.txt"; rc3=$?; else rc3=2; fi
+            set -e
+            if [ "$rc1" -le 1 ] && [ "$rc2" -eq 1 ] && [ "$rc3" -eq 1 ]; then heavy=false; fi
+          fi
+          echo "heavy=$heavy" >> "$GITHUB_OUTPUT"
+          echo "Tree matches PR #$pr head $head, whose latest run passed; skipping test work. e2e needed: $heavy."
+      - name: Heavy paths changed?
+        if: steps.dup.outputs.skip != 'true'
+        id: paths
+        continue-on-error: true
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          run() { echo "$1; running heavy jobs."; echo "heavy=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          [ "$EVENT" = workflow_dispatch ] && run "Manual run"
+          if [ "$EVENT" = pull_request ]; then
+            # The FULL PR diff against the base branch, on every push to the PR, not only the newest commit.
+            RANGE="origin/$BASE_REF...HEAD"
+            git show "origin/$BASE_REF:.github/ci-skip-rules.txt" > "$RUNNER_TEMP/rules.txt" 2>/dev/null || run "No rules file on $BASE_REF"
+          else
+            RANGE="$BEFORE...HEAD"
+            git show "HEAD:.github/ci-skip-rules.txt" > "$RUNNER_TEMP/rules.txt" 2>/dev/null || run "No rules file"
+          fi
+          git diff --name-only "$RANGE" > "$RUNNER_TEMP/changed.txt" 2>/dev/null || run "Cannot diff $RANGE"
+          # grep exits 0 on a match, 1 on no match, 2 or more on an error (bad pattern, unreadable file).
+          # Only 0 and 1 are answers. Anything else means run everything.
+          set +e
+          # Any change under .github/ (workflows, rules) runs everything.
+          grep -qE '^\.github/' "$RUNNER_TEMP/changed.txt"; rc=$?
+          [ "$rc" -eq 0 ] && run ".github changed"
+          [ "$rc" -ne 1 ] && run "grep error $rc"
+          grep -vE '^[[:space:]]*(#|$)' "$RUNNER_TEMP/rules.txt" > "$RUNNER_TEMP/patterns.txt"; rc=$?
+          [ "$rc" -gt 1 ] && run "grep error $rc"
+          [ -s "$RUNNER_TEMP/patterns.txt" ] || run "Rules file is empty"
+          grep -qEf "$RUNNER_TEMP/patterns.txt" "$RUNNER_TEMP/changed.txt"; rc=$?
+          case "$rc" in
+            0) echo "Heavy paths changed; running."; echo "heavy=true" >> "$GITHUB_OUTPUT" ;;
+            1) echo "No heavy paths changed; skipping."; echo "heavy=false" >> "$GITHUB_OUTPUT" ;;
+            *) run "grep error $rc" ;;
+          esac
       - name: Pre-review (log-only)
         # Internal tooling: scripts/public-excluded.txt keeps prereview out of the public mirror, so skip where it's absent.
-        if: github.event_name == 'pull_request' && hashFiles('scripts/prereview.mjs') != ''
+        if: steps.dup.outputs.skip != 'true' && (github.event_name == 'pull_request' && hashFiles('scripts/prereview.mjs') != '')
         continue-on-error: true
         env:
           BASE_REF: ${{ github.base_ref }}
         run: bash scripts/prereview.sh "origin/$BASE_REF"
-      - uses: actions/setup-node@v4
+      - if: steps.dup.outputs.skip != 'true'
+        uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      - if: steps.dup.outputs.skip != 'true'
+        run: npm ci
       - name: Cache tier0 build
+        if: steps.dup.outputs.skip != 'true'
         id: tier0
         uses: actions/cache@v4
         with:
           path: packages/tier0/dist
           key: tier0-dist-${{ runner.os }}-${{ hashFiles('packages/tier0/src/**', 'packages/tier0/package.json', 'packages/tier0/tsconfig.json', 'package-lock.json') }}
-      - if: steps.tier0.outputs.cache-hit != 'true'
+      - if: steps.dup.outputs.skip != 'true' && (steps.tier0.outputs.cache-hit != 'true')
         run: npm run build -w packages/tier0
       - name: Types
+        if: steps.dup.outputs.skip != 'true'
         working-directory: apps/web
         run: npx next typegen && npm run -s typecheck
       - name: Unit tests
+        if: steps.dup.outputs.skip != 'true'
         run: npm test
       - name: Agent inbox shell tests
+        if: steps.dup.outputs.skip != 'true'
         run: sh scripts/agent-inbox/test.sh
       - name: Revert count script test
+        if: steps.dup.outputs.skip != 'true'
         run: sh scripts/revert-count/test.sh
       - name: Check-in Action test
+        if: steps.dup.outputs.skip != 'true'
         run: sh packages/checkin-action/test.sh
       - name: Test guard test
+        if: steps.dup.outputs.skip != 'true'
         run: sh packages/test-guard/test.sh
       - name: CI minutes estimate test
+        if: steps.dup.outputs.skip != 'true'
         run: sh scripts/ci-minutes/test.sh
       - name: Pre-review script test
-        if: hashFiles('scripts/prereview.mjs') != ''
-        run: node --test scripts/prereview.test.mjs
+        if: steps.dup.outputs.skip != 'true' && (hashFiles('scripts/prereview.mjs') != '')
+        run: node --test scripts/prereview.test.mjs scripts/claims-outside-sources.test.mjs
   # #109: a brand-new person signs in (GitHub, then Google) through Better Auth's real callback against a
   # fake OAuth server and a throwaway Postgres, and lands on the setup card. apps/web/e2e/new-user.spec.ts.
-  # Runs only when a path it covers changes, on push and pull request alike. Log-only until 5 green runs.
+  # Runs only when .github/ci-skip-rules.txt (from the base branch) matches a changed path, or .github changes. Log-only until 5 green runs.
   e2e-new-user:
+    needs: test
+    # Decided from the full PR diff against the master rules on every PR event, so later pushes still run it.
+    if: needs.test.outputs.heavy != 'false'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 12
     continue-on-error: true
     services:
       postgres:
@@ -102,43 +186,24 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Sign-in paths changed?
-        id: paths
-        env:
-          EVENT: ${{ github.event_name }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-          BEFORE: ${{ github.event.before }}
-        run: |
-          # On a push, diff against the previous master head. If that range is unknown, run.
-          if [ "$EVENT" = "pull_request" ]; then RANGE="$BASE...HEAD"; else RANGE="$BEFORE...HEAD"; fi
-          if ! git diff --name-only "$RANGE" > "$RUNNER_TEMP/changed.txt" 2>/dev/null; then
-            echo "Cannot diff $RANGE; running."; echo "run=true" >> "$GITHUB_OUTPUT"; exit 0
-          fi
-          # Sign-in code, plus the files that decide how the e2e builds and runs.
-          if grep -E '^(apps/web/(src/lib/auth|src/app/api/auth/|src/app/sign-in|src/app/app/setup|src/instrumentation|src/proxy\.ts|src/db/|src/app/app/(layout|page|onboarding|now-view)\.tsx|src/lib/analytics/|src/lib/setup-status\.ts|e2e/|playwright\.config\.ts|package\.json|drizzle/|next\.config\.ts)|package-lock\.json|\.github/workflows/tests\.yml)' "$RUNNER_TEMP/changed.txt"; then
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "No sign-in paths changed; skipping."
-            echo "run=false" >> "$GITHUB_OUTPUT"
-          fi
-      - if: steps.paths.outputs.run == 'true'
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: 24
           cache: npm
-      - if: steps.paths.outputs.run == 'true'
-        run: npm ci
-      - if: steps.paths.outputs.run == 'true'
-        name: Install Chromium
+      - run: npm ci
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Chromium
         working-directory: apps/web
         run: npx playwright install --with-deps chromium
-      - if: steps.paths.outputs.run == 'true'
-        name: Fresh-user sign-in e2e
+      - name: Fresh-user sign-in e2e
         working-directory: apps/web
         env:
           E2E_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/spooky_e2e
         run: npm run e2e -- --trace off
-      - if: always() && steps.paths.outputs.run == 'true'
+      - if: always()
         name: Upload onboarding screenshots
         uses: actions/upload-artifact@v4
         with:

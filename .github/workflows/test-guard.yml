@@ -5,15 +5,19 @@ name: Test guard
 # The workflow file itself comes from the PR, so a PR can change or delete this job. The guard flags
 # any PR that changes this file or a step that uses test-guard. That is a signal, not a lock: a PR
 # that deletes the job runs nothing, and branch protection is not available on this plan.
+# Trust gate: never skipped by change, so it always reports on every non-draft PR. No workflow-level
+# paths filter, no workflow_dispatch (the guard needs a PR base to compare against).
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 permissions:
   contents: read
 concurrency:
-  group: test-guard-${{ github.event.pull_request.number }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 jobs:
   guard:
+    if: github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 5
     continue-on-error: true

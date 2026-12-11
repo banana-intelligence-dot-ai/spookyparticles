@@ -1,4 +1,6 @@
 name: CI minutes
+# The Agent Mac meter (scripts/ci-minutes/billing-meter.py, launchd every 3 hours) is the source of truth
+# for Actions spend. This workflow cannot run once Actions is capped, and it budgets this repo, not the org money cap.
 # Daily: sum this month's billed Actions minutes for this repo and check in with Spooky.
 # Success under 80% of the 3,000 minute budget; fail at 2,400 or more, with a note like
 # "2,450 of 3,000 CI minutes used this month". The ping link is in the SPOOKY_PING_CI_MINUTES secret.

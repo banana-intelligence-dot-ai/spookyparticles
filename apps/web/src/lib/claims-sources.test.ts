@@ -28,6 +28,8 @@ function liveSentences(): string[] {
   for (const f of ["src/app/llms.txt/route.ts", "src/app/agents.md/route.ts"]) {
     out.push(...sentences(readFileSync(path.join(root, f), "utf8").replace(/^\s*- /gm, "").replace(/\\`/g, "")));
   }
+  const terms = /description: "([^"]+)"/.exec(readFileSync(path.join(root, "src/app/terms/page.tsx"), "utf8"));
+  if (terms) out.push(...sentences(terms[1]));
   return out;
 }
 
@@ -47,10 +49,10 @@ describe("source-tied claims (B22e)", () => {
   });
 
 
-  it("lists eight sourced claims: six numbers and two trust claims", () => {
+  it("lists ten sourced claims: six numbers and four trust claims", () => {
     const kinds = [...sources.values()].map((s) => s.kind);
     expect(kinds.filter((k) => k === "number")).toHaveLength(6);
-    expect(kinds.filter((k) => k === "trust")).toHaveLength(2);
+    expect(kinds.filter((k) => k === "trust")).toHaveLength(4);
   });
 
   it(`every sourced claim is on the site and equals its source (mode: ${mode})`, async () => {

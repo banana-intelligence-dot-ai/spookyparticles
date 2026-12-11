@@ -4,7 +4,7 @@ Last updated: 9 December 2026
 
 ## Summary
 
-Spooky Particles (spookyparticles.com) is a service from Banana Intelligence LLC. It maps your Vercel projects, schedules, domains and deployments, alongside GitHub repositories and Actions runs. It reads by default; its one write is starting the fix workflow on GitHub, in repositories where you add it. Optional Gmail bills and renewals can provide spend figures. It is a beta, so it is provided as-is. You must be allowed to connect each account you connect. Our liability is capped. You can stop using it and delete your data at any time. By using the Service you agree to these Terms and to our [Privacy Policy](/privacy).
+Spooky Particles (spookyparticles.com) is a service from Banana Intelligence LLC. It maps your Vercel projects, schedules, domains and deployments, alongside GitHub repositories and Actions runs. It reads by default; its writes start the fix workflow and the backup workflow on GitHub, in repositories where you add them. Optional Gmail bills and renewals can provide spend figures. It is a beta, so it is provided as-is. You must be allowed to connect each account you connect. Our liability is capped. You can stop using it and delete your data at any time. By using the Service you agree to these Terms and to our [Privacy Policy](/privacy).
 
 ## 1. Who we are and what this covers
 
@@ -25,13 +25,13 @@ Keep your sign-in secure. You sign in with GitHub, Vercel or Google. You are res
 In this release the Service:
 
 - optionally reads Gmail for bills and renewals, by request only, with the read-only scope
-- reads repository metadata, deployments and Actions runs on GitHub repositories you pick, through a GitHub App; its one write permission starts the fix workflow, only in repositories where you add that workflow
+- reads repository metadata, deployments and Actions runs on GitHub repositories you pick, through a GitHub App; its one write permission starts workflows in repositories where you add them: the fix workflow, and a backup workflow if you set one up
 - reads Vercel projects, deployments, domains and schedules through an integration with Vercel's read scopes on projects you pick, or through an access token you paste; for a pasted token, our software enforces read-only access through GET requests and one read-only request history query
 - records check-ins from scheduled jobs you or your agent create, and sends alerts by email or to an ntfy topic, Slack webhook or Microsoft Teams webhook you add
 - builds an inventory, a cost ledger and findings, and shows a result card
 - serves data to your coding agents through an API and MCP endpoint, with keys that can read, or read and report back on findings
 
-Its one change to your accounts is starting the fix workflow on GitHub, in repositories where you add it. It never deletes anything of yours. Later releases may add actions. Each action will need your approval, one action at a time, and these Terms will apply to them.
+Its changes to your accounts are starting the fix workflow and the backup workflow on GitHub, in repositories where you add them. It never deletes anything of yours. Later releases may add actions. Each action will need your approval, one action at a time, and these Terms will apply to them.
 
 The Service is in beta. Features can change, break or be removed. Access may be limited by invitation.
 
@@ -45,7 +45,7 @@ When you connect an inbox or account, you confirm that:
 
 This matters most for **work and employer inboxes**. Your employer may own that mail and may forbid third-party tools. Connect a work inbox only if you are allowed to. You are responsible for any claim that comes from connecting an account you were not authorized to connect.
 
-You also agree to follow the terms of Google, GitHub, Vercel and any other provider you connect. Tokens you paste must be tokens you are allowed to create and use. Vercel cannot make a pasted access token read-only; our software enforces read-only access.
+You also agree to follow the terms of Google, GitHub, Vercel and any other provider you connect. Tokens you paste must be tokens you are allowed to create and use. Vercel access tokens have no read-only scope: each scope can read and write. Our software enforces read-only access.
 
 ## 6. Your data
 

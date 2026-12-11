@@ -66,6 +66,7 @@ describe("buildSystemPrompt", () => {
   it("is the same for the same guide, so it caches, and has no dashes or prices", () => {
     expect(buildSystemPrompt("a")).toBe(buildSystemPrompt("a"));
     expect(PRODUCT_FACTS + OFF_TOPIC_LINE).not.toMatch(/[–—$]/);
+    expect(PRODUCT_FACTS).toContain("the fix workflow, and a backup workflow if they set one up");
   });
 });
 
