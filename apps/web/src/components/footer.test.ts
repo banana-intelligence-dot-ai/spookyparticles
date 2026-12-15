@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { AppFooter } from "./app-footer";
 import { Footer } from "./brand";
 
 const APP_DIR = join(__dirname, "..", "app");
@@ -38,12 +39,19 @@ describe("the site footer", () => {
     }
     expect(html).not.toMatch(/[–—]/);
   });
+});
 
-  it("leaves the studio line out with studio={false} (the app rail)", () => {
-    const html = renderToStaticMarkup(createElement(Footer, { studio: false } as never));
-    expect(html).toContain(">Privacy<");
-    expect(html).not.toContain("Banana Intelligence, LLC");
-    expect(html).not.toContain(STREET);
-    expect(html).not.toContain("mailto:");
+describe("the in-app footer", () => {
+  const html = renderToStaticMarkup(createElement(AppFooter, { email: "a@b.co", onSignOut: () => {} }));
+
+  it("has exactly the three legal links and no marketing links", () => {
+    expect(hrefs(html)).toEqual(["/privacy", "/terms", "/.well-known/security.txt"]);
+    expect(html).not.toMatch(/x\.com|github\.com|skills|Banana Intelligence/);
+  });
+
+  it("is one account row (email, then a Sign out button) and one legal row", () => {
+    expect(html).toContain(">a@b.co<");
+    expect(html).toMatch(/<button[^>]*min-h-11[^>]*>Sign out<\/button>/);
+    expect(html.match(/<nav /g)).toHaveLength(1);
   });
 });

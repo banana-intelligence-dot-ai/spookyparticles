@@ -2,7 +2,8 @@
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
-import { Footer, Wordmark } from "@/components/brand";
+import { AppFooter } from "@/components/app-footer";
+import { Wordmark } from "@/components/brand";
 import { HelpPanel } from "@/components/help-panel";
 import { useApi } from "@/components/use-api";
 import { authClient } from "@/lib/auth-client";
@@ -140,17 +141,7 @@ export function RailView({ pathname, email, onYou = 0, feedback = null, onSignOu
       <div className="mt-auto hidden px-2 pt-2 md:block">
         <HelpPanel />
       </div>
-      <div className="hidden flex-col gap-3 border-t border-line-1 px-5 py-4 md:flex">
-        {email ? (
-          <p className="truncate text-[12px] text-fg-2" title={email}>
-            {email}
-          </p>
-        ) : null}
-        <button type="button" className="self-start text-[14px] text-fg-2 hover:text-fg" onClick={onSignOut}>
-          Sign out
-        </button>
-        <Footer className="text-[12px]" studio={false} />
-      </div>
+      <AppFooter email={email ?? undefined} onSignOut={onSignOut} className="mx-5 hidden md:block" />
     </aside>
   );
 }

@@ -25,6 +25,9 @@ export const FOOTER_LINKS = [
   { href: "/.well-known/security.txt", label: "Security" },
 ] as const;
 
+/** The three legal links, in order. The signed-in app shows only these. */
+export const APP_LEGAL_LINKS = FOOTER_LINKS.filter((l) => ["Privacy", "Terms", "Security"].includes(l.label));
+
 /** The rest of the Banana Intelligence family, each tagged so they can see the visit came from here. */
 export const STUDIO_FAMILY = [
   { href: "https://daystartai.app/?ct=spookyparticles", label: "DayStart" },
@@ -37,11 +40,11 @@ export const STUDIO_FAMILY = [
 const LINK = "inline-flex min-h-11 items-center hover:text-fg";
 
 /**
- * The links row, then (on public pages) the studio line: who runs Spooky, where, how to reach us, and the family.
+ * The links row, then the studio line: who runs Spooky, where, how to reach us, and the family.
  * Two siblings, not a wrapper, so a footer that lays out its own navs keeps them in place;
  * the studio line takes a full row and sorts last in any flex parent that wraps.
  */
-export function Footer({ className = "", studio = true }: { className?: string; studio?: boolean }) {
+export function Footer({ className = "" }: { className?: string }) {
   const size = className || "text-t2";
   return (
     <>
@@ -55,20 +58,18 @@ export function Footer({ className = "", studio = true }: { className?: string; 
           </a>
         ))}
       </p>
-      {studio ? (
-        <p className={`order-last flex basis-full flex-wrap items-center gap-x-4 text-fg-3 ${size}`}>
-          <span>© 2026 Banana Intelligence, LLC</span>
-          <span>{POSTAL_STREET}</span>
-          <a href="mailto:hello@spookyparticles.com" className={`${LINK} text-fg-2`}>
-            hello@spookyparticles.com
+      <p className={`order-last flex basis-full flex-wrap items-center gap-x-4 text-fg-3 ${size}`}>
+        <span>© 2026 Banana Intelligence, LLC</span>
+        <span>{POSTAL_STREET}</span>
+        <a href="mailto:hello@spookyparticles.com" className={`${LINK} text-fg-2`}>
+          hello@spookyparticles.com
+        </a>
+        {STUDIO_FAMILY.map((l) => (
+          <a key={l.href} href={l.href} className={`${LINK} text-fg-2`} rel="noopener">
+            {l.label}
           </a>
-          {STUDIO_FAMILY.map((l) => (
-            <a key={l.href} href={l.href} className={`${LINK} text-fg-2`} rel="noopener">
-              {l.label}
-            </a>
-          ))}
-        </p>
-      ) : null}
+        ))}
+      </p>
     </>
   );
 }

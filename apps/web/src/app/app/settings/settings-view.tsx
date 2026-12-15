@@ -19,6 +19,7 @@ import {
 } from "@/components/ui";
 import { ConnectionState } from "../connection-state";
 import { apiPost, formatInt, useApi } from "@/components/use-api";
+import { AppFooter } from "@/components/app-footer";
 import { MarketingToggle } from "../marketing-emails";
 import { PublicFeedToggle } from "../public-feed-toggle";
 import { MORE } from "../rail";
@@ -291,19 +292,14 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
         <MorePages />
       ) : null}
       {me.data?.user ? (
-        <p className="mt-14 flex flex-wrap items-center gap-x-4 gap-y-1 text-[14px] text-fg-2 md:hidden">
-          <span className="min-w-0 truncate">Signed in as {me.data.user.email}</span>
-          <button
-            type="button"
-            className="inline-flex min-h-11 items-center text-fg underline decoration-line-3 underline-offset-4 hover:decoration-fg sm:min-h-0"
-            onClick={async () => {
-              await authClient.signOut();
-              router.push("/");
-            }}
-          >
-            Sign out
-          </button>
-        </p>
+        <AppFooter
+          email={me.data.user.email}
+          className="mt-14 md:hidden"
+          onSignOut={async () => {
+            await authClient.signOut();
+            router.push("/");
+          }}
+        />
       ) : null}
     </>
   );
