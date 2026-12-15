@@ -7,6 +7,7 @@
  */
 import { connection } from "next/server";
 import { CLIENT_EVENTS, cleanArrival, recordUsage, rememberArrival } from "@/lib/analytics/usage";
+import { sourceHost } from "@/lib/analytics/ref";
 import { getAuth } from "@/lib/auth";
 
 const MAX_BODY = 2_000;
@@ -27,6 +28,12 @@ export async function POST(req: Request) {
       for (const [k, v] of Object.entries(body.props as Record<string, unknown>).slice(0, 8)) {
         if (/^[a-z_]{1,32}$/.test(k) && (typeof v === "string" ? v.length <= 120 : typeof v === "number" || typeof v === "boolean" || v === null)) props[k] = v as string | number | boolean | null;
       }
+    }
+    if (event === "landed") {
+      // Log-only from 2026-12-15 until 2026-12-16: nothing reads these yet. Host only, never a URL.
+      delete props.referrer_host;
+      props.ref = arrival.ref;
+      props.source_host = sourceHost((body.props as Record<string, unknown> | undefined)?.referrer_host, new URL(req.url).hostname);
     }
     if (userId && event === "signed_in") await rememberArrival(userId, arrival);
     await recordUsage({ event, userId, arrival, props });

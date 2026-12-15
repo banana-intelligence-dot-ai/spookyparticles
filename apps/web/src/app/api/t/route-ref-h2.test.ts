@@ -47,3 +47,43 @@ describe("a ?ref=h2 landing from the not running pages", () => {
     expect(rows.find((r) => r.table === schema.usageEvents)?.value).toMatchObject({ event: "signed_in", userId: "user-h2", ref: "h2" });
   });
 });
+
+describe("landed records ref and source_host (log-only)", () => {
+  const landed = async (body: Record<string, unknown>) => {
+    rows = [];
+    await beacon({ event: "landed", ...body });
+    return rows.find((r) => r.table === schema.usageEvents)!.value.props as Record<string, unknown>;
+  };
+
+  it("captures the cleaned ref", async () => {
+    expect(await landed({ ref: " HN-Launch ", props: {} })).toMatchObject({ ref: "hn-launch" });
+  });
+
+  it("keeps only the host of a full referrer URL", async () => {
+    const props = await landed({ props: { referrer_host: "https://News.Ycombinator.com/item?id=1&email=a@b.co#x" } });
+    expect(props.source_host).toBe("news.ycombinator.com");
+    expect(props).not.toHaveProperty("referrer_host");
+    expect(JSON.stringify(props)).not.toMatch(/item|email|https/);
+  });
+
+  it("says direct with no referrer, and still works with no props", async () => {
+    expect(await landed({ props: { referrer_host: null } })).toMatchObject({ source_host: "direct", ref: null });
+    expect(await landed({})).toMatchObject({ source_host: "direct", ref: null });
+  });
+
+  it("says self for our own domain", async () => {
+    expect((await landed({ props: { referrer_host: "www.spookyparticles.com" } })).source_host).toBe("self");
+    expect((await landed({ props: { referrer_host: "spookyparticles.ai" } })).source_host).toBe("self");
+  });
+
+  it("rejects a junk ref", async () => {
+    expect((await landed({ ref: "<script>alert(1)</script>", props: {} })).ref).toBeNull();
+    expect((await landed({ ref: "x".repeat(60), props: {} })).ref).toBeNull();
+  });
+
+  it("does not add the fields to other events", async () => {
+    rows = [];
+    await beacon({ event: "signin_clicked", ref: "hn", props: { provider: "github" } });
+    expect(rows[0].value.props).toEqual({ provider: "github" });
+  });
+});
