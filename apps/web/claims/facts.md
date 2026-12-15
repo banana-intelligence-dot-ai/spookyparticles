@@ -67,9 +67,10 @@ Statements the live site already makes, worded as on the site. New claims are no
 - Spooky Particles watches apps built with coding agents, on Vercel or at any URL, and tells the person and their coding agent when something stops: a failed deploy, a scheduled job that went quiet, a page that broke.
 - Say project names as Spooky shows them.
 - Spooky has no recordings.
-- Every API answer is live and needs the person's Spooky key, except these keyless routes: GET /api/v1/demo, GET /api/v1/demo/confirm, GET /api/v1/demo/incidents, GET /api/v1/public/fixes, POST /api/v1/device/start, and POST /api/v1/device/token.
+- Every API answer is live and needs the person's Spooky key, except these keyless routes: GET /api/v1/demo, GET /api/v1/demo/confirm, GET /api/v1/demo/incidents, GET /api/v1/public/fixes, POST /api/v1/device/start, POST /api/v1/device/token, and POST /api/v1/checkins/unclaimed.
 - The same actions are MCP tools at https://spookyparticles.com/api/mcp.
 - A check Spooky runs itself (a job with a probe) has no ping link.
+- An agent can make a check-in link before anyone signs in, with POST /api/v1/checkins/unclaimed. Spooky keeps the name, schedule and agent label it sends, its ping count and last ping, and nothing about its network. It sends no alert to anyone until a signed-in person claims it. An unclaimed link stops working 72 hours after it was made, and Spooky deletes it.
 - Never call any other Spooky server address.
 - go: when Spooky got something wrong or is missing a step, send private feedback with the MCP tool forum_post and kind: "feedback", or POST /api/v1/forum/posts.
 - Every request Spooky sends to a site (uptime, page checks, sitemap checks, page reads) carries User-Agent: SpookyParticles-Monitor/1.0 (+https://spookyparticles.com/bot) and X-Spooky-Monitor: 1.
@@ -86,7 +87,7 @@ Statements the live site already makes, worded as on the site. New claims are no
 Each line has a source in claims/claims.txt; claims-sources.test.ts checks the line against it.
 
 - Each uncached request for one page of results recomputes up to 200 accounts.
-- The MCP server at /api/mcp has thirty-five read tools. Write keys get forty-seven more. Full control keys get nine more.
+- The MCP server at /api/mcp has thirty-five read tools. Write keys get forty-eight more. Full control keys get nine more.
 - Spooky's watcher runs every 5 minutes.
 - Spooky Particles enforces read-only access in code with GET requests and one read-only request history query.
 - Responses may be cached for up to 6 minutes.

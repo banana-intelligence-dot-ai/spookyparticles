@@ -60,6 +60,8 @@ import { listServices, recordService } from "@/lib/services/store";
 import { ToolError, type Tool, type ToolRegistry } from "./protocol";
 import { emptyToolInput as empty, namedToolInput as named, readTool as tool, validateToolInput as validate } from "./tool-definitions";
 import { formatWhatsBroken } from "@/lib/whats-broken";
+import { claimUnclaimed } from "@/lib/unclaimed-checkins";
+import { claimCheckinToolInput } from "./tool-definitions";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const idSchema = (key: string, description: string) => ({
@@ -553,6 +555,12 @@ export function toolsFor(actor: Actor): ToolRegistry {
           ...(warnings.length ? { warnings } : {}),
         };
       }),
+    }),
+    claim_checkin: write({
+      description: "Claim a temporary check-in link for this account. It keeps the same ping link and starts normal alerts from then on.",
+      inputSchema: claimCheckinToolInput,
+      validate: (input) => validate(input, ["code"], ["code"]) ?? ((input.code as string).length <= 200 ? null : "code must be at most 200 characters"),
+      run: async (input) => viaApi(async () => ({ job: await claimUnclaimed(actor, input.code as string, new Date()) })),
     }),
     report_break: write({
       description: "Report a production break: what broke, how to see it, and who noticed first. With check, Spooky first runs the check's rules on failingSample (the JSON the broken thing returned) and keeps the check only if it fails there; then it is saved as a watched job. failingSample is never stored or echoed; a proven check returns proof: fails_on_broken_output. The check-in link is not returned.",

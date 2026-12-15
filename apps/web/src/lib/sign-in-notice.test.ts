@@ -21,7 +21,10 @@ it("allows only known return paths after sign-in", () => {
   expect(safeReturnTo("/api/connect/vercel/callback")).toBe("/api/connect/vercel/callback");
   expect(safeReturnTo("/api/connect/vercel/start?ref=h7")).toBe("/api/connect/vercel/start?ref=h7");
   expect(safeReturnTo("/link")).toBe("/link");
+  expect(safeReturnTo("/link?claim")).toBe("/link?claim");
   expect(safeReturnTo("/link?code=BCDF-GHJK")).toBe("/link?code=BCDF-GHJK");
+  expect(safeReturnTo("/link?claim=evil")).toBeNull();
+  expect(safeReturnTo("/link?claim#x")).toBeNull();
   expect(safeReturnTo("//evil.example")).toBeNull();
   expect(safeReturnTo("/link?code=x#//evil")).toBeNull();
   expect(safeReturnTo("https://evil.example/link")).toBeNull();

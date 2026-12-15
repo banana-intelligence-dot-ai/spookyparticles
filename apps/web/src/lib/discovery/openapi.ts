@@ -111,7 +111,7 @@ function parsedBody(
   return { required: bodyRequired, content: { "application/json": { schema } } };
 }
 const bodyOperation = (summary: string, body: ApiRequestBody, success = 200): ApiOperation => operation(summary, [], "bearer", body, success);
-const keylessBodyOperation = (summary: string, body: ApiRequestBody): ApiOperation => operation(summary, [], "none", body);
+const keylessBodyOperation = (summary: string, body: ApiRequestBody, success = 200): ApiOperation => operation(summary, [], "none", body, success);
 
 const string: JsonSchema = { type: "string" };
 const nullableString: JsonSchema = { type: ["string", "null"] };
@@ -248,6 +248,15 @@ export const PUBLIC_API_REGISTRY = {
       milestone: number,
     }, ["name"], [["periodMinutes"], ["schedule"]]), 201),
   },
+  "/api/v1/checkins/claim": { post: bodyOperation("Preview or claim an unclaimed check-in link.", jsonBody({ code: string, preview: boolean }, ["code"])) },
+  "/api/v1/checkins/unclaimed": { post: keylessBodyOperation("Create a temporary unclaimed check-in link.", jsonBody({
+    name: string,
+    periodMinutes: integer,
+    graceMinutes: integer,
+    schedule: string,
+    timeZone: string,
+    client: string,
+  }, ["name"], [["periodMinutes"], ["schedule"]]), 201) },
   "/api/v1/checkins/{id}": {
     get: operation("Read a watched job, including alertMode (normal, fixer_only or log_only)."),
     patch: bodyOperation("Update a watched job.", jsonBody({

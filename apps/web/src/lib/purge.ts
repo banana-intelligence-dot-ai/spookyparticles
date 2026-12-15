@@ -1,4 +1,4 @@
-import { and, eq, inArray, lte, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, lte, or } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Connection } from "@/db/schema";
 import { missingChecksTable, missingTable } from "@/lib/checks/store";
@@ -13,6 +13,15 @@ export function connectionDueForPurge(connection: Pick<Connection, "status" | "r
 /** Graph rows have a provider source, not a connection ID. A sole provider connection is the only safe attribution. */
 export function belongsOnlyToConnection(source: string, connection: Pick<Connection, "provider" | "id">, providerConnectionIds: string[]): boolean {
   return source === connection.provider && providerConnectionIds.length === 1 && providerConnectionIds[0] === connection.id;
+}
+
+/** Expired unclaimed links only. Claimed rows remain as the durable link to their normal job. */
+export async function purgeExpiredUnclaimed(now: Date): Promise<number> {
+  const deleted = await getDb()
+    .delete(schema.unclaimedCheckins)
+    .where(and(isNull(schema.unclaimedCheckins.claimedAt), lte(schema.unclaimedCheckins.expiresAt, now)))
+    .returning({ id: schema.unclaimedCheckins.id });
+  return deleted.length;
 }
 
 /** Call from a scheduler. No cron route is changed here. */
@@ -115,6 +124,7 @@ export async function executeDueDeletions(nowMs: number): Promise<{ accounts: nu
       await tx.delete(schema.verification).where(eq(schema.verification.identifier, person?.email ?? "")).returning({ id: schema.verification.id }),
       await tx.delete(schema.session).where(eq(schema.session.userId, userId)).returning({ id: schema.session.id }),
       await tx.delete(schema.account).where(eq(schema.account.userId, userId)).returning({ id: schema.account.id }),
+      await tx.delete(schema.unclaimedCheckins).where(eq(schema.unclaimedCheckins.claimedBy, userId)).returning({ id: schema.unclaimedCheckins.id }),
       await tx.delete(schema.user).where(eq(schema.user.id, userId)).returning({ id: schema.user.id }),
       await tx.update(schema.deletionRequests).set({ status: "completed", completedAt: new Date(nowMs) }).where(eq(schema.deletionRequests.id, request.id)).returning({ id: schema.deletionRequests.id }),
     ]);

@@ -40,6 +40,7 @@ const m = vi.hoisted(() => ({
   setPublicFeed: vi.fn(),
   marketingFor: vi.fn(),
   setMarketing: vi.fn(),
+  claimUnclaimed: vi.fn(),
 }));
 
 vi.mock("@/lib/connections-read", () => ({ listConnectionsFor: m.listConnectionsFor }));
@@ -61,6 +62,7 @@ vi.mock("@/lib/mutes", async (orig) => ({ ...(await orig<typeof import("@/lib/mu
 vi.mock("@/lib/alarms", async (orig) => ({ ...(await orig<typeof import("@/lib/alarms")>()), alarmsFor: m.alarmsFor, setAlarm: m.setAlarm }));
 vi.mock("@/lib/public-fixes", async (orig) => ({ ...(await orig<typeof import("@/lib/public-fixes")>()), publicFeedEnabled: m.publicFeedEnabled, setPublicFeed: m.setPublicFeed }));
 vi.mock("@/lib/marketing", () => ({ marketingFor: m.marketingFor, setMarketing: m.setMarketing }));
+vi.mock("@/lib/unclaimed-checkins", () => ({ claimUnclaimed: m.claimUnclaimed }));
 vi.mock("@/lib/open-items", async (orig) => ({ ...(await orig<typeof import("@/lib/open-items")>()), openItemsFor: m.openItemsFor }));
 vi.mock("@/lib/agents", async (orig) => ({ ...(await orig<typeof import("@/lib/agents")>()), agentsFor: m.agentsFor }));
 vi.mock("@/lib/catches", async (orig) => ({ ...(await orig<typeof import("@/lib/catches")>()), catchesFor: m.catchesFor }));
@@ -90,6 +92,7 @@ beforeEach(() => { vi.clearAllMocks(); });
 const READS = ["factory_panel", "factory_runs", "public_feed", "marketing_emails", "commit_outcome", "manual_input", "list_connections", "list_alert_channels", "job_history", "recent_activity", "open_items", "fix_history", "list_agents", "list_mutes", "list_alarms", "quiet_now", "forum_read", "forum_queue", "agent_view", "link_check"];
 const WRITES: [string, Record<string, unknown>][] = [
   ["create_job", { name: "Nightly backup", periodMinutes: 1440 }],
+  ["claim_checkin", { code: "claim-code" }],
   ["report_run_usage", { pingId: PING_ID, source: "codex", matchedBy: "run_id", model: "gpt-5.6-sol", inputTokens: 10, outputTokens: 2, cacheReadTokens: 3, cacheWriteTokens: 0, sessionRef: "a".repeat(64) }],
   ["retire_job", { job_id: ID }],
   ["update_job", { job_id: ID, name: "Renamed" }],
@@ -146,6 +149,12 @@ it("passes factory names through MCP create and update", async () => {
   m.updateJobFromBody.mockResolvedValue({ id: ID, name: "Writer", pingUrl: SECRET_LINK });
   await call(["read", "write"], "update_job", { job_id: ID, factory: null, metricName: null });
   expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.anything(), ID, { factory: null, metricName: null }, expect.anything());
+});
+
+it("claim_checkin claims for the MCP actor", async () => {
+  m.claimUnclaimed.mockResolvedValue({ id: ID, name: "Nightly", pingUrl: SECRET_LINK });
+  await call(["read", "write"], "claim_checkin", { code: "claim-code" });
+  expect(m.claimUnclaimed).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1" }), "claim-code", expect.any(Date));
 });
 
 it("marketing tools read and set only the caller's own consent", async () => {

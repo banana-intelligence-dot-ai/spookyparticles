@@ -17,7 +17,7 @@ function writeLast(p: Provider) {
 }
 
 /** The sign-in state every surface shares: the session, the last provider used here, and go(). */
-function useSignIn(vercelEnabled: boolean) {
+function useSignIn(vercelEnabled: boolean, preferredReturnTo?: string) {
   const { data: session, isPending } = authClient.useSession();
   const [busy, setBusy] = useState<Provider | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -26,10 +26,15 @@ function useSignIn(vercelEnabled: boolean) {
   useEffect(() => {
     const l = readLast();
     setLast(l === "vercel" && !vercelEnabled ? null : l);
+    const preferred = safeReturnTo(preferredReturnTo ?? null);
+    if (preferred) {
+      setReturnTo(preferred);
+      return;
+    }
     const params = new URLSearchParams(window.location.search);
     const value = safeReturnTo(params.get("returnTo"));
     if (value) setReturnTo(value);
-  }, [vercelEnabled]);
+  }, [preferredReturnTo, vercelEnabled]);
 
   const go = async (provider: Provider) => {
     setBusy(provider);
@@ -56,11 +61,11 @@ const MARK: Record<Provider, () => JSX.Element> = { github: GitHubMark, vercel: 
  * buttons join the parent's flex row, with errors on a line of their own. `lead` is the landing page's
  * block (D41): Continue with GitHub beside `extra` (Copy for your agent), the rest behind "Other ways to sign in".
  */
-export function SignIn({ large = false, ink = false, inline = false, vercelEnabled = false, lead = false, extra = null, moreExtra = null }: { large?: boolean; ink?: boolean; inline?: boolean; vercelEnabled?: boolean; lead?: boolean; extra?: ReactNode; moreExtra?: ReactNode }) {
+export function SignIn({ large = false, ink = false, inline = false, vercelEnabled = false, lead = false, extra = null, moreExtra = null, returnTo: preferredReturnTo }: { large?: boolean; ink?: boolean; inline?: boolean; vercelEnabled?: boolean; lead?: boolean; extra?: ReactNode; moreExtra?: ReactNode; returnTo?: string }) {
   const ownLine = inline ? " order-last basis-full text-center max-[820px]:text-left" : "";
   const size = large ? " max-sm:w-full sm:h-11! sm:px-5! sm:text-t3!" : "";
   const primary = ink ? buttonStyles.ink : buttonStyles.primary;
-  const { signedIn, busy, error, last, returnTo, go } = useSignIn(vercelEnabled);
+  const { signedIn, busy, error, last, returnTo, go } = useSignIn(vercelEnabled, preferredReturnTo);
   const [more, setMore] = useState(false);
   const moreId = useId();
   useSignedInTouch();

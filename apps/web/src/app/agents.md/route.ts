@@ -38,7 +38,7 @@ None. Spooky has no recordings.
 
 ## Do
 
-Every API answer is live and needs the person's Spooky key, except these keyless routes: \`GET /api/v1/demo\`, \`GET /api/v1/demo/confirm\`, \`GET /api/v1/demo/incidents\`, \`GET /api/v1/public/fixes\`, \`POST /api/v1/device/start\`, and \`POST /api/v1/device/token\`. The keyless MCP demo is at \`/api/mcp/demo\`. Send the key as \`Authorization: Bearer\`. Get one through the steps in [setup.md](https://spookyparticles.com/setup.md), where the person approves a sign-in code and sees whether the agent requested read or write access. Write keys from device sign-in expire after 90 days; device sign-in can never grant full control. The same actions are MCP tools at \`https://spookyparticles.com/api/mcp\`. A job's ping link uses its own token and needs no account key. A check Spooky runs itself (a job with a probe) has no ping link.
+Every API answer is live and needs the person's Spooky key, except these keyless routes: \`GET /api/v1/demo\`, \`GET /api/v1/demo/confirm\`, \`GET /api/v1/demo/incidents\`, \`GET /api/v1/public/fixes\`, \`POST /api/v1/device/start\`, \`POST /api/v1/device/token\`, and \`POST /api/v1/checkins/unclaimed\`. The keyless MCP demo is at \`/api/mcp/demo\`. Send the key as \`Authorization: Bearer\`. Get one through the steps in [setup.md](https://spookyparticles.com/setup.md), where the person approves a sign-in code and sees whether the agent requested read or write access. Write keys from device sign-in expire after 90 days; device sign-in can never grant full control. The same actions are MCP tools at \`https://spookyparticles.com/api/mcp\`. A job's ping link uses its own token and needs no account key. A check Spooky runs itself (a job with a probe) has no ping link.
 
 | Action | How | Mark |
 |---|---|---|
@@ -120,7 +120,7 @@ Token value fields are null when no run reported them; \`reportedRuns\` says how
 - Every request Spooky sends to a site (uptime, page checks, sitemap checks, page reads) carries \`User-Agent: SpookyParticles-Monitor/1.0 (+https://spookyparticles.com/bot)\` and \`X-Spooky-Monitor: 1\`. If a person asks why their visit count looks high, tell them to skip requests with that header ([details](https://spookyparticles.com/bot)).
 - Spooky's watcher runs every 5 minutes. A job counts as quiet once its grace period has passed.
 - Vercel deploys are read again at most every 5 minutes, and when an agent asks. A deploy that just finished can be missing for a minute: when an answer has \`retryAfterSeconds\`, ask again after it.
-- Every API answer is live and needs the person's Spooky key, except these keyless routes: \`GET /api/v1/demo\`, \`GET /api/v1/demo/confirm\`, \`GET /api/v1/demo/incidents\`, \`GET /api/v1/public/fixes\`, \`POST /api/v1/device/start\`, and \`POST /api/v1/device/token\`. Ask again before you say anything is still broken.
+- Every API answer is live and needs the person's Spooky key, except these keyless routes: \`GET /api/v1/demo\`, \`GET /api/v1/demo/confirm\`, \`GET /api/v1/demo/incidents\`, \`GET /api/v1/public/fixes\`, \`POST /api/v1/device/start\`, \`POST /api/v1/device/token\`, and \`POST /api/v1/checkins/unclaimed\`. Ask again before you say anything is still broken.
 - Changes to Spooky: [releases](https://spookyparticles.com/releases). The page list for agents is [llms.txt](https://spookyparticles.com/llms.txt).
 `;
 

@@ -248,7 +248,7 @@ describe("agent discovery and accounting", () => {
 
   it("states the live key rule with every keyless API exception", async () => {
     const body = await (await agentsMarkdown(request("/agents.md"))).text();
-    const rule = "Every API answer is live and needs the person's Spooky key, except these keyless routes: `GET /api/v1/demo`, `GET /api/v1/demo/confirm`, `GET /api/v1/demo/incidents`, `GET /api/v1/public/fixes`, `POST /api/v1/device/start`, and `POST /api/v1/device/token`.";
+    const rule = "Every API answer is live and needs the person's Spooky key, except these keyless routes: `GET /api/v1/demo`, `GET /api/v1/demo/confirm`, `GET /api/v1/demo/incidents`, `GET /api/v1/public/fixes`, `POST /api/v1/device/start`, `POST /api/v1/device/token`, and `POST /api/v1/checkins/unclaimed`.";
     expect(body.match(new RegExp(rule.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "g"))).toHaveLength(2);
     expect(body).toContain("The keyless MCP demo is at `/api/mcp/demo`.");
     expect(body).not.toContain("API and MCP calls need the person's Spooky key");

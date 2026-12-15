@@ -17,7 +17,7 @@ import { randomInt } from "node:crypto";
 import type { Actor } from "./actor";
 import { randomToken, sha256Hex } from "./crypto";
 import { ApiError, json } from "./http";
-import { RateLimiter } from "./rate-limiter";
+import { clientIp } from "./ip-limit";
 import { formatUserCode, normalizeUserCode, USER_CODE_ALPHABET, USER_CODE_LENGTH } from "./device-code";
 import { cleanRef } from "./analytics/ref";
 
@@ -27,6 +27,7 @@ export const POLL_INTERVAL_SEC = 5;
 export const MIN_POLL_GAP_MS = 4000;
 
 export { formatUserCode, normalizeUserCode, USER_CODE_ALPHABET } from "./device-code";
+export { clientIp, createIpLimiter } from "./ip-limit";
 
 export type DeviceStatus = "pending" | "approved" | "denied" | "consumed";
 export type DeviceAccess = "read" | "write";
@@ -169,26 +170,6 @@ export const START_LIMIT = { count: 10, perSeconds: 600 };
 export const GLOBAL_START_CAP = 300;
 /** Write keys one person may approve in a rolling 24 hours. */
 export const WRITE_APPROVALS_PER_DAY = 10;
-
-export function createIpLimiter(opts: { count: number; perSeconds: number; now?: () => number; maxIps?: number }) {
-  const buckets = new Map<string, RateLimiter>();
-  const maxIps = opts.maxIps ?? 5000;
-  return function allow(ip: string): boolean {
-    let b = buckets.get(ip);
-    if (!b) {
-      if (buckets.size >= maxIps) buckets.delete(buckets.keys().next().value!);
-      b = new RateLimiter({ ratePerSecond: opts.count / opts.perSeconds, capacity: opts.count, now: opts.now });
-      buckets.set(ip, b);
-    }
-    return b.tryTake(1);
-  };
-}
-
-export function clientIp(req: Request): string {
-  const fwd = req.headers.get("x-forwarded-for");
-  if (fwd) return fwd.split(",")[0].trim() || "unknown";
-  return req.headers.get("x-real-ip")?.trim() || "unknown";
-}
 
 // ---------------------------------------------------------------------------
 // Handlers. Route files wrap these with api().

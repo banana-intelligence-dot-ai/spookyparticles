@@ -5,7 +5,7 @@
  * report a failure outright (/fail) and is then down at once.
  */
 import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type Db } from "@/db";
 import { track } from "@/lib/analytics/server";
 import { appendAudit } from "@/lib/audit";
 import { randomToken } from "@/lib/crypto";
@@ -319,12 +319,23 @@ export async function getJob(userId: string, id: string): Promise<JobView | null
   return j ? view(j) : null;
 }
 
-export async function createJob(input: { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; fallback?: Fallback | null; actor: string; externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void }): Promise<JobView> {
+export type CreateJobInput = { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; fallback?: Fallback | null; actor: string; externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void };
+
+type InitialJobState = Partial<Pick<typeof schema.checkinJobs.$inferInsert, "status" | "lastPingAt" | "lastPingKind" | "nextDueAt" | "missCount" | "updatedAt">>;
+
+/** The one checkin_jobs column list. Claiming an unclaimed link uses this inside its transaction. */
+export function insertJobRow(input: CreateJobInput, options: { db?: Pick<Db, "insert">; token?: string; createdAt?: Date; initial?: InitialJobState } = {}) {
+  const db = options.db ?? getDb();
+  const createdAt = options.createdAt ?? new Date();
+  return db
+    .insert(schema.checkinJobs)
+    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token: options.token ?? randomToken(18), externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextRun(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC")!) : null, ...options.initial });
+}
+
+export async function createJob(input: CreateJobInput): Promise<JobView> {
   const token = randomToken(18);
   const createdAt = new Date();
-  const insert = getDb()
-    .insert(schema.checkinJobs)
-    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token, externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextRun(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC")!) : null });
+  const insert = insertJobRow(input, { token, createdAt });
   // A keyed create claims by insert: a second run with the same key returns the job the first one made.
   const [j] = input.externalRef
     ? await insert.onConflictDoNothing({ target: [schema.checkinJobs.userId, schema.checkinJobs.externalRef] }).returning()

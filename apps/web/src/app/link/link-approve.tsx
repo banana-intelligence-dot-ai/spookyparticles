@@ -11,6 +11,7 @@ import { normalizeUserCode } from "@/lib/device-code";
 import { linkReturnTo } from "@/lib/sign-in-notice";
 import { isRunning, type Connection } from "../app/connection-model";
 import { Onboarding, onboardingComplete } from "../app/onboarding";
+import { ClaimCheckin } from "./claim-checkin";
 
 type Asking = {
   userCode: string;
@@ -31,9 +32,14 @@ const field =
   "h-11 w-full rounded-lg border border-line-2 bg-transparent px-3 font-mono text-[16px] tracking-[0.08em] text-fg uppercase placeholder:text-fg-3 placeholder:normal-case placeholder:tracking-normal hover:border-line-3 focus:border-line-3 focus:outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
 const big = "sm:h-11! sm:px-5! sm:text-[15px]!";
 
-export function LinkApprove() {
+export function LinkApprove({ vercelEnabled = false }: { vercelEnabled?: boolean }) {
   const params = useSearchParams();
   const initial = params.get("code") ?? "";
+  if (params.has("claim")) return <ClaimCheckin vercelEnabled={vercelEnabled} />;
+  return <DeviceApprove initial={initial} />;
+}
+
+function DeviceApprove({ initial }: { initial: string }) {
   const [code, setCode] = useState(initial);
   const [view, setView] = useState<View>({ kind: initial ? "loading" : "enter" });
   const [busy, setBusy] = useState(false);

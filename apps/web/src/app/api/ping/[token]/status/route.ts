@@ -8,6 +8,7 @@
 import { connection } from "next/server";
 import { jobStatusByToken } from "@/lib/checkins";
 import { pingUnavailable } from "@/lib/ping-unavailable";
+import { unclaimedDisabled, unclaimedStatusByToken } from "@/lib/unclaimed-checkins";
 
 export async function GET(_req: Request, ctx: { params: Promise<{ token: string }> }) {
   await connection();
@@ -16,9 +17,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ token: string 
   let job: Awaited<ReturnType<typeof jobStatusByToken>>;
   try {
     job = await jobStatusByToken(token);
+    if (!job && !unclaimedDisabled()) {
+      const unclaimed = await unclaimedStatusByToken(token);
+      if (unclaimed) return new Response(JSON.stringify({ ok: true, ...unclaimed }), { status: 200, headers });
+    }
   } catch (e) {
     return pingUnavailable(e, token, headers);
   }
   if (!job) return new Response(JSON.stringify({ ok: false, reason: "unknown" }), { status: 200, headers });
-  return new Response(JSON.stringify({ ok: true, ...job }), { status: 200, headers });
+  return new Response(JSON.stringify({ ok: true, ...job, claimed: true }), { status: 200, headers });
 }

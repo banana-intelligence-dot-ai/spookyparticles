@@ -4,26 +4,38 @@ import { ApiError } from "@/lib/api-error";
 import { alertModeInput } from "@/lib/checkin-alert-mode";
 import { cleanFallback, fallbackRepoProblem, FallbackLimitError } from "@/lib/fallback";
 import { fallbackBlockMessage, recordFallbackCheck, runFallbackCheck, type FallbackCheck } from "@/lib/fallback-check";
-import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
+import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput, type Probe } from "@/lib/probes";
 import { cleanRef, recordUsage } from "@/lib/analytics/usage";
+
+type JobTiming = { name: string; schedule: string | null; timeZone: string | null; periodMinutes: number; graceMinutes: number };
+
+export function cleanJobTiming(body: Record<string, unknown>, nowMs: number): JobTiming;
+export function cleanJobTiming(body: Record<string, unknown>, nowMs: number, probe: unknown): JobTiming & { probe: Probe | null };
+/** The one validator for the name and timing fields shared by normal and unclaimed job creation. */
+export function cleanJobTiming(body: Record<string, unknown>, nowMs: number, probe?: unknown): JobTiming | JobTiming & { probe: Probe | null } {
+  const name = cleanName(body.name);
+  if (!name) throw new ApiError(400, "name", "name: 2 to 80 characters");
+  let outcome: ReturnType<typeof validateOutcomeInput>;
+  try { outcome = validateOutcomeInput(body.schedule, body.timeZone, probe); }
+  catch (err) { throw new ApiError(400, "outcome", (err as Error).message); }
+  const periodMinutes = cleanMinutes(body.periodMinutes, outcome.schedule ? schedulePeriodMinutes(outcome.schedule, outcome.timeZone ?? "UTC", nowMs) : null);
+  if (!periodMinutes) throw new ApiError(400, "period", "periodMinutes: whole minutes, 1 to 44640");
+  const graceMinutes = cleanMinutes(body.graceMinutes, Math.max(5, Math.min(60, Math.round(periodMinutes / 10))), 60 * 24 * 7);
+  if (graceMinutes === null) throw new ApiError(400, "grace", "graceMinutes: whole minutes");
+  const timing = { name, schedule: outcome.schedule, timeZone: outcome.timeZone, periodMinutes, graceMinutes };
+  return arguments.length >= 3 ? { ...timing, probe: outcome.probe } : timing;
+}
 
 /** Validates a new-job body and creates the job. Shared by POST /api/v1/checkins and the MCP create_job tool. */
 export async function createJobFromBody(actor: Actor, body: Record<string, unknown>, options: { externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void; onWarnings?: (warnings: string[]) => void; onCheck?: (check: FallbackCheck) => void } = {}) {
   const ref = body.ref === undefined ? null : typeof body.ref === "string" ? cleanRef(body.ref) : null;
   if (body.ref !== undefined && !ref) throw new ApiError(400, "ref", "ref: 2 to 40 lowercase letters, digits or hyphens");
-  const name = cleanName(body.name);
-  if (!name) throw new ApiError(400, "name", "name: 2 to 80 characters");
+  const { name, schedule, timeZone, periodMinutes, graceMinutes, probe } = cleanJobTiming(body, Date.now(), body.probe);
   const factory = body.factory == null ? null : cleanFactory(body.factory);
   if (body.factory != null && factory === null) throw new ApiError(400, "factory", "factory: 1 to 60 characters");
   const metricName = body.metricName == null ? null : cleanMetricName(body.metricName);
   if (body.metricName != null && metricName === null) throw new ApiError(400, "metricName", "metricName: 1 to 60 characters");
-  let outcome: ReturnType<typeof validateOutcomeInput>;
-  try { outcome = validateOutcomeInput(body.schedule, body.timeZone, body.probe); } catch (err) { throw new ApiError(400, "outcome", (err as Error).message); }
-  if (outcome.probe && !(await probeRoomLeft(actor.userId))) throw new ApiError(400, "outcome", `probe: at most ${MAX_PROBES_PER_ACCOUNT} watched URLs per account`);
-  const periodMinutes = cleanMinutes(body.periodMinutes, outcome.schedule ? schedulePeriodMinutes(outcome.schedule, outcome.timeZone ?? "UTC", Date.now()) : null);
-  if (!periodMinutes) throw new ApiError(400, "period", "periodMinutes: whole minutes, 1 to 44640");
-  const graceMinutes = cleanMinutes(body.graceMinutes, Math.max(5, Math.min(60, Math.round(periodMinutes / 10))), 60 * 24 * 7);
-  if (graceMinutes === null) throw new ApiError(400, "grace", "graceMinutes: whole minutes");
+  if (probe && !(await probeRoomLeft(actor.userId))) throw new ApiError(400, "outcome", `probe: at most ${MAX_PROBES_PER_ACCOUNT} watched URLs per account`);
   const project = typeof body.project === "string" && body.project.trim() ? body.project.trim().slice(0, 120) : null;
   const owner = cleanOwner(body.owner);
   if (owner && owner.length > 80 || body.owner !== undefined && body.owner !== null && typeof body.owner !== "string") throw new ApiError(400, "owner", "owner: up to 80 characters");
@@ -55,7 +67,7 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
       if (blocked) throw new Error(blocked);
     } catch (err) { throw new ApiError(err instanceof FallbackLimitError ? 422 : 400, "fallback", (err as Error).message); }
   }
-  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, mode, resetText, ...rules, ...outcome, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, onInserted: options.onInserted });
+  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, mode, resetText, ...rules, schedule, timeZone, probe, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, onInserted: options.onInserted });
   if (check) { const warnings = await recordFallbackCheck(actor, job.id, check); options.onWarnings?.(warnings); options.onCheck?.(check); }
   if (ref) await recordUsage({ event: "checkin_created", userId: actor.userId, arrival: { ref } });
   return job;

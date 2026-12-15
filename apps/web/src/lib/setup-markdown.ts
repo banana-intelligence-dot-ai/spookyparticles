@@ -62,9 +62,44 @@ Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-
 - Name each provider and what will be read when you send its link.
 - If any step shows something unexpected, stop and show your human the exact text.
 
+## Start: a check-in link, no account
+
+This needs no account and no sign-in. Spooky sends no alert to anyone until your human claims the link. Do not ask before you start.
+
+1. Make a check-in link for a job that runs on a schedule. One call, no key:
+
+   \`\`\`bash
+   curl -s -X POST https://spookyparticles.com/api/v1/checkins/unclaimed \\
+     -H 'content-type: application/json' \\
+     -d '{"name":"Nightly backup","periodMinutes":1440,"graceMinutes":30,"client":"claude-code"}' \\
+     | jq '{pingUrl, claimLink, expiresAt}'
+   \`\`\`
+
+   If it answers an error, go to **Steps**.
+
+   Keep \`claimLink\` for step 4. Never put it in a repo, a log or a secret.
+
+2. Ping it once and see it count:
+
+   \`\`\`bash
+   curl -fsS "PING_URL" && curl -fsS "PING_URL/status"
+   \`\`\`
+
+   The status says \`"pings": 1\` and \`"claimed": false\`.
+
+3. Add the ping as the job's last step, after its own success check:
+
+   \`\`\`bash
+   curl -fsS -m 10 --retry 3 "PING_URL" || true
+   \`\`\`
+
+   For GitHub Actions, save PING_URL as a repo secret, as **Check-ins for scheduled jobs** shows.
+
+4. Send your human the claim link. They open it, sign in on that page, and click **Claim**. Then alerts for this job reach them, and you can do the rest of setup in **Steps** below. An unclaimed link stops working and is deleted 72 hours after you made it.
+
 ## Steps
 
-Starting is safe: nothing is shared until your human approves. Do not ask before you start.
+After your human claims the link, sign in here to do the rest of setup. Starting is safe: nothing is shared until your human approves. Do not ask before you start.
 
 1. Ask for a sign-in code. Use your own name for \`client\` (claude-code, codex or cursor):
 

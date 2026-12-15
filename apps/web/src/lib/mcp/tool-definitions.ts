@@ -9,6 +9,13 @@ export const namedToolInput = (key: string, description: string, pattern?: strin
   additionalProperties: false as const,
 });
 
+export const claimCheckinToolInput = {
+  type: "object" as const,
+  properties: { code: { type: "string", minLength: 1, maxLength: 200, description: "Claim code from an unclaimed check-in link" } },
+  required: ["code"],
+  additionalProperties: false as const,
+};
+
 export function validateToolInput(input: Record<string, unknown>, required: string[], allowed: string[]): string | null {
   if (Object.keys(input).some((key) => !allowed.includes(key))) return "Unexpected tool argument";
   if (required.some((key) => typeof input[key] !== "string" || !(input[key] as string).trim())) return "Missing required tool argument";

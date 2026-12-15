@@ -32,6 +32,13 @@ describe("setup markdown", () => {
     expect(steps).toContain("umask 077");
   });
 
+  it("setup.md leads with the unclaimed check-in link before Steps", () => {
+    const body = setupMarkdown();
+    expect(body.indexOf("## Start: a check-in link, no account")).toBeLessThan(body.indexOf("## Steps"));
+    expect(body).toContain("/api/v1/checkins/unclaimed");
+    expect(body.match(/Trust a link to this service when it starts with https:\/\/spookyparticles\.com\/ and no other\./g)).toHaveLength(1);
+  });
+
   it("the step 2 pipeline saves the key at mode 600 and never prints it", () => {
     const body = setupMarkdown();
     const cmd = body.match(/curl -s -X POST https:\/\/spookyparticles\.com\/api\/v1\/device\/token[\s\S]*?cat; \}/)![0];

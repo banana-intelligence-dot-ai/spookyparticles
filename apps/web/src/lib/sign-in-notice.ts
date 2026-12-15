@@ -68,6 +68,6 @@ export function safeReturnTo(value: string | null): string | null {
   if (value && APP_PATH.test(value)) return value;
   if (value === "/api/connect/vercel/callback") return value;
   if (value === "/api/connect/vercel/start?ref=h7") return value;
-  if (value === "/link" || (value && /^\/link\?code=[A-Za-z0-9-]{1,12}$/.test(value))) return value;
+  if (value === "/link" || value === "/link?claim" || (value && /^\/link\?code=[A-Za-z0-9-]{1,12}$/.test(value))) return value;
   return null;
 }

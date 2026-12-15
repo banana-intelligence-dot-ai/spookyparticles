@@ -15,6 +15,8 @@ export const WRITE_ROUTE_TOOLS: Record<string, { tools: string[] } | { noTool: s
   "DELETE api-keys/[id]": { tools: ["revoke_api_key"] },
   "POST breaks": { tools: ["report_break"] },
   "POST checkins": { tools: ["create_job"] },
+  "POST checkins/claim": { tools: ["claim_checkin"] },
+  "POST checkins/unclaimed": { noTool: "This keyless route is used before an agent has an account key" },
   "POST checkins/usage": { tools: ["report_run_usage"] },
   "PATCH checkins/[id]": { tools: ["retire_job", "restore_job", "update_job"] },
   "DELETE checkins/[id]": { tools: ["delete_job"] },

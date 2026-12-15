@@ -130,6 +130,8 @@ const bodyOperations: Record<string, readonly string[]> = {
   "POST /api/v1/api-keys": [],
   "POST /api/v1/breaks": ["what", "howToSee", "noticedBy"],
   "POST /api/v1/checkins": ["name"],
+  "POST /api/v1/checkins/claim": ["code"],
+  "POST /api/v1/checkins/unclaimed": ["name"],
   "PATCH /api/v1/checkins/{id}": [],
   "POST /api/v1/checkins/usage": ["pingId", "source", "matchedBy", "model", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "sessionRef"],
   "POST /api/v1/checks/{id}/merge/decline": ["note"],
@@ -208,6 +210,7 @@ describe("public API registry", () => {
       "GET /api/v1/demo/incidents",
       "POST /api/v1/device/start",
       "POST /api/v1/device/token",
+      "POST /api/v1/checkins/unclaimed",
       "GET /api/v1/public/fixes",
     ].sort());
 

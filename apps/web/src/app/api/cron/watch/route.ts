@@ -12,7 +12,7 @@ import { sweepQuietJobs } from "@/lib/checkins";
 import { sweepFallbackResults } from "@/lib/fallback";
 import { sweepFallbackWorkflows } from "@/lib/fallback-check";
 import { runDueProbes } from "@/lib/probes";
-import { executeDueDeletions, purgeRevokedConnectionData } from "@/lib/purge";
+import { executeDueDeletions, purgeExpiredUnclaimed, purgeRevokedConnectionData } from "@/lib/purge";
 import { json } from "@/lib/http";
 import { rereadMailDaily, resyncHostsQuietly } from "@/lib/sync";
 import { pushNoDeployFor } from "@/lib/push-no-deploy-store";
@@ -28,6 +28,8 @@ import { escalateAgentAlerts } from "@/lib/agent-first";
 import { runXPost, type XPostResult } from "@/lib/x-posts/run";
 import { runOnboardingCheck, type OnboardingResult } from "@/lib/onboarding-watch";
 import { recordNorthStarDaily } from "@/lib/north-star";
+import { liveUnclaimedCount, unclaimedAlarm } from "@/lib/unclaimed-checkins";
+import { pingOwnCheckin, UNCLAIMED_CHECKIN_NAME } from "@/lib/own-checkins";
 
 export async function GET(req: Request) {
   await connection();
@@ -104,9 +106,16 @@ export async function GET(req: Request) {
   // Promised deletions, once an hour: data from connections revoked 30 days ago, and accounts
   // whose deletion grace period has passed.
   let purged: { connections: Record<string, number>; accounts: { accounts: number; rows: number } } | null = null;
+  let unclaimed: number | null = null;
   if (new Date().getUTCMinutes() < 5) {
     try { purged = { connections: await purgeRevokedConnectionData(Date.now()), accounts: await executeDueDeletions(Date.now()) }; }
     catch (err) { note("purge", err); }
+    try {
+      const now = new Date();
+      unclaimed = await purgeExpiredUnclaimed(now);
+      const verdict = unclaimedAlarm(await liveUnclaimedCount(now));
+      await pingOwnCheckin(UNCLAIMED_CHECKIN_NAME, verdict.ok, verdict.note, Date.now());
+    } catch (err) { note("unclaimed", err); }
   }
   // The heartbeat an outside check reads (/api/health/watch). Written even when the sweep failed.
   const at = new Date();
@@ -123,5 +132,5 @@ export async function GET(req: Request) {
   // It has its own 20 s budget, so it can never delay the sweeps above or the heartbeat.
   let fallbackWorkflows: Awaited<ReturnType<typeof sweepFallbackWorkflows>> | null = null;
   try { fallbackWorkflows = await sweepFallbackWorkflows(); } catch (err) { console.error("[watch] fallback workflows failed", (err as Error).message.slice(0, 160)); }
-  return json({ ok, fallbackWorkflows, connections: rows.length, mail, jobs, outages, schedules, probes, errors, uptime, sitemaps, checks, digest, xPost, onboarding, at: at.toISOString(), purged }, { status: ok ? 200 : 500 });
+  return json({ ok, fallbackWorkflows, connections: rows.length, mail, jobs, outages, schedules, probes, errors, uptime, sitemaps, checks, digest, xPost, onboarding, at: at.toISOString(), purged, unclaimed }, { status: ok ? 200 : 500 });
 }

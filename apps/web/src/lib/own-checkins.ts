@@ -10,6 +10,8 @@ import { adminEmails, adminUserIds } from "@/lib/admin";
 
 export { adminEmails } from "@/lib/admin";
 
+export const UNCLAIMED_CHECKIN_NAME = "Unclaimed check-in links under 80% of the cap";
+
 /** Ok or fail ping, with a short reason, to every non-retired check-in with this name on an admin account. */
 export async function pingOwnCheckin(name: string, ok: boolean, note: string, nowMs: number): Promise<void> {
   const tag = `[own check-in "${name}"]`;

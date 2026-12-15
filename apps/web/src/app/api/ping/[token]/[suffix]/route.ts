@@ -9,6 +9,7 @@ type Ctx = { params: Promise<{ token: string; suffix: string }> };
 
 async function handle(req: Request, ctx: Ctx) {
   const { token, suffix } = await ctx.params;
+  // Pause stays a normal-job-only operation, so an unclaimed token answers exactly like unknown.
   if (suffix.toLowerCase() === "pause") return handlePause(req, token);
   const forced = pingSuffixKind(suffix);
   if (!forced) {

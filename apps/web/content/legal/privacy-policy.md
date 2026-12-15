@@ -139,6 +139,8 @@ We count first-party product events without cookies. Vercel Web Analytics counts
 
 We do **not** use third-party advertising trackers. We do **not** record sessions or screens that show mail content. Events carry identifiers and counts, not the text of your messages.
 
+An agent can make a check-in link before anyone signs in. We keep the name, schedule and agent label it sends, its ping count and last ping, and nothing about its network. If nobody claims it, we delete it after 72 hours.
+
 ## 10. Security
 
 - Encryption in transit and at rest.

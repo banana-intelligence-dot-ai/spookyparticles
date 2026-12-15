@@ -13,6 +13,7 @@ import { connection } from "next/server";
 import { cleanName, cleanPausedUntil, pauseJobByToken, recordPing, type PingKind } from "@/lib/checkins";
 import { isKnownPingField, parsePingFields } from "@/lib/ping-metadata";
 import { pingUnavailable } from "@/lib/ping-unavailable";
+import { recordUnclaimedPing, unclaimedDisabled } from "@/lib/unclaimed-checkins";
 
 const KINDS = new Set<string>(["ok", "start", "fail"]);
 /** The answer on any ending of a probe job's link (ping, /fail, /<code>, /pause, /stats): Spooky runs that check itself. */
@@ -67,6 +68,21 @@ export async function handlePing(req: Request, token: string, forced: { kind: Pi
   let r: Awaited<ReturnType<typeof recordPing>>;
   try {
     r = await recordPing(token, kind, note, Date.now(), count, value, metadata, labels);
+    if (!r.ok && r.reason === "unknown" && !unclaimedDisabled()) {
+      const unclaimed = await recordUnclaimedPing(token, kind, new Date());
+      if (unclaimed.ok) {
+        const notKept = [...ignored];
+        const add = (field: string) => notKept.push({ field, reason: "not kept for an unclaimed link" });
+        const has = (fields: string[]) => fields.some((field) => url.searchParams.has(field) || Object.hasOwn(parsedBody, field));
+        if (note !== null || has(["note"])) add("note");
+        if (has(["count"])) add("count");
+        if (has(["value", "metric_value"])) add("value");
+        if (has(["factory", "metric_name", "station"])) add("labels");
+        if (has(["model", "env", "input_tokens", "output_tokens", "run_id", "started_at", "finished_at", "estimated_usd", "trace_id"])) add("metadata");
+        return new Response(JSON.stringify({ ok: true, job: unclaimed.name, status: "unclaimed", nextDueAt: null, recovered: false, ignored: notKept, claimed: false, pings: unclaimed.pings, expiresAt: unclaimed.expiresAt }), { status: 200, headers });
+      }
+      if (unclaimed.reason === "rate_limited") return new Response(JSON.stringify({ ok: false, reason: "rate_limited", retryAfterSeconds: unclaimed.retryAfterSeconds }), { status: 429, headers: { ...headers, "retry-after": String(unclaimed.retryAfterSeconds) } });
+    }
   } catch (e) {
     return pingUnavailable(e, token, headers);
   }

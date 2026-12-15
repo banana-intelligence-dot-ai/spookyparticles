@@ -8,7 +8,8 @@ import { appendAudit } from "./audit";
 import { track } from "./analytics/server";
 import { cleanArrival, recordUsage, rememberArrival } from "./analytics/usage";
 import { randomToken, sha256Hex } from "./crypto";
-import { createDeviceHandlers, createIpLimiter, START_LIMIT, type AuditRow, type DeviceAccess, type DeviceDeps, type DeviceStore } from "./device-auth";
+import { createDeviceHandlers, START_LIMIT, type AuditRow, type DeviceAccess, type DeviceDeps, type DeviceStore } from "./device-auth";
+import { createIpLimiter } from "./ip-limit";
 import { appUrl } from "./env";
 import { requireActor } from "./require-actor";
 

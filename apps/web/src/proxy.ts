@@ -5,11 +5,15 @@ import { cleanRef } from "@/lib/analytics/ref";
 
 /**
  * Optimistic gate for the app shell and the agent approve page: no session cookie, back to the
- * landing page. /link comes back to itself, code and all, after sign-in.
+ * landing page. Claim links reach /link signed out because their fragment is available only there.
+ * Agent approval links come back to /link, code and all, after sign-in.
  * Real authorization happens in every /api/v1 route via requireActor().
  */
 export function proxy(request: NextRequest, event?: NextFetchEvent) {
   if (!getSessionCookie(request)) {
+    if (request.nextUrl.pathname === "/link" && request.nextUrl.searchParams.has("claim")) {
+      return NextResponse.next();
+    }
     const to = new URL("/?signin=required", request.url);
     if (request.nextUrl.pathname === "/link") {
       to.searchParams.set("returnTo", linkReturnTo(request.nextUrl.searchParams.get("code")));

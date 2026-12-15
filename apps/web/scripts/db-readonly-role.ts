@@ -33,7 +33,7 @@ const DENY_TABLES = new Set(["session", "verification", "messages", "receipts"])
 const DENY_COLUMNS = new Set([
   "account.access_token", "account.refresh_token", "account.id_token", "account.password",
   "connections.encrypted_access_token", "connections.encrypted_refresh_token", "connections.key_id",
-  "checkin_jobs.token", "checkin_jobs.probe",
+  "checkin_jobs.token", "unclaimed_checkins.token", "unclaimed_checkins.claim_code_hash", "checkin_jobs.probe",
   "alert_channels.encrypted_target",
   "api_keys.hashed_key",
 ]);

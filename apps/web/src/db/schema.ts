@@ -697,6 +697,42 @@ export const checkinJobs = pgTable(
   (t) => [uniqueIndex("checkin_jobs_token_uq").on(t.token), uniqueIndex("checkin_jobs_user_external_ref_uq").on(t.userId, t.externalRef), index("checkin_jobs_user_idx").on(t.userId), index("checkin_jobs_due_idx").on(t.status, t.nextDueAt)],
 );
 
+/**
+ * Keyless check-in links waiting for a person to claim them. These rows deliberately keep only
+ * the link state needed to receive pings and become a normal check-in job. Network request data
+ * is rate-limited in memory and never enters this table.
+ */
+export const unclaimedCheckins = pgTable(
+  "unclaimed_checkins",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    token: text("token").notNull(),
+    claimCodeHash: text("claim_code_hash").notNull(),
+    name: text("name").notNull(),
+    periodMinutes: integer("period_minutes").notNull(),
+    graceMinutes: integer("grace_minutes").notNull(),
+    schedule: text("schedule"),
+    timeZone: text("time_zone"),
+    client: text("client"),
+    createdAt: now("created_at"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    pingCount: integer("ping_count").notNull().default(0),
+    dayPings: integer("day_pings").notNull().default(0),
+    dayStartedAt: timestamp("day_started_at", { withTimezone: true }),
+    lastPingAt: timestamp("last_ping_at", { withTimezone: true }),
+    lastPingKind: text("last_ping_kind"),
+    claimedAt: timestamp("claimed_at", { withTimezone: true }),
+    claimedBy: text("claimed_by").references(() => user.id, { onDelete: "set null" }),
+    claimedJobId: uuid("claimed_job_id").references(() => checkinJobs.id, { onDelete: "set null" }),
+  },
+  (t) => [
+    uniqueIndex("unclaimed_checkins_token_uq").on(t.token),
+    uniqueIndex("unclaimed_checkins_claim_code_hash_uq").on(t.claimCodeHash),
+    index("unclaimed_checkins_expires_idx").on(t.expiresAt),
+    index("unclaimed_checkins_created_idx").on(t.createdAt),
+  ],
+);
+
 /** One row per fallback dispatch attempt. The unique (job, window) index is the once-per-window guard. */
 export const checkinFallbacks = pgTable(
   "checkin_fallbacks",
