@@ -61,6 +61,8 @@ Every API answer is live and needs the person's Spooky key, except these keyless
 | Report a break and save a check that would have caught it | \`POST /api/v1/breaks\`, MCP \`report_break\` | \`say back\` |
 | Read past breaks and who noticed first | \`GET /api/v1/breaks\`, MCP \`list_breaks\` | \`go\` |
 
+| Read how much Spooky tells your person | \`GET /api/v1/alert-settings\`, MCP \`get_alert_settings\` | \`go\` |
+| Change it: only what needs them, or everything; account email; daily digest | \`PATCH /api/v1/alert-settings\`, MCP \`update_alert_settings\` | \`say back\` |
 | Add or change where alerts go | \`POST /api/v1/alert-channels\`, MCP \`add_alert_channel\` | \`say back\` |
 | Stop watching a project, or one kind of alert | \`POST /api/v1/mutes\`, MCP \`mute\` | \`say back\` |
 | Set a quiet window | \`POST /api/v1/quiet\`, MCP \`set_quiet\` | \`say back\` |

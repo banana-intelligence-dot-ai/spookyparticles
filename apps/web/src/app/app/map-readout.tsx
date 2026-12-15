@@ -7,20 +7,7 @@ import { CopyButton } from "@/components/copy-button";
 import { buttonStyles } from "@/components/ui";
 import { formatCents } from "@/components/use-api";
 import { absoluteTime, relativeTime } from "./data-model";
-import { kindCount, type StarDetail } from "./sky";
-
-const KIND: Record<string, string> = {
-  provider_account: "GitHub account",
-  inbox: "Inbox",
-  repo: "Repo",
-  deployment: "Deployment",
-  domain: "Domain",
-  database: "Database",
-  project: "Project",
-  subscription: "Subscription",
-  service: "Service",
-  api_key: "Key",
-};
+import { kindCount, kindLabel, type StarDetail } from "./sky";
 
 const VERB: Record<string, string> = {
   repo: "pushed",
@@ -116,7 +103,7 @@ export function MapReadout({
   return (
     <div className="flex min-h-16 flex-wrap items-center gap-x-6 gap-y-2 border-t border-line-1 px-4 py-3 sm:px-6">
       <div className="min-w-0 flex-1 basis-56">
-        <p className="text-[12px] text-fg-2">{KIND[star.kind] ?? star.kind}</p>
+        <p className="text-[12px] text-fg-2">{kindLabel(star.kind, detail?.provider)}</p>
         <div className="flex min-w-0 items-center gap-1">
           <span className="truncate font-mono text-[16px] text-fg" title={star.label}>
             {star.label}

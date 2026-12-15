@@ -34,7 +34,7 @@ describe("alert email only to a verified address", () => {
 
   it("deliverToPerson reports the same not-sent result", async () => {
     withUser({ email: "admin@example.com", emailVerified: false });
-    const result = await deliverToPerson("user-1", { subject: "Down", text: "Down" }, { source: "test", project: null });
+    const result = await deliverToPerson("user-1", { subject: "Down", text: "Down" }, { source: "test", project: null, class: "needs_you" });
     expect(result).toEqual([{ kind: "email", label: "account email", ok: false, reason: "email_unverified" }]);
     expect(sendEmail).not.toHaveBeenCalled();
   });

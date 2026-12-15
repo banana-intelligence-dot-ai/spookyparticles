@@ -289,13 +289,16 @@ export function dueProbeOccurrence(schedule: string, timeZone: string, createdMs
   return latest !== undefined && latest >= createdMs && latest >= (scheduleChangedMs ?? -Infinity) && latest > (lastPingMs ?? -Infinity) && nowMs - latest <= 2 * 60 * 60_000 ? latest : null;
 }
 
-export async function safeGetJson(rawUrl: string): Promise<{ ok: true; json: unknown } | { ok: false; note: string }> {
+export async function safeGetJson(rawUrl: string): Promise<{ ok: true; json: unknown; movedTo?: string } | { ok: false; note: string }> {
   const page = await fetchPublic(rawUrl, "application/json", 64 * 1024);
   if (!page.ok) return page;
-  if (page.status >= 300 && page.status < 400) return { ok: false, note: "redirected" };
-  if (page.status < 200 || page.status >= 300) { const why = replyReason(page.body); return { ok: false, note: why ? `status ${page.status}: ${why}` : `status ${page.status}` }; }
-  if (page.capped) return { ok: false, note: "response too large" };
-  try { return { ok: true, json: JSON.parse(page.body) }; } catch { return { ok: false, note: "not JSON" }; }
+  if (page.status >= 300 && page.status < 400) return { ok: false, note: redirectNote(page) };
+  const fail = (note: string) => ({ ok: false as const, note: withMoved(note, page.movedTo) });
+  if (page.status < 200 || page.status >= 300) { const why = replyReason(page.body); return fail(why ? `status ${page.status}: ${why}` : `status ${page.status}`); }
+  if (page.capped) return fail("response too large");
+  let json: unknown;
+  try { json = JSON.parse(page.body); } catch { return fail("not JSON"); }
+  return page.movedTo ? { ok: true, json, movedTo: page.movedTo } : { ok: true, json };
 }
 
 const REASON_FIELDS = ["error", "message", "reason", "detail", "cause"];
@@ -382,15 +385,67 @@ export function judgePage(links: { text: string; href: string }[], rules: PageRu
   return { failures, toCheck: toCheck.slice(0, MAX_ANSWER_LINKS) };
 }
 
-async function fetchPublic(rawUrl: string, accept: string, limit: number): Promise<{ ok: true; status: number; body: string; capped: boolean } | { ok: false; note: string }> {
+/** Redirects followed per check, each on the same site and each resolved and pinned on its own. */
+const MAX_REDIRECTS = 3;
+const isPublicUrl = (url: URL) => url.protocol === "https:" && Boolean(url.hostname) && !isIP(url.hostname) && !url.hostname.startsWith("[") && !url.username && !url.password && (!url.port || url.port === "443");
+const siteOf = (host: string) => host.toLowerCase().replace(/^www\./, "");
+/** The check-in writer keeps the first 200 characters of a note. */
+const NOTE_MAX = 200;
+/** Longest moved address in a note, so the check's own result keeps room beside it. */
+const MOVED_MAX = 120;
+/**
+ * A redirect address fit for a stored note: the origin and path, never the query or hash. Each
+ * path segment is kept only if it is under 20 characters or a lowercase slug (a-z, 0-9, single
+ * hyphens) whose words are each 15 characters or fewer; anything else (a likely token, with or
+ * without dots, ~, +, = or %) is replaced whole by "…".
+ */
+const keepSegment = (seg: string) => seg.length < 20 || (/^[a-z0-9]+(-[a-z0-9]+)*$/.test(seg) && seg.split("-").every((word) => word.length <= 15));
+const noteAddress = (url: URL) => `${url.origin}${url.pathname.split("/").map((seg) => (keepSegment(seg) ? seg : "…")).join("/")}`;
+/** Clips text to max characters, marking the cut with "…". */
+const clip = (text: string, max: number) => (text.length <= max ? text : `${text.slice(0, Math.max(0, max - 1))}…`);
+/** `movedTo` is already redacted for notes; `finalUrl` is the real final address and stays in memory only. */
+type Fetched = { ok: true; status: number; body: string; capped: boolean; movedTo?: string; finalUrl: string; redirectHost?: string; tooManyRedirects?: boolean } | { ok: false; note: string };
+const redirectNote = (page: { redirectHost?: string; tooManyRedirects?: boolean; movedTo?: string }) => {
+  const head = page.tooManyRedirects ? "too many redirects" : `redirected to ${clip(page.redirectHost ?? "a bad address", 48)}`;
+  if (!page.movedTo) return clip(head, NOTE_MAX);
+  const lead = `${head} after moving to `;
+  return `${lead}${clip(page.movedTo, Math.max(0, NOTE_MAX - lead.length))}`;
+};
+/** Adds "moved to <address>, update the link" so it is never cut: the note before it is trimmed first (and a very long address is clipped), and the whole stays within 200 characters. */
+const withMoved = (note: string, movedTo?: string) => {
+  if (!movedTo) return note.slice(0, 300);
+  const tail = (address: string) => `moved to ${address}, update the link`;
+  const fixed = tail("").length;
+  const end = tail(clip(movedTo, Math.min(MOVED_MAX, NOTE_MAX - fixed)));
+  const room = NOTE_MAX - end.length - 2;
+  return note && room > 1 ? `${clip(note, room)}; ${end}` : end;
+};
+
+/**
+ * One GET to a public https address. Follows at most 3 redirects, only on the same site (hostname
+ * with a leading www. dropped) and only to a public https address; each hop resolves and pins its
+ * own address, all inside one 10 s deadline. A redirect it does not follow comes back as the 3xx,
+ * with where it pointed.
+ */
+async function fetchPublic(rawUrl: string, accept: string, limit: number): Promise<Fetched> {
   let url: URL;
   try { url = new URL(rawUrl); } catch { return { ok: false, note: "invalid URL" }; }
-  if (url.protocol !== "https:" || !url.hostname || isIP(url.hostname) || url.hostname.startsWith("[") || url.username || url.password || (url.port && url.port !== "443")) return { ok: false, note: "address not public" };
+  if (!isPublicUrl(url)) return { ok: false, note: "address not public" };
+  const site = siteOf(url.hostname);
   const deadline = Date.now() + 10_000;
   try {
-    const addresses = await resolvePublic(url.hostname, deadline - Date.now());
-    const page = await pinnedGet(url, addresses[0], deadline - Date.now(), { accept }, limit);
-    return { ok: true, status: page.status, body: page.body, capped: page.capped };
+    for (let hops = 0; ; hops++) {
+      const addresses = await resolvePublic(url.hostname, deadline - Date.now());
+      const page = await pinnedGet(url, addresses[0], deadline - Date.now(), { accept }, limit);
+      const reply = { ok: true as const, status: page.status, body: page.body, capped: page.capped, finalUrl: url.toString(), ...(hops ? { movedTo: noteAddress(url) } : {}) };
+      if (page.status < 300 || page.status >= 400) return reply;
+      if (hops === MAX_REDIRECTS) return { ...reply, tooManyRedirects: true };
+      let next: URL | null = null;
+      try { next = page.location ? new URL(page.location, url) : null; } catch { next = null; }
+      if (!next || !isPublicUrl(next)) return { ...reply, redirectHost: "a bad address" };
+      if (siteOf(next.hostname) !== site) return { ...reply, redirectHost: next.hostname };
+      url = next;
+    }
   } catch (err) {
     const message = (err as Error).message;
     return { ok: false, note: message === "timeout" ? "no reply in 10 s" : message === "address not public" ? "address not public" : "network error" };
@@ -401,9 +456,9 @@ async function fetchPublic(rawUrl: string, accept: string, limit: number): Promi
 export async function checkPage(rawUrl: string, rules: PageRules): Promise<{ ok: boolean; note: string }> {
   const page = await fetchPublic(rawUrl, "text/html", 512 * 1024);
   if (!page.ok) return { ok: false, note: page.note };
-  if (page.status >= 300 && page.status < 400) return { ok: false, note: "redirected" };
-  if (page.status !== 200) return { ok: false, note: `status ${page.status}` };
-  const { failures, toCheck } = judgePage(pageLinks(page.body, rawUrl), rules, rawUrl);
+  if (page.status >= 300 && page.status < 400) return { ok: false, note: redirectNote(page) };
+  if (page.status !== 200) return { ok: false, note: withMoved(`status ${page.status}`, page.movedTo) };
+  const { failures, toCheck } = judgePage(pageLinks(page.body, page.finalUrl), rules, page.finalUrl);
   const answers = await Promise.all(toCheck.map(async (href) => {
     const reply = await fetchPublic(href, "text/html", 0);
     const host = hostOf(href);
@@ -411,7 +466,7 @@ export async function checkPage(rawUrl: string, rules: PageRules): Promise<{ ok:
     return reply.status >= 200 && reply.status < 400 ? null : `${host} answered ${reply.status}`;
   }));
   failures.push(...answers.filter((a): a is string => a !== null));
-  return { ok: failures.length === 0, note: failures.join("; ").slice(0, 300) };
+  return { ok: failures.length === 0, note: withMoved(failures.join("; "), page.movedTo) };
 }
 
 /** Feed blocks read per check, so a hostile feed cannot cause runaway work. */
@@ -491,10 +546,10 @@ export function judgeFeed(items: { count: number; dates: number[] }, rules: Feed
 export async function checkFeed(rawUrl: string, rules: FeedRules, nowMs: number): Promise<{ ok: boolean; note: string }> {
   const page = await fetchPublic(rawUrl, "application/rss+xml, application/atom+xml, application/xml;q=0.9, text/xml;q=0.8", 512 * 1024);
   if (!page.ok) return { ok: false, note: page.note };
-  if (page.status >= 300 && page.status < 400) return { ok: false, note: "redirected" };
-  if (page.status !== 200) return { ok: false, note: `status ${page.status}` };
+  if (page.status >= 300 && page.status < 400) return { ok: false, note: redirectNote(page) };
+  if (page.status !== 200) return { ok: false, note: withMoved(`status ${page.status}`, page.movedTo) };
   const verdict = judgeFeed(feedItems(page.body), rules, nowMs);
-  return { ok: verdict.ok, note: `${verdict.note}${page.capped ? " (read first 512 KB)" : ""}`.slice(0, 300) };
+  return { ok: verdict.ok, note: withMoved(`${verdict.note}${page.capped ? " (read first 512 KB)" : ""}`.slice(0, 300), page.movedTo) };
 }
 
 /** Each account may watch this many URLs, so a write key cannot turn Spooky into a traffic source. */
@@ -560,7 +615,8 @@ export async function runDueProbes(nowMs = Date.now(), limits: { maxPerRun?: num
       else if ("feed" in probe) verdict = await checkFeed(probe.url, probe.feed, nowMs);
       else {
         const result = await safeGetJson(probe.url);
-        verdict = result.ok ? judge(result.json, probe.expect, todayInTimeZone(nowMs, job.timeZone ?? "UTC"), new Date(nowMs)) : { ok: false, note: result.note };
+        if (result.ok) { const judged = judge(result.json, probe.expect, todayInTimeZone(nowMs, job.timeZone ?? "UTC"), new Date(nowMs)); verdict = { ok: judged.ok, note: withMoved(judged.note, result.movedTo) }; }
+        else verdict = { ok: false, note: result.note };
       }
       await recordPingById(job.id, verdict.ok ? "ok" : "fail", verdict.note || null, nowMs);
       ran++; if (verdict.ok) ok++; else failed++;

@@ -131,7 +131,7 @@ const WRITES: [string, Record<string, unknown>][] = [
 it("read tools are available to read keys and write tools are hidden from them", () => {
   const read = toolsFor(actor(["read"]));
   const write = toolsFor(actor(["read", "write"]));
-  expect(Object.keys(read)).toHaveLength(34);
+  expect(Object.keys(read)).toHaveLength(35);
   expect(read).toHaveProperty("link_check");
   expect(write).toHaveProperty("link_check");
   expect(read.factory_runs).toBeDefined();

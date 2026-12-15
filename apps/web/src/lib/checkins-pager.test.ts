@@ -52,7 +52,7 @@ describe("notifyJob GitHub pager", () => {
     vi.mocked(pagerEnabled).mockReturnValue(true);
     vi.mocked(pageGithub).mockResolvedValue({ ok: false, reason: "http 500" });
     await notifyJob(job as never, "job_quiet", notice);
-    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ text: `${notice.text}\nSpooky couldn't start the GitHub fix job: http 500${retireLine()}` }), "owner/repo");
+    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ text: `${notice.text}\nSpooky couldn't start the GitHub fix job: http 500${retireLine()}` }), "owner/repo", undefined, { accountEmail: true });
   });
   it("does not start the fix job when an agent already claimed the project, and tells people instead", async () => {
     const { claimFor } = await import("./claims");
@@ -60,25 +60,25 @@ describe("notifyJob GitHub pager", () => {
     vi.mocked(pagerEnabled).mockReturnValue(true);
     await notifyJob(job as never, "job_quiet", notice);
     expect(pageGithub).not.toHaveBeenCalled();
-    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ text: `${notice.text}\nNo new fix started: an agent is already working on owner/repo.${retireLine()}` }), "owner/repo");
+    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ text: `${notice.text}\nNo new fix started: an agent is already working on owner/repo.${retireLine()}` }), "owner/repo", undefined, { accountEmail: true });
   });
   it("keeps the old human delivery path when the pager is off", async () => {
     vi.mocked(pagerEnabled).mockReturnValue(false);
     await notifyJob(job as never, "job_quiet", notice);
     expect(channelReads).toBe(0);
     expect(pageGithub).not.toHaveBeenCalled();
-    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ text: `${notice.text}${retireLine()}` }), "owner/repo");
+    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ text: `${notice.text}${retireLine()}` }), "owner/repo", undefined, { accountEmail: true });
   });
   it("sends number alerts through channels without starting a fix job", async () => {
     vi.mocked(pagerEnabled).mockReturnValue(true);
     await notifyJob(job as never, "job_value", { subject: "Daily check: 100% limit", text: "Daily check reached its cap.", priority: "high", key: "job_value:cap:job-1" });
     expect(pageGithub).not.toHaveBeenCalled();
-    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ priority: "high", text: "Daily check reached its cap." }), "owner/repo");
+    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ priority: "high", text: "Daily check reached its cap." }), "owner/repo", undefined, { accountEmail: true });
   });
   it("still alerts, without the retire link, when the master key is missing", async () => {
     vi.mocked(pagerEnabled).mockReturnValue(false);
     vi.stubEnv("SP_MASTER_KEY", "");
     await notifyJob(job as never, "job_quiet", notice);
-    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ text: notice.text }), "owner/repo");
+    expect(deliverToAll).toHaveBeenCalledWith("user-1", expect.objectContaining({ text: notice.text }), "owner/repo", undefined, { accountEmail: true });
   });
 });

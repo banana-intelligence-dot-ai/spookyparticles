@@ -275,7 +275,7 @@ export async function revokeConnection(c: Connection, actor: string, auditDetail
 type RunLike = { finishedAt: Date | null };
 
 /**
- * Which run a connection shows. Hosts (Vercel, GitHub) are re-read in the background every few
+ * Which run a connection shows. Hosts (Vercel, Cloudflare, GitHub) are re-read in the background every few
  * minutes; that routine refresh must not make a synced connection look like it never finished.
  * So a host shows its newest finished run while a newer one is in flight (refreshing: true).
  * Gmail and a host's first sync show the newest run, so real progress stays visible.
@@ -283,7 +283,7 @@ type RunLike = { finishedAt: Date | null };
  */
 export function pickShownRun<R extends RunLike>(provider: string, runs: R[]): { run: R | null; refreshing: boolean } {
   const newest = runs[0] ?? null;
-  if (!newest || newest.finishedAt || (provider !== "vercel" && provider !== "github")) return { run: newest, refreshing: false };
+  if (!newest || newest.finishedAt || (provider !== "vercel" && provider !== "github" && provider !== "cloudflare")) return { run: newest, refreshing: false };
   const done = runs.find((r) => r.finishedAt);
   return done ? { run: done, refreshing: true } : { run: newest, refreshing: false };
 }

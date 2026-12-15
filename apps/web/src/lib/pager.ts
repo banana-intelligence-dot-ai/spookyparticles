@@ -145,7 +145,7 @@ export async function escalatePages(nowMs = Date.now()): Promise<number> {
     const row = { id };
     await db.insert(schema.events).values({ userId: p.userId, name: "pager.escalated", properties: { jobId: p.jobId, pagedAt: p.at }, createdAt: new Date(nowMs) });
     const hhmm = new Date(p.at).toISOString().slice(11, 16);
-    const results = await deliverToPerson(p.userId, { subject: `${job.name}: still broken after 15 min`, text: `Spooky paged a GitHub job at ${hhmm} UTC. It hasn't fixed it yet. Your agent machines can take it now.${job.lastNote ? `\n${job.lastNote}` : ""}`, link: new URL("/app/jobs", appUrl()).toString(), priority: "high" }, { source: "github_pager_escalation", project: job.project, jobId: job.id, kind: "job_quiet" });
+    const results = await deliverToPerson(p.userId, { subject: `${job.name}: still broken after 15 min`, text: `Spooky paged a GitHub job at ${hhmm} UTC. It hasn't fixed it yet. Your agent machines can take it now.${job.lastNote ? `\n${job.lastNote}` : ""}`, link: new URL("/app/jobs", appUrl()).toString(), priority: "high" }, { source: "github_pager_escalation", project: job.project, jobId: job.id, kind: "job_quiet", class: "needs_you" });
     const ok = results.some((r) => r.ok);
     await db.update(schema.alerts).set({ sentAt: ok ? new Date(nowMs) : null, error: ok ? null : "no channel", payload: { jobId: job.id, project: job.project, pagedAt: p.at, deliveries: results } }).where(eq(schema.alerts.id, row.id));
     sent += 1;

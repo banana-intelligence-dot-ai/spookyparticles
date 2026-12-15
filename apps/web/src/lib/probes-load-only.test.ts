@@ -74,7 +74,7 @@ describe("load-only page check: judging", () => {
 
   it("fails on a redirect, an error status, a private address or no reply", async () => {
     pinnedGet.mockResolvedValueOnce(reply(301, ""));
-    expect(await checkPage("https://example.com/", {})).toEqual({ ok: false, note: "redirected" });
+    expect(await checkPage("https://example.com/", {})).toEqual({ ok: false, note: "redirected to a bad address" });
     pinnedGet.mockResolvedValueOnce(reply(503, "down"));
     expect(await checkPage("https://example.com/", {})).toEqual({ ok: false, note: "status 503" });
     pinnedGet.mockResolvedValueOnce(reply(204, ""));

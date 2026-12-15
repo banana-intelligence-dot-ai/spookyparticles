@@ -122,6 +122,7 @@ const operationAt = (method: string, path: string) =>
 
 const bodyOperations: Record<string, readonly string[]> = {
   "POST /api/v1/agent-first": ["on"],
+  "PATCH /api/v1/alert-settings": [],
   "POST /api/v1/alarms": ["project", "check"],
   "DELETE /api/v1/alarms": ["project", "check"],
   "POST /api/v1/alert-channels": ["kind", "target"],

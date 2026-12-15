@@ -37,7 +37,7 @@ export async function GET(req: Request) {
   const rows = await getDb()
     .select()
     .from(schema.connections)
-    .where(and(inArray(schema.connections.provider, ["vercel", "github"]), eq(schema.connections.status, "active")));
+    .where(and(inArray(schema.connections.provider, ["vercel", "github", "cloudflare"]), eq(schema.connections.status, "active")));
   // Vercel schedules first: a job whose history turned unreadable is set to wait before the
   // general sweep could alert on it. Then quiet jobs, then the host resync.
   let ok = true;

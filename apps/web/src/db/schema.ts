@@ -586,14 +586,20 @@ export const alerts = pgTable(
   (t) => [uniqueIndex("alerts_user_key_uq").on(t.userId, t.key), index("alerts_user_created_idx").on(t.userId, t.createdAt)],
 );
 
-/** Per-user alert switches. No row means the defaults: deploy failures on. */
+/** Per-user alert switches. No row means the defaults: only what needs you, deploy failures on, digest off. */
 export const alertSettings = pgTable("alert_settings", {
   userId: text("user_id")
     .primaryKey()
     .references(() => user.id, { onDelete: "cascade" }),
   deployFailed: boolean("deploy_failed").notNull().default(true),
-  /** The morning summary: what needs you, what alerted in the last day, what is fine. */
+  /** The old digest opt-out. The digest now also needs `digest` on (opt-in, #102). */
   dailyDigest: boolean("daily_digest").notNull().default(true),
+  /** needs_me: tell the person only what Spooky could not fix itself. everything: every notice, as before #102. */
+  notifyLevel: text("notify_level").$type<"needs_me" | "everything">().notNull().default("needs_me"),
+  /** Fall back to the sign-in address when no channel is set. */
+  accountEmail: boolean("account_email").notNull().default(true),
+  /** The morning summary of what Spooky fixed. Opt-in. */
+  digest: boolean("digest").notNull().default(false),
   updatedAt: now("updated_at"),
 });
 

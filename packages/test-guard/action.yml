@@ -9,4 +9,6 @@ runs:
   steps:
     - name: Check the test surface
       shell: bash
+      env:
+        TEST_GUARD_SKIP_SCAN: apply
       run: node "$GITHUB_ACTION_PATH/guard.mjs"

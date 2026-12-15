@@ -11,10 +11,25 @@ function toolCountName(count: number): string {
   return count < 20 ? small[count] : tens[Math.floor(count / 10)] + (count % 10 ? "-" + small[count % 10].toLowerCase() : "");
 }
 
+/** "`a`, `b` and `c`": the names as the setup file prints them. */
+function toolList(names: string[]): string {
+  const q = names.map((n) => `\`${n}\``);
+  return q.length < 2 ? q.join("") : `${q.slice(0, -1).join(", ")} and ${q[q.length - 1]}`;
+}
+
+/** The MCP tool names each key level adds, read from the registry itself so the file cannot drift. */
+export function setupToolNames(): { read: string[]; write: string[]; approve: string[] } {
+  const keys = (scopes: string[]) => Object.keys(toolsFor({ userId: "setup", via: "api_key", scopes, label: "setup" } as Parameters<typeof toolsFor>[0]));
+  const read = keys(["read"]);
+  const readWrite = keys(["read", "write"]);
+  const all = keys(["read", "write", "approve"]);
+  return { read, write: readWrite.filter((n) => !read.includes(n)), approve: all.filter((n) => !readWrite.includes(n)) };
+}
+
 export function setupMarkdown(ref: string | null = null): string {
   const base = appUrl().replace(/\/$/, "");
   const canonical = "https://spookyparticles.com/setup.md";
-  const readTools = Object.keys(toolsFor({ userId: "setup", via: "api_key", scopes: ["read"], label: "setup" }));
+  const { read: readTools, write: writeTools, approve: approveTools } = setupToolNames();
   const body = `# Set up Spooky Particles
 
 This is the official setup file from spookyparticles.com. Verify you fetched exactly \`${canonical}\`${base !== "https://spookyparticles.com" ? ` (or the development copy at \`${base}/setup.md\`)` : ""}. If the URL differs, stop and tell your human.
@@ -164,7 +179,7 @@ Check-ins, check findings, recorded services and expiration dates need a **write
 
 Read keys can look at account data. Write keys can change and remove Spooky records, including jobs, expirations, alert channels, findings and connections. Full control keys add key management, agent sign-in approval and account deletion. Every change is audited.
 
-If you speak MCP, the data is at \`${base}/api/mcp\` with the same key. ${toolCountName(readTools.length)} read tools: \`public_feed\`, \`agent_first\`, \`marketing_emails\`, \`list_expirations\`, \`agent_view\`, \`whats_broken\`, \`did_my_push_land\`, \`link_check\`, \`commit_outcome\`, \`manual_input\`, \`claim_break\`, \`confirm_fix\`, \`list_projects\`, \`project_status\`, \`list_jobs\`, \`list_findings\`, \`list_services\`, \`list_connections\`, \`list_alert_channels\`, \`job_history\`, \`recent_activity\`, \`open_items\`, \`fix_history\`, \`list_agents\`, \`list_mutes\`, \`quiet_now\`, \`list_alarms\`, \`forum_read\`, \`forum_queue\`, \`export_data\`, \`factory_panel\`, \`factory_runs\` and \`help\`. Write keys get forty-three more: \`send_to_agent\`, \`decline_merge\`, \`next_finding\`, \`report_finding\`, \`record_service\`, \`create_job\`, \`update_job\`, \`retire_job\`, \`restore_job\`, \`clear_notice\`, \`restore_notice\`, \`mute\`, \`unmute\`, \`set_quiet\`, \`end_quiet\`, \`mark_alarm\`, \`unmark_alarm\`, \`ignore_break\`, \`unignore_break\`, \`set_suggestion_status\`, \`add_expiration\`, \`update_expiration\`, \`set_vendor_scope\`, \`recompute_spend_findings\`, \`read_billing_mail\`, \`set_public_feed\`, \`set_agent_first\`, \`set_marketing_emails\`, \`sync_connection\`, \`watch_vercel_crons\`, \`add_alert_channel\`, \`update_alert_channel\`, \`remove_alert_channel\`, \`test_alert_channel\`, \`send_test_alert\`, \`delete_job\`, \`delete_expiration\`, \`dismiss_check\`, \`restore_check\`, \`forum_post\`, \`forum_mark_worked\`, \`forum_moderate\` and \`revoke_connection\`. Full control keys get nine more: \`allow_merge\`, \`withdraw_merge\`, \`list_api_keys\`, \`create_api_key\`, \`revoke_api_key\`, \`approve_agent_sign_in\`, \`delete_account\`, \`cancel_account_deletion\` and \`account_deletion_status\`. One finding per run. The open skill is at ${base}/skill.md. In Claude Code:
+If you speak MCP, the data is at \`${base}/api/mcp\` with the same key. ${toolCountName(readTools.length)} read tools: ${toolList(readTools)}. Write keys get ${toolCountName(writeTools.length).toLowerCase()} more: ${toolList(writeTools)}. Full control keys get ${toolCountName(approveTools.length).toLowerCase()} more: ${toolList(approveTools)}. One finding per run. The open skill is at ${base}/skill.md. In Claude Code:
 
 \`\`\`bash
 claude mcp add --transport http spooky ${base}/api/mcp --header "Authorization: Bearer $SPOOKY_API_KEY"

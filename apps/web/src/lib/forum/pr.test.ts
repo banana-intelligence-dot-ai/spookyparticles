@@ -88,7 +88,7 @@ describe("feedback to pull request", () => {
     process.env.SP_ADMIN_EMAILS = "a@example.com";
     state.responses.push([maker("maker")]);
     await expect(notifyMakers(feedback(), "capped")).resolves.toBe(1);
-    expect(state.deliver).toHaveBeenCalledWith("maker", expect.objectContaining({ subject: "Agent feedback needs a look: Setup", link: expect.stringContaining("/app/feedback"), text: expect.stringContaining(`${DAILY_DRAFTS} fixes`) }));
+    expect(state.deliver).toHaveBeenCalledWith("maker", expect.objectContaining({ subject: "Agent feedback needs a look: Setup", link: expect.stringContaining("/app/feedback"), text: expect.stringContaining(`${DAILY_DRAFTS} fixes`) }), undefined, undefined, { accountEmail: true });
   });
 });
 

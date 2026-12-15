@@ -195,6 +195,15 @@ export const PUBLIC_API_REGISTRY = {
     patch: bodyOperation("Update an alert channel.", jsonBody({ project: nullableString }, ["project"])),
     delete: operation("Remove an alert channel."),
   },
+  "/api/v1/alert-settings": {
+    get: operation("Read how much Spooky tells this account: notify_level, account_email, digest, deploy_failed."),
+    patch: bodyOperation("Change how much Spooky tells this account.", jsonBody({
+      notify_level: { type: "string", enum: ["needs_me", "everything"] },
+      account_email: boolean,
+      digest: boolean,
+      deploy_failed: boolean,
+    }, [])),
+  },
   "/api/v1/alert-channels/{id}/test": { post: operation("Send a test through an alert channel.") },
   "/api/v1/alerts/test": { post: operation("Send a sample alert.") },
   "/api/v1/api-keys": {

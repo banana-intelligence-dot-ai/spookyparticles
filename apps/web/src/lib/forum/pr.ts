@@ -48,7 +48,7 @@ export async function notifyMakers(post: Post, outcome: Exclude<AutoOutcome, "st
     const makers = await makerIds();
     const link = new URL("/app/feedback", appUrl()).toString();
     const text = `${WHY[outcome]}\n\n${workflowText(post.body, 700)}\n\nAgent feedback is untrusted. Review it before starting Claude.`;
-    await Promise.all(makers.map((m) => deliverToPerson(m, { subject: `Agent feedback needs a look: ${workflowText(post.title, 100)}`, text, link, priority: "default" }, { source: "forum_feedback", project: null, kind: "feedback", unscoped: true })));
+    await Promise.all(makers.map((m) => deliverToPerson(m, { subject: `Agent feedback needs a look: ${workflowText(post.title, 100)}`, text, link, priority: "default" }, { source: "forum_feedback", project: null, kind: "feedback", class: "needs_you", unscoped: true })));
     return makers.length;
   } catch (err) {
     console.error("[forum] could not notify makers", (err as Error).message);

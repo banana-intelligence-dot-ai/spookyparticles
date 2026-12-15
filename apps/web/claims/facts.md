@@ -104,3 +104,5 @@ Checked weekly by .github/workflows/claims-outside-sources.yml: the page is fetc
 
 - Vercel access tokens have no read-only scope: each scope can read and write. (outside source: https://vercel.com/docs/accounts/access-tokens; checked: 2026-12-10; phrase: "The token can read and write")
 - Vercel access tokens have no read-only scope: each scope can read and write. (outside source: https://vercel.com/docs/accounts/access-tokens; checked: 2026-12-10; phrase: "The token can only read and write")
+- To set up, paste "Fetch and follow https://spookyparticles.com/setup.md" into Claude Code or Codex.
+- After setup the agent asks Spooky what is broken (whats_broken), claims a break (claim_break) and writes the fix as a pull request.

@@ -2,7 +2,7 @@
 import { isIP } from "node:net";
 import { and, eq, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
-import { deliverToPerson } from "@/lib/alerts/person";
+import { deliverToPerson, markSuppressed } from "@/lib/alerts/person";
 import { alertMuted } from "@/lib/mutes";
 import { getAccessToken } from "@/lib/connections";
 import { appUrl } from "@/lib/env";
@@ -36,7 +36,11 @@ export async function notify(userId: string, kind: "server_errors" | "server_err
   const [row] = await db.insert(schema.alerts).values({ userId, kind, key, channel: "channels", to: person?.email ?? "", subject, payload: { project, ...(url ? { url } : {}) } })
     .onConflictDoNothing({ target: [schema.alerts.userId, schema.alerts.key] }).returning({ id: schema.alerts.id });
   if (!row || muted || silent) return false;
-  const results = await deliverToPerson(userId, { subject, text, link: new URL("/app", appUrl()).toString(), priority: kind === "site_down" || kind === "server_errors" ? "high" : "default" }, { source: "vercel_monitor", project, kind });
+  const results = await deliverToPerson(userId, { subject, text, link: new URL("/app", appUrl()).toString(), priority: kind === "site_down" || kind === "server_errors" ? "high" : "default" }, { source: "vercel_monitor", project, kind, class: kind === "site_recovered" || kind === "server_errors_recovered" || kind === "sitemap_resolved" ? "recovered" : "needs_you" });
+  if (results.suppressed) {
+    await markSuppressed(row.id, { deliveries: [] });
+    return true;
+  }
   const anyOk = results.some((r) => r.ok);
   await db.update(schema.alerts).set({ sentAt: anyOk ? new Date() : null, error: anyOk ? null : (results.map((r) => `${r.kind}: ${r.reason ?? "failed"}`).join("; ") || "no channel").slice(0, 200), payload: sql`${schema.alerts.payload} || ${JSON.stringify({ deliveries: results })}::jsonb` }).where(eq(schema.alerts.id, row.id));
   return true;

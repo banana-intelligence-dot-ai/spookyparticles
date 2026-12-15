@@ -128,3 +128,7 @@ automate fixes: a failed deploy or a missed scheduled job starts a github workfl
 spooky acts within the rules set in your repo: the workflow and branch rules you set up. || fixes run as a github workflow in your repo
 by default, feedback goes to the private repo banana-intelligence-dot-ai/spooky-particles (the maker_repo default in the code). || by default, feedback goes to the private repo banana-intelligence-dot-ai/spooky-particles || trust: lib/claims-proofs#makerRepoViolations
 vercel access tokens have no read-only scope: each scope can read and write. || vercel access tokens have no read-only scope: each scope can read and write
+# B27: the three llms.txt sentences that were unlisted, now backed by facts.md.
+how to get your coding agent to fix production failures: paste "fetch and follow https://spookyparticles.com/setup.md" into claude code or codex. || paste "fetch and follow https://spookyparticles.com/setup.md" into claude code or codex
+you approve a sign-in code on screen and click the connection links, so the agent never holds an oauth token. || so the agent never holds an oauth token
+from then on it asks spooky what is broken (whats_broken), claims a break (claim_break) and writes the fix as a pull request. || asks spooky what is broken (whats_broken), claims a break (claim_break) and writes the fix as a pull request

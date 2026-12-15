@@ -25,7 +25,9 @@ import { MORE } from "../rail";
 import { SignInWays, type Identity } from "./sign-in-ways";
 import { Stopped } from "./stopped";
 import { VercelConnect } from "./vercel-connect";
+import { CloudflareConnect } from "./cloudflare-connect";
 import { Channels, type Channel } from "./channels";
+import { AlertLevel } from "./alert-level";
 import { authClient } from "@/lib/auth-client";
 import {
   PROVIDER,
@@ -59,6 +61,7 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
   const [linking, setLinking] = useState(false);
   // Setup on Today links here with ?vercel=open so the form is already open.
   const [vercelOpen, setVercelOpen] = useState(() => params.get("vercel") === "open");
+  const [cloudflareOpen, setCloudflareOpen] = useState(false);
   // The clock is read in an effect, once per refresh: never Date.now() during render.
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => setNow(Date.now()), [conns.data]);
@@ -110,6 +113,9 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
   );
   const hasVercel = list.some(
     (c) => c.provider === "vercel" && c.status !== "revoked",
+  );
+  const hasCloudflare = list.some(
+    (c) => c.provider === "cloudflare" && c.status !== "revoked",
   );
   const otherAccount =
     connected === "gmail" &&
@@ -205,6 +211,16 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
                 {hasVercel ? "Add another token" : "Add Vercel token"}
               </button>
             ),
+            cloudflare: (
+              <button
+                type="button"
+                className={buttonStyles.secondary}
+                aria-expanded={cloudflareOpen}
+                onClick={() => setCloudflareOpen((v) => !v)}
+              >
+                {hasCloudflare ? "Add another token" : "Add Cloudflare token"}
+              </button>
+            ),
           }}
           panels={{
             // Once Vercel is connected, the setup guide waits behind its button instead of sitting open above the accounts.
@@ -215,10 +231,18 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
                 onClose={() => setVercelOpen(false)}
               />
             ) : null,
+            cloudflare: cloudflareOpen ? (
+              <CloudflareConnect onConnected={() => conns.reload()} onClose={() => setCloudflareOpen(false)} />
+            ) : null,
           }}
         />
       ) : null}
 
+      {conns.data ? (
+        <div className="mt-14">
+          <AlertLevel channelCount={(channels.data?.channels ?? []).filter((c) => c.enabled && (c.kind as string) !== "github").length} />
+        </div>
+      ) : null}
       {conns.data ? (
         <div className="mt-14">
           <Channels list={channels.data?.channels ?? []} loading={channels.loading} onChanged={() => channels.reload()} onNotice={setNotice} />
@@ -368,7 +392,7 @@ const ORDER: Connection["provider"][] = [
 /** The accounts Spooky watches projects through. Gmail is an optional extra, listed last on its own. */
 export const MAIN: Connection["provider"][] = ["github", "vercel", "supabase", "cloudflare"];
 /** Providers that get a section even before anything is connected: the way in lives beside the rows. */
-const ALWAYS: Connection["provider"][] = ["github", "gmail", "vercel"];
+const ALWAYS: Connection["provider"][] = ["github", "gmail", "vercel", "cloudflare"];
 
 /** One line of what each empty section will hold once connected. */
 const EMPTY_LINE: Partial<Record<Connection["provider"], string>> = {
@@ -378,6 +402,8 @@ const EMPTY_LINE: Partial<Record<Connection["provider"], string>> = {
     "Optional. Notices from your hosts that land in this inbox. One scope, gmail.readonly.",
   vercel:
     "Every project on the account or team, including ones that never touched GitHub. Read-only in code: GET plus one schedule-history query.",
+  cloudflare:
+    "Every Worker, Pages project and domain on your accounts. A read-only token; Spooky refuses one that can edit.",
 };
 
 /** The connection rows, grouped by provider, each section with its own way in. Presentational: the view owns data and actions. */

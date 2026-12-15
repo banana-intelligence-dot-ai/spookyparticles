@@ -18,8 +18,8 @@ import { timeLimit, userGithubToken, type Fallback, type StoredFallback } from "
 import { workflowDispatchIssues } from "@/lib/fallback-workflow";
 import { readWorkflowState, type WorkflowState } from "@/lib/github-dispatch";
 
-/** "log": record only, never refuse. "block": refuse a save the check says GitHub would not accept. Ships as "log". */
-export const FALLBACK_CHECK_MODE: "log" | "block" = "log";
+/** "log": record only, never refuse. "block": refuse a save the check says GitHub would not accept. Block since B27 (Dec 15): 20 audit rows over Dec 10 to 11, 0 false refusals. */
+export const FALLBACK_CHECK_MODE: "log" | "block" = "block";
 export const FILE_READ_TIMEOUT_MS = 8_000;
 /** The states GitHub gives a workflow someone turned off. */
 export const DISABLED_STATES = ["disabled_manually", "disabled_inactivity", "disabled_fork"] as const;

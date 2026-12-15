@@ -94,7 +94,7 @@ describe("fixer only escalations", () => {
     mode = "normal";
     expect(await escalateAgentAlerts(now + 60_000)).toEqual({ emailed: 0, resolved: 0 });
     expect(deliverToAll).not.toHaveBeenCalled();
-    await deliverToPerson("user-1", { subject: "New failure", text: "New failure" }, { source: "checkins", project: job.project, jobId: job.id, kind: "job_failed" });
+    await deliverToPerson("user-1", { subject: "New failure", text: "New failure" }, { source: "checkins", project: job.project, jobId: job.id, kind: "job_failed", class: "needs_you" });
     expect(deliverToAll).toHaveBeenCalledTimes(1);
   });
 

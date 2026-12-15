@@ -32,6 +32,7 @@ import { alarmInput, alarmsFor, setAlarm } from "@/lib/alarms";
 import { openItemsFor } from "@/lib/open-items";
 import { publicFeedEnabled, setPublicFeed } from "@/lib/public-fixes";
 import { agentFirstEnabled, setAgentFirst } from "@/lib/agent-first";
+import { readAlertSettings, settingsView, updateAlertSettings } from "@/lib/alerts/settings";
 import { marketingFor, setMarketing } from "@/lib/marketing";
 import { runHistoryFor } from "@/lib/run-history";
 import { recordInboxRead } from "@/lib/agent-listening";
@@ -121,6 +122,12 @@ export function toolsFor(actor: Actor): ToolRegistry {
       inputSchema: empty,
       validate: (input) => validate(input, [], []),
       run: async () => ({ on: await agentFirstEnabled(userId) }),
+    }),
+    get_alert_settings: tool({
+      description: "How much Spooky tells this person. notify_level needs_me (the default) sends only what Spooky could not fix itself; everything sends every notice. account_email: fall back to the sign-in address when no channel is set. digest: the opt-in daily summary. deploy_failed: deploy failure notices. update_alert_settings changes them.",
+      inputSchema: empty,
+      validate: (input) => validate(input, [], []),
+      run: async () => settingsView(await readAlertSettings(userId)),
     }),
     marketing_emails: tool({
       description: "Whether this account said yes to occasional Spooky emails about new features, the address they go to, and whether it was ever answered. Off unless the person turned it on. set_marketing_emails changes it.",
@@ -837,6 +844,17 @@ export function toolsFor(actor: Actor): ToolRegistry {
       inputSchema: { type: "object", additionalProperties: false, properties: { on: { type: "boolean", description: "true for agent first, false to email the person at once" } }, required: ["on"] },
       validate: (input) => validate(input, [], ["on"]) ?? (typeof input.on !== "boolean" ? "on must be true or false" : null),
       run: async (input) => viaApi(async () => ({ on: await setAgentFirst(actor, input.on as boolean) })),
+    }),
+    update_alert_settings: write({
+      description: "Change how much Spooky tells this person. Send any of notify_level (needs_me or everything), account_email, digest, deploy_failed. Read back the change and wait for a yes before calling. Audited with before and after.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {
+        notify_level: { type: "string", enum: ["needs_me", "everything"], description: "needs_me: only what Spooky could not fix itself. everything: every notice." },
+        account_email: { type: "boolean", description: "Email the sign-in address when no channel is set" },
+        digest: { type: "boolean", description: "The daily digest of what Spooky fixed" },
+        deploy_failed: { type: "boolean", description: "Deploy failure notices" },
+      } },
+      validate: (input) => validate(input, [], ["notify_level", "account_email", "digest", "deploy_failed"]),
+      run: async (input) => viaApi(() => updateAlertSettings(actor, input)),
     }),
     sync_connection: write({
       description: "Re-read install crons when applicable, then start a connected account sync. Check list_connections for progress. Fails if a sync is already running or the connection is not active.",

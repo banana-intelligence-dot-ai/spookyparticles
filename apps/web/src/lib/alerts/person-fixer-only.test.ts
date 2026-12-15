@@ -37,7 +37,7 @@ beforeEach(() => {
 
 describe("fixer only person boundary", () => {
   it("suppresses a job alert and audits only safe metadata", async () => {
-    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: "owner/repo", jobId: "job-1", kind: "job_failed" })).toEqual([]);
+    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: "owner/repo", jobId: "job-1", kind: "job_failed", class: "needs_you" })).toEqual([]);
     expect(deliverToAll).not.toHaveBeenCalled();
     expect(appendAudit).toHaveBeenCalledTimes(1);
     expect(appendAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "alert.person_suppressed", after: expect.objectContaining({ jobId: "job-1", source: "checkins", kind: "job_failed" }) }));
@@ -45,26 +45,26 @@ describe("fixer only person boundary", () => {
   });
 
   it("applies a switch only to new deliveries", async () => {
-    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "job-1" })).toEqual([]);
+    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "job-1", class: "needs_you" })).toEqual([]);
     mode = "normal";
-    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "job-1" })).toEqual([{ kind: "email", label: "account email", ok: true }]);
+    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "job-1", class: "needs_you" })).toEqual([{ kind: "email", label: "account email", ok: true }]);
     expect(deliverToAll).toHaveBeenCalledTimes(1);
   });
 
   it("keeps unrelated deliveries unchanged", async () => {
-    await deliverToPerson("user-1", notice, { source: "daily_digest", project: null });
+    await deliverToPerson("user-1", notice, { source: "daily_digest", project: null, class: "needs_you" });
     expect(deliverToAll).toHaveBeenCalledTimes(1);
   });
 
   it("suppresses delivery for a deleted job", async () => {
     jobExists = false;
-    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "job-1", kind: "job_failed" })).toEqual([]);
+    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "job-1", kind: "job_failed", class: "needs_you" })).toEqual([]);
     expect(deliverToAll).not.toHaveBeenCalled();
     expect(appendAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "alert.person_suppressed", after: expect.objectContaining({ reason: "job_missing", jobId: "job-1" }) }));
   });
 
   it("suppresses delivery for another user's job id", async () => {
-    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "other-job" })).toEqual([]);
+    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "other-job", class: "needs_you" })).toEqual([]);
     expect(deliverToAll).not.toHaveBeenCalled();
     expect(appendAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "alert.person_suppressed", after: expect.objectContaining({ reason: "job_missing", jobId: "other-job" }) }));
   });
@@ -72,7 +72,7 @@ describe("fixer only person boundary", () => {
   it("delivers once after a failed job lookup even if its audit fails", async () => {
     lookupError = new Error("db unavailable");
     vi.mocked(appendAudit).mockRejectedValue(new Error("audit unavailable"));
-    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "job-1" })).toEqual([{ kind: "email", label: "account email", ok: true }]);
+    expect(await deliverToPerson("user-1", notice, { source: "checkins", project: null, jobId: "job-1", class: "needs_you" })).toEqual([{ kind: "email", label: "account email", ok: true }]);
     expect(deliverToAll).toHaveBeenCalledTimes(1);
     expect(appendAudit).toHaveBeenCalledWith(expect.objectContaining({ action: "alert.mode_lookup_failed", after: expect.objectContaining({ jobId: "job-1" }) }));
   });

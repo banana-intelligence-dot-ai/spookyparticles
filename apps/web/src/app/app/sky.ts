@@ -42,7 +42,28 @@ export type StarDetail = {
   url: string | null;
   source: string | null;
   facts: string[];
+  /** The node's attributes.provider ("github", "cloudflare"), when it has one. */
+  provider?: string | null;
 };
+
+const KIND: Record<string, string> = {
+  inbox: "Inbox",
+  repo: "Repo",
+  deployment: "Deployment",
+  domain: "Domain",
+  database: "Database",
+  project: "Project",
+  subscription: "Subscription",
+  service: "Service",
+  api_key: "Key",
+};
+const ACCOUNT_GROUP: Record<string, string> = { github: "GitHub", vercel: "Vercel", cloudflare: "Cloudflare" };
+
+/** The field an account cluster sits in, by its provider. No provider (older GitHub nodes) stays "GitHub". */
+export const accountGroup = (provider: string | null | undefined) => (provider ? ACCOUNT_GROUP[provider] ?? provider : "GitHub");
+
+/** What the readout calls a star: an account by its provider ("Cloudflare account"), anything else by its kind. */
+export const kindLabel = (kind: string, provider: string | null | undefined) => (kind === "provider_account" ? `${accountGroup(provider)} account` : KIND[kind] ?? kind);
 
 export type SkyData = { stars: Star[]; links: Link[]; clusters: ClusterInfo[]; details: Map<string, StarDetail> };
 
@@ -139,6 +160,7 @@ export function buildSky(graph: Graph | null, connections: Connection[], spend: 
           ? `${prov.source}${prov.call ? `: ${prov.call}` : ""}`
           : null,
       facts,
+      provider: typeof n.attributes.provider === "string" ? n.attributes.provider : null,
     });
   }
 
@@ -202,7 +224,7 @@ export function buildSky(graph: Graph | null, connections: Connection[], spend: 
     if (cents > 0) parts.push(`${formatUsd(cents)}/mo`);
     return parts.join(" · ") || "nothing yet";
   };
-  for (const h of hubs) clusters.push({ id: h.id, label: h.name, sub: sub(h.id), group: "GitHub" });
+  for (const h of hubs) clusters.push({ id: h.id, label: h.name, sub: sub(h.id), group: accountGroup(typeof h.attributes.provider === "string" ? h.attributes.provider : null) });
   for (const c of inboxes) clusters.push({ id: inboxId(c.display), label: c.display, sub: sub(inboxId(c.display)), group: "Inboxes" });
   const loose = [...new Set(stars.filter((s) => s.cluster.startsWith("kind:")).map((s) => s.cluster))];
   for (const k of loose) {

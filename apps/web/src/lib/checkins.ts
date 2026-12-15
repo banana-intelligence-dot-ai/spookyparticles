@@ -11,7 +11,7 @@ import { appendAudit } from "@/lib/audit";
 import { randomToken } from "@/lib/crypto";
 import { appUrl } from "@/lib/env";
 import { matchesProject, type DeliveryResult } from "./alerts/channels";
-import { deliverToPerson } from "./alerts/person";
+import { deliverToPerson, markSuppressed, type PersonClass } from "./alerts/person";
 import { alertMuted } from "./mutes";
 import { pageGithub, pagerEnabled } from "./pager";
 import { nextRun } from "./vercel-schedules";
@@ -732,6 +732,9 @@ export async function notifyJob(j: typeof schema.checkinJobs.$inferSelect, kind:
     };
     if (n.silent) return hold({ silent: true }, "alert.not_sent_person_never_told");
     let text = n.text;
+    // The first notice of an episode needs you; repeats are updates; a recovery is a recovery (#102).
+    const firstOfEpisode = kind === "job_quiet" ? j.missCount === 1 : n.firstEpisode === true;
+    const cls: PersonClass = kind === "job_recovered" ? "recovered" : kind === "job_value" || firstOfEpisode ? "needs_you" : "update";
     // Pager off is the kill switch: the old delivery path, untouched.
     if (pagerEnabled() && kind !== "job_recovered" && kind !== "job_value") {
       const channels = await db.select().from(schema.alertChannels).where(and(eq(schema.alertChannels.userId, j.userId), eq(schema.alertChannels.kind, "github"), eq(schema.alertChannels.enabled, true)));
@@ -739,8 +742,7 @@ export async function notifyJob(j: typeof schema.checkinJobs.$inferSelect, kind:
       // An agent that already claimed this project is on it: no second fixer (same rule as Send to my agent now).
       const { claimFor, claimsFor } = await import("./claims");
       const held = j.project ? Boolean(claimFor(await claimsFor(j.userId), j.project)) : false;
-      const first = kind === "job_quiet" ? j.missCount === 1 : n.firstEpisode === true;
-      if (first && !held && fixer) {
+      if (firstOfEpisode && !held && fixer) {
         const page = await pageGithub(j.userId, { ...j, alertKey: n.key }, n.text);
         if (page.ok) {
           await db.update(schema.alerts).set({ payload: sql`${schema.alerts.payload} || ${JSON.stringify({ deferred: "pager" })}::jsonb` }).where(eq(schema.alerts.id, row.id));
@@ -753,14 +755,18 @@ export async function notifyJob(j: typeof schema.checkinJobs.$inferSelect, kind:
       }
     }
     // Agent first: a listening agent hears it now; the person only if it is still broken in 30 min.
-    if (kind !== "job_recovered" && kind !== "job_value" && (kind === "job_quiet" ? j.missCount === 1 : n.firstEpisode === true)) {
+    if (kind !== "job_recovered" && kind !== "job_value" && firstOfEpisode) {
       const { shouldDeferToAgent } = await import("./agent-first");
       if (await shouldDeferToAgent(j.userId, j.project)) return hold({ deferred: "agent", text }, "alert.deferred_to_agent");
     }
     // A job that is gone for good keeps alerting until someone retires it: let the person do it from the alert itself.
     // A missing master key must never cost the alert itself: send it without the link.
     if (kind === "job_quiet") { try { text += `\nJob gone for good? Retire it here: ${retireUrl(j.userId, j.id)}`; } catch { /* no link */ } }
-    const results: DeliveryResult[] = await deliverToPerson(j.userId, { subject: n.subject, text, link, priority: n.priority }, { source: "checkins", project: j.project, jobId: j.id, kind });
+    const results = await deliverToPerson(j.userId, { subject: n.subject, text, link, priority: n.priority }, { source: "checkins", project: j.project, jobId: j.id, kind, class: cls });
+    if (results.suppressed) {
+      await markSuppressed(row.id, { deliveries: [] });
+      return;
+    }
     const anyOk = results.some((r) => r.ok);
     await db
       .update(schema.alerts)

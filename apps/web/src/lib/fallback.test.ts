@@ -411,6 +411,7 @@ describe("save-time checks", () => {
     expect(JSON.stringify(calls.filter((c) => c.url.endsWith("/repos/acme/jobs")))).not.toContain("ghs_");
   });
   it("an own repo is saved, and null clears it", async () => {
+    wfFile = { status: 403 }; // as live: the user token cannot read the file, so only the Actions state is judged
     vi.mocked(updateJob).mockResolvedValue({ id: "job-1" } as never);
     await updateJobFromBody(actor, "job-1", { fallback: { ...body, inputs: { x: "1" } } });
     expect(updateJob).toHaveBeenLastCalledWith("user-1", "job-1", { fallback: { ...body, inputs: { x: "1" } } }, "api_key:k1");
@@ -423,7 +424,7 @@ describe("save-time checks", () => {
   });
 });
 
-describe("B21b v2: the save-time check logs, never refuses", () => {
+describe("B21b v2: the save-time check refuses what GitHub would not accept (block mode since B27)", () => {
   const body = { repo: "acme/jobs", workflow: "a.yml", ref: "main" };
   const auditChecks = () => vi.mocked(appendAudit).mock.calls.map(([e]) => e).filter((e) => e.action === "checkin.fallback_check");
   beforeEach(() => { vi.mocked(updateJob).mockResolvedValue({ id: "job-1" } as never); vi.mocked(createJob).mockResolvedValue({ id: "job-9" } as never); });
@@ -442,22 +443,15 @@ describe("B21b v2: the save-time check logs, never refuses", () => {
     expect(state.auth).toBe("Bearer ghs_secret_installation_token");
     expect(file.auth).toBe("Bearer gho_user_token");
   });
-  it("a save to a disabled workflow returns the job plus a warning, and the audit row records inactive", async () => {
+  it("a save to a disabled workflow is refused with its state, and nothing is saved", async () => {
     wfState = { status: 200, state: "disabled_manually" };
-    const warnings: string[][] = [];
-    const out = await updateJobFromBody(actor, "job-1", { fallback: body }, (w) => warnings.push(w));
-    expect(out).toEqual({ id: "job-1" });
-    expect(warnings).toEqual([["a.yml is disabled on GitHub (disabled_manually). Enable it, or Spooky's fallback runs will fail to start."]]);
-    expect(auditChecks()[0].after).toMatchObject({ actions: "inactive:disabled_manually", wouldRefuse: true });
-    expect(updateJob).toHaveBeenCalled();
+    await expect(updateJobFromBody(actor, "job-1", { fallback: body })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("a.yml is not active on GitHub (disabled_manually)") });
+    expect(updateJob).not.toHaveBeenCalled();
   });
-  it("a workflow GitHub does not know is saved, recorded not_found, and adds no warning", async () => {
+  it("a workflow GitHub does not know is refused on create, and nothing is created", async () => {
     wfState = { status: 404 };
-    const warnings: string[][] = [];
-    await createJobFromBody(actor, { name: "Nightly", periodMinutes: 60, fallback: body }, { onWarnings: (w) => warnings.push(w) });
-    expect(createJob).toHaveBeenCalled();
-    expect(warnings).toEqual([[]]);
-    expect(auditChecks()[0]).toMatchObject({ target: "checkin:job-9", after: { actions: "not_found", wouldRefuse: true } });
+    await expect(createJobFromBody(actor, { name: "Nightly", periodMinutes: 60, fallback: body })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("a.yml not found in acme/jobs") });
+    expect(createJob).not.toHaveBeenCalled();
   });
   it("a save whose file read gets 403 saves, and the audit row has no file field", async () => {
     wfFile = { status: 403 };
@@ -480,11 +474,10 @@ describe("B21b v2: the save-time check logs, never refuses", () => {
     expect(auditChecks()[1].after).toMatchObject({ wouldRefuse: false });
     expect(auditChecks()[1].after).not.toHaveProperty("file");
   });
-  it("a file that lacks spooky_fallback saves, and the audit row names the problem code", async () => {
+  it("a readable file that lacks spooky_fallback is refused with the snippet, and nothing is saved", async () => {
     wfFile = { status: 200, text: NO_INPUT_WORKFLOW };
-    await updateJobFromBody(actor, "job-1", { fallback: body });
-    expect(updateJob).toHaveBeenCalled();
-    expect(auditChecks()[0].after).toMatchObject({ file: "missing_spooky_fallback", wouldRefuse: true });
+    await expect(updateJobFromBody(actor, "job-1", { fallback: body })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("doesn't declare the spooky_fallback input") });
+    expect(updateJob).not.toHaveBeenCalled();
   });
   it("an Actions read that fails is recorded as error and saves", async () => {
     wfState = { status: 500 };
@@ -504,10 +497,10 @@ describe("B21b v2: the save-time check logs, never refuses", () => {
 
 describe("B21b v2: block mode (unit only)", () => {
   const base = { repo: "acme/jobs", workflow: "a.yml", ref: "main", actions: "active", file: "ok", wouldRefuse: false, messages: [] as string[] };
-  it("ships in log mode", () => { expect(FALLBACK_CHECK_MODE).toBe("log"); });
-  it("log mode never refuses, even a check that would", () => {
+  it("ships in block mode", () => { expect(FALLBACK_CHECK_MODE).toBe("block"); });
+  it("the default refuses a check that would, and log mode never does", () => {
     const check = { ...base, actions: "not_found", wouldRefuse: true, messages: ["x"] };
-    expect(fallbackBlockMessage(check)).toBeNull();
+    expect(fallbackBlockMessage(check)).toBe("x");
     expect(fallbackBlockMessage(check, "log")).toBeNull();
   });
   it("block mode refuses with the snippet messages", async () => {
@@ -563,16 +556,14 @@ describe("B21b v2 round 2: a 404 from Actions is not always a missing workflow",
   beforeEach(() => { vi.mocked(updateJob).mockResolvedValue({ id: "job-1" } as never); });
   it("a workflow 404 on a repo the installation can see is not_found", async () => {
     wfState = { status: 404 };
-    await updateJobFromBody(actor, "job-1", { fallback: body });
-    expect(vi.mocked(appendAudit).mock.calls.map(([e]) => e).find((e) => e.action === "checkin.fallback_check")!.after).toMatchObject({ actions: "not_found" });
+    const check = await runFallbackCheck("user-1", { repo: "acme/jobs", workflow: "a.yml", ref: "main" });
+    expect(check).toMatchObject({ actions: "not_found", wouldRefuse: true });
   });
-  it("a workflow 404 on a repo the installation can't see is not_installed, saved, and never called missing", async () => {
+  it("a workflow 404 on a repo the installation can't see is not_installed, refused, and never called missing", async () => {
     wfState = { status: 404 };
     installationSeesRepo = false;
-    const out = await updateJobFromBody(actor, "job-1", { fallback: body });
-    expect(out).toEqual({ id: "job-1" });
-    const after = vi.mocked(appendAudit).mock.calls.map(([e]) => e).find((e) => e.action === "checkin.fallback_check")!.after;
-    expect(after).toMatchObject({ actions: "not_installed", wouldRefuse: true });
+    await expect(updateJobFromBody(actor, "job-1", { fallback: body })).rejects.toMatchObject({ status: 400, message: expect.stringContaining("can't see acme/jobs") });
+    expect(updateJob).not.toHaveBeenCalled();
     const check = await runFallbackCheck("user-1", { repo: "acme/jobs", workflow: "a.yml", ref: "main" });
     expect(check.messages.join(" ")).toContain("Spooky's GitHub App can't see acme/jobs");
     expect(check.messages.join(" ")).not.toMatch(/not found|missing/i);

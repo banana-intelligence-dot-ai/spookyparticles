@@ -114,7 +114,7 @@ export async function testChannel(actor: Actor, id: string) {
     text: "This is what a quiet-job or failed-deploy alert looks like here. Nothing is wrong.",
     link: new URL("/app/jobs", appUrl()).toString(),
     priority: "default",
-  }, { source: "channel_test", project: c.project, kind: "channel_test", channel: { kind: c.kind, target: decrypt(c.encryptedTarget) } });
+  }, { source: "channel_test", project: c.project, kind: "channel_test", class: "test", channel: { kind: c.kind, target: decrypt(c.encryptedTarget) } });
   await getDb().update(schema.alertChannels).set(r.ok ? { lastOkAt: new Date(), lastError: null } : { lastError: (r.reason ?? "failed").slice(0, 120) }).where(eq(schema.alertChannels.id, id));
   await appendAudit({ actor: actor.label, userId: actor.userId, action: "alert_channel.tested", target: `alert_channel:${id}`, after: { ok: r.ok } });
   if (!r.ok) throw new ApiError(502, "delivery_failed", `The channel did not accept it: ${r.reason ?? "unknown"}`);
@@ -122,10 +122,11 @@ export async function testChannel(actor: Actor, id: string) {
 }
 
 /**
- * Send to every enabled channel the user has. With none, email the account address, so an
- * alert never has nowhere to go, but only when that address is verified (else reason email_unverified). Returns one result per channel for the alerts row.
+ * Send to every enabled channel the user has. With none, email the account address, unless the
+ * person turned that off (then nothing is sent, and the settings screen says so), and only when
+ * that address is verified (else reason email_unverified). Returns one result per channel for the alerts row.
  */
-export async function deliverToAll(userId: string, n: Notice, project?: string | null, channel?: { kind: ChannelKind; target: string }): Promise<DeliveryResult[]> {
+export async function deliverToAll(userId: string, n: Notice, project?: string | null, channel?: { kind: ChannelKind; target: string }, opts: { accountEmail?: boolean } = {}): Promise<DeliveryResult[]> {
   if (channel) {
     const r = await sendToChannel(channel.kind, channel.target, n);
     return [{ kind: channel.kind, label: "channel test", ok: r.ok, reason: r.reason }];
@@ -135,6 +136,7 @@ export async function deliverToAll(userId: string, n: Notice, project?: string |
     .filter((c) => c.kind !== "github" && (c.project === null || matchesProject(c.project, project)));
   const results: DeliveryResult[] = [];
   if (!channels.length) {
+    if (opts.accountEmail === false) return results;
     const [u] = await db.select({ email: schema.user.email, emailVerified: schema.user.emailVerified }).from(schema.user).where(eq(schema.user.id, userId)).limit(1);
     if (u?.email && u.emailVerified !== true) {
       // Never mail an address the provider did not verify: it may belong to someone else.

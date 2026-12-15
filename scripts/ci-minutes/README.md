@@ -1,6 +1,6 @@
 # CI minutes
 
-- `estimate.sh`, `test.sh`: the older per-repo meter that `.github/workflows/ci-minutes.yml` runs on Actions.
+- `estimate.sh`, `test.sh`: the older per-repo meter. Its Actions workflow was removed on Dec 15, 2026: it ran on the Actions it measured, budgeted 3,000 minutes instead of the org money cap, and kept a retired check-in alarming. The Agent Mac meter replaces it.
 - `billing-meter.py`: the Actions spend meter. It runs on the Agent Mac, not on Actions, so it still works when the org hits its Actions cap. It is the source of truth.
 
 ## What it checks

@@ -2,8 +2,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { getDb } from "@/db";
 import { recordPingById } from "@/lib/checkins";
-import { pinnedGet } from "@/lib/net-safety";
-import { feedItems, judgeFeed, runDueProbes, validateOutcomeInput } from "./probes";
+import { pinnedGet, resolvePublic } from "@/lib/net-safety";
+import { checkFeed, checkPage, feedItems, judgeFeed, runDueProbes, safeGetJson, validateOutcomeInput } from "./probes";
 
 vi.mock("@/db", async (original) => ({ ...await original(), getDb: vi.fn() }));
 vi.mock("@/lib/checkins", () => ({ recordPingById: vi.fn().mockResolvedValue({ ok: true }) }));
@@ -146,9 +146,172 @@ describe("runDueProbes runs a feed check", () => {
     expect(vi.mocked(recordPingById)).toHaveBeenLastCalledWith("feed-1", "ok", "newest item 2h old (read first 512 KB)", NOW + 60_000);
     vi.mocked(pinnedGet).mockResolvedValueOnce({ status: 301, body: "", capped: false } as never);
     await runDueProbes(NOW + 60_000);
-    expect(vi.mocked(recordPingById)).toHaveBeenLastCalledWith("feed-1", "fail", "redirected", NOW + 60_000);
+    expect(vi.mocked(recordPingById)).toHaveBeenLastCalledWith("feed-1", "fail", "redirected to a bad address", NOW + 60_000);
     vi.mocked(pinnedGet).mockResolvedValueOnce({ status: 503, body: "down", capped: false } as never);
     await runDueProbes(NOW + 60_000);
     expect(vi.mocked(recordPingById)).toHaveBeenLastCalledWith("feed-1", "fail", "status 503", NOW + 60_000);
+  });
+});
+
+describe("#87 checks follow a moved link on the same site, and name where a redirect went", () => {
+  const rules = { newestWithinHours: 24 };
+  const feed = `<rss><channel><item><pubDate>${ago(2)}</pubDate></item></channel></rss>`;
+  const hop = (status: number, location?: string) => ({ status, location, body: "", capped: false }) as never;
+  const ok = (body: string) => ({ status: 200, body, capped: false }) as never;
+  const PUBLIC = [{ address: "203.0.113.7", family: 4 }];
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(pinnedGet).mockReset();
+    vi.mocked(resolvePublic).mockReset().mockResolvedValue(PUBLIC);
+  });
+  it("follows a www to bare 301 and passes with a moved note, resolving each hostname", async () => {
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "https://example.com/feed/")).mockResolvedValueOnce(ok(feed));
+    const verdict = await checkFeed("https://www.example.com/feed", rules, NOW);
+    expect(verdict.ok).toBe(true);
+    expect(verdict.note).toBe("newest item 2h old; moved to https://example.com/feed/, update the link");
+    expect(vi.mocked(resolvePublic).mock.calls.map((c) => c[0])).toEqual(["www.example.com", "example.com"]);
+    expect(vi.mocked(pinnedGet).mock.calls.map((c) => c[0].toString())).toEqual(["https://www.example.com/feed", "https://example.com/feed/"]);
+  });
+  it("drops the query and hash from the moved note, and keeps the note at most 200 characters", async () => {
+    const long = `${"pp-".repeat(129)}pp`;
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, `/${long}?k=secret#frag`)).mockResolvedValueOnce(ok(feed));
+    const verdict = await checkFeed("https://example.com/feed", rules, NOW);
+    expect(verdict.ok).toBe(true);
+    expect(verdict.note).toMatch(/^newest item 2h old; moved to https:\/\/example\.com\/pp-pp/);
+    expect(verdict.note).not.toContain("secret");
+    expect(verdict.note).not.toContain("frag");
+    expect(verdict.note.length).toBeLessThanOrEqual(200);
+    expect(verdict.note.endsWith(", update the link")).toBe(true);
+  });
+  it("fails a 302 to another site with its host, after one fetch", async () => {
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(302, "https://other.com/feed"));
+    expect(await checkFeed("https://example.com/feed", rules, NOW)).toEqual({ ok: false, note: "redirected to other.com" });
+    expect(vi.mocked(pinnedGet)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(resolvePublic)).toHaveBeenCalledTimes(1);
+  });
+  it("fails a 301 to http, to an IP literal and with no location as a bad address, fetching nothing more", async () => {
+    for (const location of ["http://example.com/feed", "https://203.0.113.9/feed", "https://[::1]/feed", "https://user:pw@example.com/feed", "https://example.com:8443/feed", "https://exa mple.com:99999/", undefined]) {
+      vi.clearAllMocks();
+      vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, location));
+      expect(await checkFeed("https://example.com/feed", rules, NOW)).toEqual({ ok: false, note: "redirected to a bad address" });
+      expect(vi.mocked(pinnedGet)).toHaveBeenCalledTimes(1);
+      expect(vi.mocked(resolvePublic)).toHaveBeenCalledTimes(1);
+    }
+  });
+  it("fails four same-site 301s in a row as too many redirects after 4 fetches", async () => {
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "/a")).mockResolvedValueOnce(hop(301, "/b")).mockResolvedValueOnce(hop(301, "/c")).mockResolvedValueOnce(hop(301, "/d")).mockResolvedValue(ok(feed));
+    expect(await checkFeed("https://example.com/feed", rules, NOW)).toEqual({ ok: false, note: "too many redirects after moving to https://example.com/c" });
+    expect(vi.mocked(pinnedGet)).toHaveBeenCalledTimes(4);
+  });
+  it("fails a same-site hop whose new hostname resolves to a private address", async () => {
+    vi.mocked(resolvePublic).mockImplementation(async (host: string) => { if (host === "example.com") throw new Error("address not public"); return PUBLIC; });
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "https://example.com/feed"));
+    expect(await checkFeed("https://www.example.com/feed", rules, NOW)).toEqual({ ok: false, note: "address not public" });
+    expect(vi.mocked(pinnedGet)).toHaveBeenCalledTimes(1);
+  });
+  it("pins each hop to the address of its own hostname", async () => {
+    vi.mocked(resolvePublic).mockImplementation(async (host: string) => [{ address: host === "example.com" ? "203.0.113.8" : "203.0.113.7", family: 4 }]);
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "https://example.com/feed")).mockResolvedValueOnce(ok(feed));
+    await checkFeed("https://www.example.com/feed", rules, NOW);
+    expect(vi.mocked(pinnedGet).mock.calls.map((c) => c[1].address)).toEqual(["203.0.113.7", "203.0.113.8"]);
+  });
+  it("judges a failing final page as today and still says it moved", async () => {
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "/feed/")).mockResolvedValueOnce({ status: 503, body: "", capped: false } as never);
+    expect(await checkFeed("https://example.com/feed", rules, NOW)).toEqual({ ok: false, note: "status 503; moved to https://example.com/feed/, update the link" });
+  });
+  it("a page check follows a same-site move and names a cross-site redirect", async () => {
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "https://example.com/")).mockResolvedValueOnce(ok("<html><body>hi</body></html>"));
+    expect(await checkPage("https://www.example.com/", {})).toEqual({ ok: true, note: "moved to https://example.com/, update the link" });
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(302, "https://other.com/"));
+    expect(await checkPage("https://example.com/", {})).toEqual({ ok: false, note: "redirected to other.com" });
+  });
+  it("a JSON check follows a same-site move and names a cross-site redirect", async () => {
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(308, "https://www.example.com/api/status")).mockResolvedValueOnce(ok("{\"ok\":true}"));
+    expect(await safeGetJson("https://example.com/status")).toEqual({ ok: true, json: { ok: true }, movedTo: "https://www.example.com/api/status" });
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(302, "https://other.com/status"));
+    expect(await safeGetJson("https://example.com/status")).toEqual({ ok: false, note: "redirected to other.com" });
+  });
+  it("a JSON check that passes after a move keeps its pass and adds the moved note", async () => {
+    const job = {
+      id: "json-1", userId: "user-1", name: "Status", token: "tok", source: "manual", status: "up", timeZone: "UTC",
+      schedule: "0 * * * *", probe: { url: "https://example.com/status", expect: [{ path: "ok", op: "eq", value: true }] },
+      lastPingAt: null, lastPingKind: null, createdAt: new Date(NOW - 2 * 24 * HOUR), scheduleChangedAt: null,
+    };
+    vi.mocked(getDb).mockReturnValue({ select: () => ({ from: () => ({ where: async () => [job] }) }) } as never);
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "/v2/status")).mockResolvedValueOnce(ok("{\"ok\":true}"));
+    expect(await runDueProbes(NOW + 60_000)).toMatchObject({ ran: 1, ok: 1, failed: 0 });
+    expect(vi.mocked(recordPingById)).toHaveBeenCalledWith("json-1", "ok", "moved to https://example.com/v2/status, update the link", NOW + 60_000);
+  });
+});
+
+describe("#87 round 2: moved notes hide tokens, links resolve on the final page, and the note ends with what to do", () => {
+  const rules = { newestWithinHours: 24 };
+  const feed = `<rss><channel><item><pubDate>${ago(2)}</pubDate></item></channel></rss>`;
+  const hop = (status: number, location?: string) => ({ status, location, body: "", capped: false }) as never;
+  const ok = (body: string) => ({ status: 200, body, capped: false }) as never;
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(pinnedGet).mockReset();
+    vi.mocked(resolvePublic).mockReset().mockResolvedValue([{ address: "203.0.113.7", family: 4 }]);
+  });
+  it("replaces a token path segment with … and drops the query in the moved note", async () => {
+    const token = "Ab3dEf6hIj9kLm2nOp5qRs8tUv1wXy4z";
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(302, `/files/${token}/feed.xml?sig=s3cr3t`)).mockResolvedValueOnce(ok(feed));
+    const verdict = await checkFeed("https://example.com/feed", rules, NOW);
+    expect(verdict).toEqual({ ok: true, note: "newest item 2h old; moved to https://example.com/files/…/feed.xml, update the link" });
+    expect(verdict.note).not.toContain(token);
+    expect(verdict.note).not.toContain("s3cr3t");
+  });
+  it("checks a relative link on a moved page against the final address", async () => {
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "/b/")).mockResolvedValueOnce(ok(`<a href="./x">Docs</a>`)).mockResolvedValueOnce(ok(""));
+    const verdict = await checkPage("https://example.com/a/", { answer: ["example.com"] });
+    expect(vi.mocked(pinnedGet).mock.calls.map((c) => c[0].toString())).toEqual(["https://example.com/a/", "https://example.com/b/", "https://example.com/b/x"]);
+    expect(verdict).toEqual({ ok: true, note: "moved to https://example.com/b/, update the link" });
+  });
+  it("keeps a moved note with ten failing links within 200 characters and ending with what to do", async () => {
+    const links = Array.from({ length: 10 }, (_, i) => ({ text: `missing link number ${i} with a long name`, hrefStartsWith: "/" }));
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "/new/")).mockResolvedValueOnce(ok("<html></html>"));
+    const verdict = await checkPage("https://example.com/old/", { links });
+    expect(verdict.ok).toBe(false);
+    expect(verdict.note.length).toBeLessThanOrEqual(200);
+    expect(verdict.note).toMatch(/^no link named "missing link number 0/);
+    expect(verdict.note.endsWith("; moved to https://example.com/new/, update the link")).toBe(true);
+  });
+  describe("round 3: tokens with punctuation, and a long redirect host", () => {
+    const movedNote = async (path: string) => {
+      vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, path)).mockResolvedValueOnce(ok(feed));
+      return (await checkFeed("https://example.com/feed", rules, NOW)).note;
+    };
+    it("redacts a JWT with dots (round 3 part 1)", async () => {
+      const note = await movedNote("/reset/eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U");
+      expect(note).toContain("moved to https://example.com/reset/…, update the link");
+      expect(note).not.toContain("eyJ");
+    });
+    it("redacts a token with ~ + = and % (round 3 part 1)", async () => {
+      expect(await movedNote("/t/abc~def+ghi=jkl%2Fmnopqrstu")).toContain("moved to https://example.com/t/…, update");
+    });
+    it("redacts one 24 character word (round 3 part 1)", async () => {
+      expect(await movedNote("/a3f9c2e1b7d4f6a8c0e2b4d6")).toContain("moved to https://example.com/…, update");
+    });
+    it("keeps a lowercase slug as is (guard)", async () => {
+      expect(await movedNote("/blog/claim-a-break-before-fixing")).toContain("moved to https://example.com/blog/claim-a-break-before-fixing, update");
+    });
+    it("keeps the moved address when the redirect host is 253 characters (round 3 part 2)", async () => {
+      const host = `${["a".repeat(60), "b".repeat(60), "c".repeat(60), "d".repeat(60)].join(".")}.com`;
+      vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "/new/" + "x".repeat(110))).mockResolvedValueOnce(hop(302, `https://${host}/feed`));
+      const { note } = await checkFeed("https://example.com/feed", rules, NOW);
+      expect(note.length).toBeLessThanOrEqual(200);
+      expect(note).toContain(" after moving to https://");
+    });
+    it("leaves a short host and short address unchanged (guard)", async () => {
+      vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "/new/feed")).mockResolvedValueOnce(hop(302, "https://other.test/feed"));
+      expect((await checkFeed("https://example.com/feed", rules, NOW)).note).toBe("redirected to other.test after moving to https://example.com/new/feed");
+    });
+  });
+  it("names the other site and where it had moved when a same-site hop is followed by a cross-site one", async () => {
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "/new/feed")).mockResolvedValueOnce(hop(302, "https://other.test/feed"));
+    expect(await checkFeed("https://example.com/feed", rules, NOW)).toEqual({ ok: false, note: "redirected to other.test after moving to https://example.com/new/feed" });
+    vi.mocked(pinnedGet).mockResolvedValueOnce(hop(301, "/new/feed")).mockResolvedValueOnce(hop(302, "http://example.com/feed"));
+    expect(await safeGetJson("https://example.com/feed")).toEqual({ ok: false, note: "redirected to a bad address after moving to https://example.com/new/feed" });
   });
 });

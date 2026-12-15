@@ -10,7 +10,7 @@ import { getDb, schema } from "@/db";
 import type { FindingKind, ReceiptKind } from "@/db/schema";
 import { loadReceipts, publicFinding, spendFor, type LoadedReceipt } from "./findings";
 import { billingUrl, linkSubscriptions, matchRepo, type RepoNode } from "./findings-rules";
-import { byPublicName, providerFromCreator, providerOf } from "./hosts";
+import { byPublicName, hostLabel, providerFromCreator, providerOf } from "./hosts";
 import { moveHome, productionHost } from "./move-home";
 import { recordProductionMove } from "./move-home-record";
 import { breakKey, ignoredKeys } from "./ignores";
@@ -196,17 +196,22 @@ async function projectRows(userId: string): Promise<ProjectRow[]> {
     const prior = hostByRepo.get(e.fromNodeId);
     // A monorepo can feed several Vercel projects: keep every one's recent deploys, so a commit any of them built counts.
     const recent = provider === "vercel" && Array.isArray(p?.attributes.recent_deployments) ? [...(Array.isArray(prior?.recentDeployments) ? prior.recentDeployments : []), ...p.attributes.recent_deployments] : prior?.recentDeployments;
-    if (provider === "vercel" || !prior) hostByRepo.set(e.fromNodeId, { provider: provider === "vercel" ? "Vercel" : (provider ?? "host"), uptime: p?.attributes.uptime, productionUrl: customByProject.get(e.toNodeId) ?? (typeof p?.attributes.production_url === "string" ? p.attributes.production_url : null), recentDeployments: recent, productionBranches: provider === "vercel" ? [...(prior?.productionBranches ?? []), p?.attributes.production_branch] : (prior?.productionBranches ?? []) });
+    if (provider === "vercel" || !prior) hostByRepo.set(e.fromNodeId, { provider: provider ? hostLabel(provider) : "host", uptime: p?.attributes.uptime, productionUrl: customByProject.get(e.toNodeId) ?? (typeof p?.attributes.production_url === "string" ? p.attributes.production_url : null), recentDeployments: recent, productionBranches: provider === "vercel" ? [...(prior?.productionBranches ?? []), p?.attributes.production_branch] : (prior?.productionBranches ?? []) });
   }
   const rows: ProjectRow[] = repos.map((r) => ({ id: r.id, name: r.name, status: r.status, lastActivityAt: r.lastActivityAt, attributes: { ...r.attributes, uptime: hostByRepo.get(r.id)?.uptime, production_url: hostByRepo.get(r.id)?.productionUrl, vercel_deployments: hostByRepo.get(r.id)?.recentDeployments, vercel_production_branch: productionBranchFor(hostByRepo.get(r.id)?.productionBranches ?? [], r.attributes.default_branch) }, kind: "repo", host: null, hostLinked: hostByRepo.get(r.id)?.provider ?? null }));
   for (const p of hostProjects) {
     if (linked.has(p.id)) continue;
-    const a = p.attributes as Record<string, unknown>;
-    const provider = typeof a.provider === "string" ? a.provider : "host";
-    const owner = typeof a.scope_slug === "string" && a.scope_slug ? a.scope_slug : provider;
-    rows.push({ id: p.id, name: `${owner}/${p.name}`, status: p.status, lastActivityAt: p.lastActivityAt, attributes: { ...a, production_url: customByProject.get(p.id) ?? a.production_url }, kind: "host", host: provider === "vercel" ? "Vercel" : provider, hostLinked: null });
+    rows.push(hostProjectRow(p, customByProject));
   }
   return rows;
+}
+
+/** A host project (Vercel, Cloudflare) that deploys from no known repo, as its own row with its host's label. */
+export function hostProjectRow(p: { id: string; name: string; status: string | null; lastActivityAt: Date | null; attributes: unknown }, customByProject: Map<string, string>): ProjectRow {
+  const a = p.attributes as Record<string, unknown>;
+  const provider = typeof a.provider === "string" ? a.provider : "host";
+  const owner = typeof a.scope_slug === "string" && a.scope_slug ? a.scope_slug : provider;
+  return { id: p.id, name: `${owner}/${p.name}`, status: p.status, lastActivityAt: p.lastActivityAt, attributes: { ...a, production_url: customByProject.get(p.id) ?? a.production_url }, kind: "host", host: hostLabel(provider), hostLinked: null };
 }
 
 /** The user's projects, in the shape repo matching reads: GitHub repos and host-only projects alike. */

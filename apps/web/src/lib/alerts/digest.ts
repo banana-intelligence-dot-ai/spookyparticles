@@ -12,7 +12,8 @@ import { latestNumbers, pacificDay, type LatestNumber } from "@/lib/checkin-stat
 import { webAnalyticsNumbers } from "@/lib/web-analytics-numbers";
 import { appUrl } from "@/lib/env";
 import type { Notice } from "./channels";
-import { deliverToPerson } from "./person";
+import { deliverToPerson, markSuppressed } from "./person";
+import { digestWanted } from "./settings";
 import { optOutUrl } from "./deploy-failed";
 
 /** 14:00 UTC: 6 am in California, 9 am in New York. */
@@ -179,8 +180,9 @@ export async function sendDigests(nowMs = Date.now()): Promise<{ sent: number; s
 
 async function sendDigest(userId: string, nowMs: number, since: Date): Promise<"sent" | "skipped" | "failed"> {
   const db = getDb();
-  const [setting] = await db.select({ on: schema.alertSettings.dailyDigest }).from(schema.alertSettings).where(eq(schema.alertSettings.userId, userId)).limit(1);
-  if (setting && !setting.on) return "skipped";
+  // Opt-in since #102: no row, or digest off, means no digest. The old opt-out link still wins.
+  const [setting] = await db.select({ digest: schema.alertSettings.digest, dailyDigest: schema.alertSettings.dailyDigest }).from(schema.alertSettings).where(eq(schema.alertSettings.userId, userId)).limit(1);
+  if (!digestWanted(setting)) return "skipped";
   const jobs = await listJobs(userId);
   const fixerIds = new Set(jobs.filter((job) => (job.alertMode ?? "normal") !== "normal").map((job) => job.id));
   const recent = await db.select({ kind: schema.alerts.kind, payload: schema.alerts.payload, createdAt: schema.alerts.createdAt }).from(schema.alerts).where(and(eq(schema.alerts.userId, userId), gte(schema.alerts.createdAt, since)));
@@ -211,7 +213,11 @@ async function sendDigest(userId: string, nowMs: number, since: Date): Promise<"
     .onConflictDoNothing({ target: [schema.alerts.userId, schema.alerts.key] })
     .returning({ id: schema.alerts.id });
   if (!row) return "skipped";
-  const results = await deliverToPerson(userId, notice, { source: "daily_digest", project: null, kind: "daily_digest", unscoped: true });
+  const results = await deliverToPerson(userId, notice, { source: "daily_digest", project: null, kind: "daily_digest", class: "update", unscoped: true });
+  if (results.suppressed) {
+    await markSuppressed(row.id);
+    return "skipped";
+  }
   const anyOk = results.some((r) => r.ok);
   await db
     .update(schema.alerts)

@@ -12,8 +12,10 @@ import { track } from "@/lib/analytics/server";
 import { appendAudit } from "@/lib/audit";
 import { parseMasterKey } from "@/lib/crypto";
 import { appUrl } from "@/lib/env";
-import { deliverToPerson } from "./person";
+import { deliverToPerson, markSuppressed, type PersonClass } from "./person";
+import { readAlertSettings } from "./settings";
 import { alertMuted } from "../mutes";
+import { fixerPath } from "../fixer-path";
 
 /** Failures older than this at first sight are history, not news. */
 export const FRESH_MS = 24 * 60 * 60 * 1000;
@@ -32,7 +34,22 @@ export type DeployFailure = {
   url: string | null;
   alarm?: { check: string; note: string | null } | null;
   notice?: { subject: string; note: string };
+  /** The sample alert the person asked for: always sent, never held. */
+  sample?: boolean;
 };
+
+/**
+ * Pure: the class of a failure notice (#102). A production failure, an alarm and a notice only a
+ * person can act on need you; a Vercel preview failure is an update.
+ */
+export function deployClass(f: Pick<DeployFailure, "environment" | "host" | "alarm" | "notice" | "sample">): PersonClass {
+  if (f.sample) return "test";
+  if (f.notice || f.alarm) return "needs_you";
+  // Only a Vercel preview failure is an update. Every GitHub Actions failure needs the person:
+  // its environment is a workflow label, not a deploy target, so it never counts as a preview.
+  if (f.host === "Vercel" && f.environment === "preview") return "update";
+  return "needs_you";
+}
 
 export const alertKey = (f: Pick<DeployFailure, "deploymentId">) => `deploy_failed:${f.deploymentId}`;
 
@@ -127,6 +144,20 @@ export async function deployFailedEnabled(userId: string): Promise<boolean> {
   return row ? row.on : true;
 }
 
+/**
+ * Whether to hold a production failure for the fixer, as agent first holds a job alert: only under
+ * needs_me, only with a fixer path. A failed settings read sends at once.
+ */
+async function holdForFixer(userId: string, f: DeployFailure, cls: PersonClass): Promise<boolean> {
+  if (cls !== "needs_you" || f.notice || f.alarm) return false;
+  try {
+    if ((await readAlertSettings(userId)).notifyLevel !== "needs_me") return false;
+  } catch {
+    return false;
+  }
+  return fixerPath(userId, f.project);
+}
+
 export async function setDeployFailedEnabled(userId: string, on: boolean, actor: string): Promise<void> {
   await getDb()
     .insert(schema.alertSettings)
@@ -139,7 +170,7 @@ export async function setDeployFailedEnabled(userId: string, on: boolean, actor:
  * Send the alert for a failure seen now, unless it was sent before, is older than FRESH_MS,
  * or the person turned it off. Never throws: a sync must not fail because mail did.
  */
-export async function notifyDeployFailed(userId: string, f: DeployFailure, nowMs = Date.now()): Promise<"sent" | "skipped" | "failed"> {
+export async function notifyDeployFailed(userId: string, f: DeployFailure, nowMs = Date.now()): Promise<"sent" | "skipped" | "failed" | "held" | "suppressed"> {
   try {
     if (f.at && nowMs - Date.parse(f.at) > FRESH_MS) return "skipped";
     if (!(await deployFailedEnabled(userId))) return "skipped";
@@ -152,15 +183,26 @@ export async function notifyDeployFailed(userId: string, f: DeployFailure, nowMs
 
     const rendered = renderDeployFailed(f, { todayUrl: new URL("/app", appUrl()).toString(), unsubscribeUrl: optOutUrl(userId, "deploy_failed") });
     const payload = { project: f.project, environment: f.environment, host: f.host, at: f.at, cause: f.cause, deploymentId: f.deploymentId, inspectorUrl: f.inspectorUrl, logLines: f.logTail.slice(-EMAIL_LOG_LINES) };
+    const cls = deployClass(f);
+    // Under needs_me with a fixer path, wait 30 minutes: the agent-first sweep sends it only if no newer production deploy is READY.
+    const hold = await holdForFixer(userId, f, cls);
     // Claim the key first: two syncs racing on the same failure produce one email.
     const [row] = await db
       .insert(schema.alerts)
-      .values({ userId, kind: "deploy_failed", key, channel: "channels", to: person?.email ?? "", subject: rendered.subject, payload })
+      .values({ userId, kind: "deploy_failed", key, channel: "channels", to: person?.email ?? "", subject: rendered.subject, payload: hold ? { ...payload, deferred: "deploy", text: rendered.text } : payload })
       .onConflictDoNothing({ target: [schema.alerts.userId, schema.alerts.key] })
       .returning({ id: schema.alerts.id });
     if (!row) return "skipped";
 
-    const results = await deliverToPerson(userId, { ...rendered, priority: "high" }, { source: f.host.startsWith("GitHub Actions") ? f.notice ? "github_workflow_inactivity" : "github_workflow_failure" : "vercel_deploy_failure", project: f.project, kind: "deploy_failed" });
+    if (hold) {
+      await appendAudit({ actor: "system:alerts", userId, action: "alert.deferred_to_fixer", target: `alert:${row.id}`, after: { kind: "deploy_failed", project: f.project } });
+      return "held";
+    }
+    const results = await deliverToPerson(userId, { ...rendered, priority: "high" }, { source: f.host.startsWith("GitHub Actions") ? f.notice ? "github_workflow_inactivity" : "github_workflow_failure" : "vercel_deploy_failure", project: f.project, kind: "deploy_failed", class: cls });
+    if (results.suppressed) {
+      await markSuppressed(row.id);
+      return "suppressed";
+    }
     const sent = results.some((r) => r.ok);
     await db
       .update(schema.alerts)

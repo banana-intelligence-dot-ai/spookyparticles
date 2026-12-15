@@ -68,3 +68,10 @@ export function byPublicName(x: string, y: string): number {
   const platform = (n: string) => (/\.vercel\.app$/i.test(n) ? 1 : 0);
   return platform(x) - platform(y) || x.localeCompare(y);
 }
+
+const HOST_LABELS: Record<string, string> = { vercel: "Vercel", cloudflare: "Cloudflare" };
+
+/** A connected host's provider id ("vercel", "cloudflare") in the words people write it. Unknown ids pass through. */
+export function hostLabel(provider: string): string {
+  return HOST_LABELS[provider] ?? provider;
+}
