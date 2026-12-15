@@ -1,6 +1,6 @@
 "use client";
 import { touch } from "@/lib/analytics/client";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 export async function copyPrompt(prompt: string, writeText: (text: string) => Promise<void> = (text) => navigator.clipboard.writeText(text)): Promise<"copied" | "failed"> {
   try {
@@ -20,6 +20,9 @@ export async function copyPrompt(prompt: string, writeText: (text: string) => Pr
  */
 export function PastePrompt({ prompt }: { prompt: string }) {
   const [status, setStatus] = useState<"idle" | "copied" | "failed">("idle");
+  // The server renders the pill before React attaches onClick. Until mounted it is disabled, so a fast tap can't silently copy nothing.
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   const copy = async () => {
     const next = await copyPrompt(prompt);
     setStatus(next);
@@ -27,7 +30,7 @@ export function PastePrompt({ prompt }: { prompt: string }) {
   };
   return (
     <div className="paste">
-      <button type="button" onClick={copy} title={prompt} aria-label={`Copy this prompt for your coding agent: ${prompt}`} className="paste-pill">
+      <button type="button" onClick={copy} disabled={!ready} data-ready={ready} title={prompt} aria-label={`Copy this prompt for your coding agent: ${prompt}`} className="paste-pill">
         <span>Copy for your agent</span>
         <code aria-hidden>{prompt}</code>
         <kbd aria-live="polite">{status === "copied" ? "Copied" : status === "failed" ? "Blocked" : (

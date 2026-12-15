@@ -6,7 +6,7 @@
  *    signs in next with POST /__next.
  * 2. A WebSocket-to-TCP proxy so the app's Neon serverless driver can talk to the throwaway Postgres
  *    (a GitHub Actions service container). It always dials E2E_DATABASE_URL's host, never a client-chosen one.
- * 3. The real migrations (drizzle/), applied through that proxy.
+ * 3. The real migrations (drizzle/), applied through that proxy, then the seeded fix feed (seed-closed-loop.ts).
  *
  * Nothing here is a credential: the fake tokens and the id_token signing string are fixed test values
  * that mean nothing outside this process.
@@ -20,6 +20,7 @@ import { migrate } from "drizzle-orm/neon-serverless/migrator";
 import { SignJWT } from "jose";
 import { WebSocketServer } from "ws";
 import { E2E } from "./ports";
+import { seedClosedLoops } from "./seed-closed-loop";
 
 type Identity = { provider: "github" | "google" | "vercel"; id: string; login: string; name: string; email: string };
 
@@ -154,6 +155,7 @@ neonConfig.pipelineConnect = false;
 oauth.listen(E2E.oauthPort, E2E.host, async () => {
   const pool = new Pool({ connectionString: databaseUrl });
   await migrate(drizzle({ client: pool }), { migrationsFolder: new URL("../drizzle", import.meta.url).pathname });
+  await seedClosedLoops(pool);
   await pool.end();
   migrated = true;
   console.log(`e2e harness ready: oauth ${E2E.oauthUrl}, db proxy ${E2E.dbProxyUrl}, migrations applied`);

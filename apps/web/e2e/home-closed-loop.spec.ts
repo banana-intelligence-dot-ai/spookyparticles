@@ -1,15 +1,8 @@
 /**
  * Homepage, brief T1: the closed loop leads, the page stays under 250 words on phones, and the copy prompt is one row on phones.
- * Run against `next build + next start`. Most checks mock the public fixes feed; the ssr-html check reads the real database, where it seeds one closed-loop fix.
+ * Run against `next build + next start`. Most checks mock the public fixes feed; the ssr-html check reads the real database, where the harness seeds the closed-loop fixes (seed-closed-loop.ts).
  */
 import { expect, test, type Page } from "@playwright/test";
-import { neonConfig, Pool } from "@neondatabase/serverless";
-import { E2E } from "./ports";
-
-neonConfig.wsProxy = () => `${E2E.host}:${E2E.dbProxyPort}/v1`;
-neonConfig.useSecureWebSocket = false;
-neonConfig.pipelineTLS = false;
-neonConfig.pipelineConnect = false;
 
 const PROMPT = "Fetch and follow the instructions at https://spookyparticles.com/setup.md to set up Spooky Particles for me.";
 
@@ -123,34 +116,9 @@ test.describe("homepage-words-floor-and-cap", () => {
 });
 
 test.describe("ssr-html", () => {
-  // One opted-in account (created after the feed default date) with one closed-loop fix, written the way the app stores it.
-  test.beforeAll(async () => {
-    const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:5432/spooky_e2e" });
-    try {
-      const id = "e2e-home-closed-loop-user";
-      await pool.query(`insert into "user" (id, name, email, email_verified) values ($1, 'E2E fix feed', 'e2e-home-feed@example.com', true) on conflict do nothing`, [id]);
-      const fix = { at: "2026-12-09T10:00:00.000Z", what: "Deploy failed", minutes: 10, agent: true, checked: true };
-      await pool.query(`insert into events (id, user_id, name, properties) values ('00000000-0000-4000-8000-0000000000e2', $1, 'public_feed.fix', $2) on conflict (id) do nothing`, [id, JSON.stringify({ key: `${fix.at}|${fix.what}|${fix.minutes}`, ...fix })]);
-      // Six more closed loops older than the first unfiltered page: stored with no steps (as rows stored before the steps existed),
-      // then the steps added as flags rows. 55 newer fixes with no steps push the six past page 1 (limit 50).
-      const row = (kind: string, n: number, at: string, extra: object) => {
-        const f = { at, what: "Scheduled job went quiet", minutes: 10 + n };
-        return pool.query(`insert into events (id, user_id, name, properties) values ($1, $2, $3, $4) on conflict (id) do nothing`, [`00000000-0000-4000-8000-${kind}${String(n).padStart(8, "0")}`, id, kind === "0e2a" ? "public_feed.fix_flags" : "public_feed.fix", JSON.stringify({ key: `${at}|${f.what}|${f.minutes}`, ...f, ...extra })]);
-      };
-      for (let n = 1; n <= 6; n++) {
-        const at = `2026-12-0${n}T10:00:00.000Z`;
-        await row("0e2b", n, at, {});
-        await row("0e2a", n, at, { agent: true, checked: true });
-      }
-      for (let n = 1; n <= 55; n++) await row("0e2c", n, `2026-12-08T${String(Math.floor(n / 60)).padStart(2, "0")}:${String(n % 60).padStart(2, "0")}:00.000Z`, {});
-    } finally {
-      await pool.end();
-    }
-  });
-
+  // The fix feed is seeded by the harness (e2e/seed-closed-loop.ts) before the build, so the first read already holds it.
   test("the raw server HTML holds the count of the seeded closed loop", async ({ request }) => {
     test.setTimeout(150_000);
-    // The server read is cached for about a minute and the build may have cached an empty one: wait for the next refresh.
     await expect
       .poll(async () => (await request.get("/")).text(), { timeout: 120_000, intervals: [3_000] })
       .toContain(">7</span> loops closed since");
@@ -289,6 +257,10 @@ test.describe("copy-prompt-390-and-desktop", () => {
     expect(m.sw).toBe(m.cw);
     expect(await page.locator(".trace-count").first().innerText()).toMatch(/^9[\s\S]*48/);
 
+    // The pill is disabled until React has mounted (data-ready), so a click can't land before its handler exists.
+    // The clipboard is shared by the whole browser: start from an empty one.
+    await expect(pill).toHaveAttribute("data-ready", "true");
+    await page.evaluate(() => navigator.clipboard.writeText(""));
     await pill.click();
     await expect.poll(() => page.evaluate(() => navigator.clipboard.readText())).toBe(PROMPT);
   });
