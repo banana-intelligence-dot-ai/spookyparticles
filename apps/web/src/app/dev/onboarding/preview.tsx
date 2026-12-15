@@ -9,6 +9,7 @@ import { Channels, type Channel } from "@/app/app/settings/channels";
 import { NowScreen, type NowActions } from "@/app/app/now-view";
 import { ProjectsList } from "@/app/app/projects-list";
 import { PublicFeedSwitch } from "@/app/app/public-feed-toggle";
+import { PROMISES } from "@/app/app/settings/promises";
 import { ConnectionsList, MAIN, MorePages, YourData } from "@/app/app/settings/settings-view";
 import { SignInWays } from "@/app/app/settings/sign-in-ways";
 import { StoppedList } from "@/app/app/settings/stopped";
@@ -25,7 +26,7 @@ import { CheckScreen } from "@/app/app/check/check-view";
 import { AgentViewScreen } from "@/app/app/check/agent-view-panel";
 import { AGENT_VIEW } from "./check-fixtures";
 import { CHECK_CLEAR, CHECK_FULL, CHECK_NONE, CHECK_NOT_READY } from "./check-fixtures";
-import { PageHeader, SectionTitle, buttonStyles } from "@/components/ui";
+import { PageHeader, buttonStyles } from "@/components/ui";
 import type { NowFixture } from "./now-fixture";
 import { FIXTURES, NOW } from "./fixtures";
 import { RUNS } from "./runs-fixture";
@@ -209,10 +210,7 @@ export function Preview({ only, view, fixture }: { only: string | null; view: Vi
 
           {view === "settings" ? (
             <>
-              <PageHeader
-                title="Settings"
-                lede="What Spooky reads, where alerts go, and what you stopped watching. Read only toward your accounts; nothing is ever deleted on them."
-              />
+              <PageHeader title="Settings" lede={PROMISES.accounts} />
               <ConnectionsList
                 list={f.list}
                 providers={MAIN}
@@ -236,7 +234,7 @@ export function Preview({ only, view, fixture }: { only: string | null; view: Vi
                   ),
                   vercel: (
                     <button type="button" className={f.list.some((c) => c.provider === "gmail") && !f.list.some((c) => c.provider === "vercel") ? buttonStyles.primary : buttonStyles.secondary}>
-                      Add Vercel token
+                      Add a Vercel token
                     </button>
                   ),
                 }}
@@ -247,10 +245,9 @@ export function Preview({ only, view, fixture }: { only: string | null; view: Vi
                     <Channels list={CHANNELS} loading={false} onChanged={noop} onNotice={noop} />
                   </div>
                   <StoppedList mutes={fixture.mutes} cleared={fixture.cleared} projects={fixture.projects} now={NOW} onStop={OK} onResume={OK} onRestore={OK} />
-                  <section aria-labelledby="feed-title" className="mt-14">
-                    <SectionTitle id="feed-title">Homepage feed</SectionTitle>
-                    <PublicFeedSwitch on={feedOn} busy={false} error={null} onFlip={() => setFeedOn((v) => !v)} />
-                  </section>
+                  <div className="mt-14">
+                    <PublicFeedSwitch privacy={PROMISES.feed} on={feedOn} busy={false} error={null} onFlip={() => setFeedOn((v) => !v)} />
+                  </div>
                   <SignInWays identities={IDENTITIES.slice(0, f.key === "many" ? 3 : 1)} now={NOW} />
                   <YourData />
                   <MorePages />

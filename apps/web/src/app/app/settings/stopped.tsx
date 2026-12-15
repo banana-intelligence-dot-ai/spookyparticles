@@ -10,6 +10,7 @@ import { SectionTitle, buttonStyles } from "@/components/ui";
 import { apiSend, useApi } from "@/components/use-api";
 import type { Cleared } from "@/lib/ignores";
 import type { Mute } from "@/lib/mutes";
+import { PROMISES } from "./promises";
 import { absoluteTime } from "../data-model";
 import { ago, type ProjectsReport } from "../project-model";
 
@@ -93,7 +94,7 @@ export function StoppedList({
     <section id="stopped" aria-labelledby="stopped-title" className="mt-14 scroll-mt-8">
       <SectionTitle
         id="stopped-title"
-        count={mutes.length || undefined}
+        count={`· ${mutes.length}`}
         action={
           <button type="button" className={buttonStyles.ghost} aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
             {adding ? "Close" : "Stop watching a project"}
@@ -103,21 +104,16 @@ export function StoppedList({
         Not watched
       </SectionTitle>
       <p className="-mt-2 mb-4 max-w-[62ch] text-[14px] leading-[1.5] text-pretty text-fg-2">
-        A project that ended, or a notice you expect. A stopped project sends no pings and puts nothing on Now or in your agent&apos;s inbox. Nothing is deleted, and you can turn it back on here.
+        {PROMISES.stopped}
       </p>
 
       {mutes.length ? (
         <ul className="border-t border-line-1">
           {mutes.map((m) => (
             <li key={m.key} className={row}>
-              <span className="min-w-0 flex-1 basis-full sm:basis-0">
-                <span className="block truncate font-mono text-[14px] text-fg">{m.project}</span>
-                <span className="block text-[13px] text-fg-2">
-                  {KIND_LABEL[m.kind ?? "all"]}
-                  {" · stopped "}
-                  <span title={absoluteTime(m.at)}>{ago(m.at, now)}</span>
-                  {m.by && m.by !== "you" ? ` by ${m.by}` : ""}
-                </span>
+              <span className="min-w-0 truncate font-mono text-[14px] text-fg">{m.project}</span>
+              <span className="flex-1 text-[13px] text-fg-2" title={`Stopped ${absoluteTime(m.at)}${m.by ? ` by ${m.by}` : ""}`}>
+                · {KIND_LABEL[m.kind ?? "all"]}
               </span>
               <button type="button" className={buttonStyles.secondary} disabled={busy === m.key} onClick={() => void run(m.key, () => onResume(m))}>
                 {busy === m.key ? "Turning on…" : "Watch again"}
@@ -125,9 +121,7 @@ export function StoppedList({
             </li>
           ))}
         </ul>
-      ) : (
-        <p className="border-t border-line-1 py-3 text-[14px] text-fg-3">Everything is watched.</p>
-      )}
+      ) : null}
 
       {adding ? (
       <form
@@ -172,19 +166,17 @@ export function StoppedList({
         <>
           <h3 className="mt-10 mb-2 flex items-baseline gap-3 text-[16px] font-medium text-fg">
             Cleared notices
-            <span className="num text-[14px] font-normal text-fg-2">{cleared.length}</span>
+            <span className="num text-[14px] font-normal text-fg-2">· {cleared.length}</span>
           </h3>
           <ul className="border-t border-line-1">
             {shownCleared.map((c) => (
               <li key={c.key} className={row}>
-                <span className="min-w-0 flex-1 basis-full sm:basis-0">
-                  <span className="block text-[14px] text-pretty text-fg">{c.what ?? "A notice"}</span>
-                  <span className="block text-[13px] text-fg-2">
-                    {c.project ? <span className="font-mono">{c.project}</span> : null}
-                    {c.project ? " · " : ""}
-                    cleared <span title={absoluteTime(c.at)}>{ago(c.at, now)}</span>
-                    {c.by && c.by !== "you" ? ` by ${c.by}` : ""}
-                  </span>
+                <span className="min-w-0 flex-1 text-[14px] text-pretty text-fg">
+                  {c.project ? <span className="font-mono">{c.project} · </span> : null}
+                  {c.what ?? "A notice"}
+                </span>
+                <span className="text-[13px] text-fg-2" title={`Cleared ${absoluteTime(c.at)}${c.by ? ` by ${c.by}` : ""}`}>
+                  {ago(c.at, now)}
                 </span>
                 <button type="button" className={buttonStyles.ghost} disabled={busy === c.key} onClick={() => void run(c.key, () => onRestore(c))}>
                   {busy === c.key ? "Restoring…" : "Restore"}

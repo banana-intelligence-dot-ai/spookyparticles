@@ -7,6 +7,7 @@ import { useState } from "react";
 import { List, SectionTitle, buttonStyles } from "@/components/ui";
 import { apiPost, apiSend } from "@/components/use-api";
 import { INPUT } from "../jobs/job-settings";
+import { PROMISES } from "./promises";
 
 export type Channel = { id: string; kind: "ntfy" | "slack" | "teams" | "email"; label: string; project: string | null; enabled: boolean; lastOkAt: string | null; lastError: string | null };
 
@@ -70,16 +71,15 @@ export function Channels({ list, loading, onChanged, onNotice }: { list: Channel
     <section aria-labelledby="channels-title" className="mb-12">
       <SectionTitle
         id="channels-title"
-        count={list.length || undefined}
+        count={loading ? undefined : `· ${list.length}`}
         action={
           <button type="button" className={buttonStyles.ghost} aria-expanded={adding} onClick={() => setAdding((v) => !v)}>
             {adding ? "Close" : "Add a channel"}
           </button>
         }
       >
-        Where alerts go
+        Alert channels
       </SectionTitle>
-      {!list.length && !loading ? <p className="mb-4 border-y border-line-1 py-4 text-[14px] text-fg-2">Nothing set, so alerts go to your account email. Add your phone or a channel.</p> : null}
       {list.length ? (
         <List plain>
           {list.map((c) => (
@@ -88,11 +88,11 @@ export function Channels({ list, loading, onChanged, onNotice }: { list: Channel
                 <span aria-hidden className={`size-[7px] shrink-0 rounded-full ${c.lastError ? "bg-amber" : c.lastOkAt ? "bg-accent" : "ring-1 ring-inset ring-line-3"}`} />
                 <span className="shrink-0 text-[14px] text-fg">{KIND_LABEL[c.kind]}</span>
                 <span className="min-w-0 truncate font-mono text-[13px] text-fg-2">{c.label}</span>
-                {c.project ? <span className="min-w-0 truncate font-mono text-[12px] text-fg-2">Project: {c.project}</span> : null}
+                {c.project ? <span className="min-w-0 truncate font-mono text-[12px] text-fg-2">· {c.project}</span> : null}
               </div>
               <div className="mt-2 flex items-center gap-2 pl-[19px] sm:mt-0 sm:pl-0">
-                {c.lastError ? <span className="mr-auto text-[12px] text-amber">{c.lastError}</span> : sent === c.id ? <span className="mr-auto text-[12px] text-fg-2">sent</span> : <span className="mr-auto text-[12px] text-fg-3">{c.lastOkAt ? "Working" : "Not tested yet"}</span>}
-                <button type="button" className={buttonStyles.ghost} disabled={busy === c.id} onClick={() => test(c.id)}>Send a test</button>
+                {c.lastError ? <span className="mr-auto text-[12px] text-amber">{c.lastError}</span> : sent === c.id ? <span className="mr-auto text-[12px] text-fg-2">Sent</span> : <span className="sr-only">{c.lastOkAt ? "Working" : "Untested"}</span>}
+                <button type="button" className={buttonStyles.ghost} disabled={busy === c.id} onClick={() => test(c.id)}>Test</button>
                 <button type="button" className={buttonStyles.quietDanger} disabled={busy === c.id} onClick={() => remove(c.id)}>Remove</button>
               </div>
             </li>
@@ -123,11 +123,20 @@ export function Channels({ list, loading, onChanged, onNotice }: { list: Channel
           Project (optional)
           <input value={project} onChange={(e) => setProject(e.target.value)} maxLength={120} placeholder="All projects" className={INPUT} />
         </label>
-        {kind === "ntfy" ? <p className="mt-3 max-w-[70ch] text-[14px] leading-[1.55] text-fg-2">Anyone who knows this topic can read your alerts on ntfy.sh, so use a long random one and keep it private.</p> : null}
-        <p className="mt-3 max-w-[70ch] text-[14px] leading-[1.55] text-fg-2">{KIND_HINT[kind]} Stored encrypted, shown masked, removable here.</p>
+        <ChannelHint kind={kind} />
         {error ? <p className="mt-2 text-[14px] text-amber">{error}</p> : null}
       </form>
       ) : null}
     </section>
+  );
+}
+
+export function ChannelHint({ kind }: { kind: Channel["kind"] }) {
+  return (
+    <div className="mt-3 grid max-w-[70ch] gap-2 text-[14px] leading-[1.55] text-fg-2">
+      <p>{KIND_HINT[kind]}</p>
+      {kind === "ntfy" ? <p>{PROMISES.ntfy}</p> : null}
+      <p>{PROMISES.channels}</p>
+    </div>
   );
 }

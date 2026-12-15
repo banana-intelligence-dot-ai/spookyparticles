@@ -24,12 +24,12 @@ export const RAIL_ITEMS = [
 
 /** Pages that left the rail. They keep working by URL and through the API; Settings lists them. */
 export const MORE = [
-  { href: "/app/check", label: "Check", what: "Setup suggestions for each project, most serious first." },
-  { href: "/app/jobs", label: "Schedules", what: "Scheduled jobs and whether each ran on time." },
-  { href: "/app/activity", label: "Activity", what: "Every deploy, sync and change Spooky saw or made." },
-  { href: "/app/findings", label: "Spend", what: "Bills read from a connected inbox." },
-  { href: "/app/services", label: "Services", what: "The services each project signed up for." },
-  { href: "/app/expirations", label: "Expirations", what: "Domains, certificates and keys with an end date." },
+  { href: "/app/check", label: "Check" },
+  { href: "/app/jobs", label: "Schedules" },
+  { href: "/app/activity", label: "Activity" },
+  { href: "/app/findings", label: "Spend" },
+  { href: "/app/services", label: "Services" },
+  { href: "/app/expirations", label: "Expirations" },
 ] as const;
 
 const under = (href: string, pathname: string) => pathname === href || pathname.startsWith(`${href}/`);

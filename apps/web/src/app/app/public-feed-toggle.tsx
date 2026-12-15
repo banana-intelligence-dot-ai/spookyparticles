@@ -7,7 +7,7 @@ import { useState } from "react";
 import { Switch } from "@/components/ui";
 import { apiPost, useApi } from "@/components/use-api";
 
-export function PublicFeedToggle() {
+export function PublicFeedToggle({ privacy }: { privacy: string }) {
   const state = useApi<{ on: boolean }>("/api/v1/public-feed");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -23,19 +23,16 @@ export function PublicFeedToggle() {
     await state.reload();
   };
 
-  return <PublicFeedSwitch on={on} busy={busy} error={error} onFlip={() => void flip()} />;
+  return <PublicFeedSwitch privacy={privacy} on={on} busy={busy} error={error} onFlip={() => void flip()} />;
 }
 
 /** Presentational, so the dev preview draws it against fixtures. */
-export function PublicFeedSwitch({ on, busy, error, onFlip }: { on: boolean; busy: boolean; error: string | null; onFlip: () => void }) {
+export function PublicFeedSwitch({ privacy, on, busy, error, onFlip }: { privacy: string; on: boolean; busy: boolean; error: string | null; onFlip: () => void }) {
   return (
     <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div className="max-w-[520px]">
         <p id="feed-label" className="text-[14px] text-fg">Show my fixes on the homepage</p>
-        <p className="mt-1 text-[13px] leading-[1.55] text-pretty text-fg-2">
-          Anonymous. Each row is only a time, the kind of break and how long the fix took, like{" "}
-          <span className="font-mono text-fg">Nov 14 · 10:09 · Deploy failed · 10 min</span>. Never a project, repo, name or error. Turn it off any time.
-        </p>
+        <p className="mt-1 text-[13px] leading-[1.55] text-pretty text-fg-2">{privacy}</p>
         {error ? <p className="mt-2 text-[13px] text-red">{error}</p> : null}
       </div>
       <Switch on={on} busy={busy} labelledBy="feed-label" onFlip={onFlip} />

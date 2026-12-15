@@ -1,17 +1,18 @@
 "use client";
 /**
- * How much Spooky tells you (#102). Two choices, only what needs you (the default) or everything,
+ * How much Spooky tells you (#102). Two choices, what needs you (the default) or everything,
  * and two switches: the sign-in address fallback and the daily digest. Reads and writes
  * /api/v1/alert-settings, the same route agents use.
  */
 import { useState } from "react";
 import { SectionTitle, Switch } from "@/components/ui";
+import { PROMISES } from "./promises";
 import { apiSend, useApi } from "@/components/use-api";
 import { nothingReaches, type AlertSettingsView } from "./alert-level-model";
 
-const LEVELS: { value: AlertSettingsView["notify_level"]; title: string; line: string }[] = [
-  { value: "needs_me", title: "Only what needs me", line: "Spooky tells you only when it can't fix something itself." },
-  { value: "everything", title: "Everything", line: "Every alert, recovery, repeat and preview failure." },
+const LEVELS: { value: AlertSettingsView["notify_level"]; title: string }[] = [
+  { value: "needs_me", title: "Needs me" },
+  { value: "everything", title: "Everything" },
 ];
 
 export function AlertLevel({ channelCount }: { channelCount: number }) {
@@ -50,24 +51,23 @@ export function AlertLevelView({ settings, channelCount, busy, error, onChange }
               onClick={() => { if (!on) onChange({ notify_level: l.value }); }}
               className={`rounded-lg border px-4 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60 ${on ? "border-accent bg-raised-2" : "border-line-3 hover:border-fg-3"}`}
             >
-              <span className="block text-[14px] text-fg">{l.title}{l.value === "needs_me" ? <span className="ml-2 text-[12px] text-fg-3">default</span> : null}</span>
-              <span className="mt-1 block text-[13px] leading-[1.55] text-pretty text-fg-2">{l.line}</span>
+              <span className="flex items-center gap-2 text-[14px] text-fg">
+                <span aria-hidden className={`size-2 rounded-full ${on ? "bg-accent" : "ring-1 ring-line-3"}`} />
+                {l.title}
+              </span>
             </button>
           );
         })}
       </div>
       <div className="mt-6 grid gap-5">
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <div className="max-w-[520px]">
-            <p id="account-email-label" className="text-[14px] text-fg">Email my sign-in address</p>
-            <p className="mt-1 text-[13px] leading-[1.55] text-pretty text-fg-2">When no channel is set, alerts go to the address you signed in with.</p>
-          </div>
+        <div className="flex items-center justify-between gap-6">
+          <p id="account-email-label" className="text-[14px] text-fg">Email my sign-in address if no channel is set</p>
           <Switch on={settings.account_email} busy={busy} labelledBy="account-email-label" onFlip={() => onChange({ account_email: !settings.account_email })} />
         </div>
-        <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
-          <div className="max-w-[520px]">
-            <p id="digest-label" className="text-[14px] text-fg">Daily digest of what Spooky fixed</p>
-            <p className="mt-1 text-[13px] leading-[1.55] text-pretty text-fg-2">One email each morning. Off unless you turn it on.</p>
+        <div className="flex items-center justify-between gap-6">
+          <div>
+            <p id="digest-label" className="text-[14px] text-fg">Daily digest of fixes</p>
+            <p className="mt-1 text-[13px] leading-[1.55] text-pretty text-fg-2">{PROMISES.digest}</p>
           </div>
           <Switch on={settings.digest} busy={busy} labelledBy="digest-label" onFlip={() => onChange({ digest: !settings.digest })} />
         </div>

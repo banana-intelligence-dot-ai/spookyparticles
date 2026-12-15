@@ -5,6 +5,7 @@ import { CopyButton } from "@/components/copy-button";
 import { authClient } from "@/lib/auth-client";
 import { SectionTitle, buttonStyles } from "@/components/ui";
 import { absoluteTime, relativeTime } from "../data-model";
+import { PROMISES } from "./promises";
 
 export type Identity = {
   provider: string;
@@ -37,16 +38,12 @@ export function SignInWays({
 
   return (
     <section aria-labelledby="signin-title" className="mt-14">
-      <SectionTitle id="signin-title" count={String(identities.length)}>
+      <SectionTitle id="signin-title" count={`· ${identities.length}`}>
         Ways to sign in
       </SectionTitle>
-      <p className="-mt-2 mb-5 max-w-[62ch] text-[14px] leading-[1.5] text-pretty text-fg-2">
-        Any of these signs you in to this same account. Connecting an inbox adds
-        its Google account here on its own.
-      </p>
+      <p className="-mt-2 mb-4 text-[14px] text-fg-2">{PROMISES.signIn} {PROMISES.google}</p>
       {needsVercel ? (
         <div className="mb-5">
-          <p className="mb-3 text-[14px] text-fg-2">Add Vercel as another way to sign in to this account.</p>
           <button type="button" className={buttonStyles.secondary} disabled={linkingVercel} onClick={addVercel}>
             {linkingVercel ? "Redirecting…" : "Add Vercel"}
           </button>

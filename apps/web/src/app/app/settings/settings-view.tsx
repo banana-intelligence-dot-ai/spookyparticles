@@ -8,14 +8,12 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { CopyButton } from "@/components/copy-button";
 import {
-  Empty,
   ErrorLine,
   List,
   Meter,
   PageHeader,
   SectionTitle,
   buttonStyles,
-  surface,
 } from "@/components/ui";
 import { ConnectionState } from "../connection-state";
 import { apiPost, formatInt, useApi } from "@/components/use-api";
@@ -28,6 +26,7 @@ import { Stopped } from "./stopped";
 import { VercelConnect } from "./vercel-connect";
 import { CloudflareConnect } from "./cloudflare-connect";
 import { Channels, type Channel } from "./channels";
+import { PROMISES } from "./promises";
 import { AlertLevel } from "./alert-level";
 import { authClient } from "@/lib/auth-client";
 import {
@@ -35,8 +34,10 @@ import {
   connectError,
   fixFor,
   isRunning as running,
-  progressLine,
   runningPercent,
+  statusLabel,
+  progressLine,
+  statusWord,
   type Connection,
 } from "../connection-model";
 
@@ -125,10 +126,7 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
 
   return (
     <>
-      <PageHeader
-        title="Settings"
-        lede="What Spooky reads, where alerts go, and what you stopped watching. Read only toward your accounts; nothing is ever deleted on them."
-      />
+      <PageHeader title="Settings" lede={PROMISES.accounts} />
 
       {error ? (
         <p className="mb-4 text-[14px] text-amber">{connectError(error)}</p>
@@ -160,7 +158,7 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
         <p className="mb-4 text-[14px] text-fg-2">
           {connected === "vercel" && params.get("replaced") === "1"
             ? "Connected through Vercel. Your pasted token was retired, since the integration reads the same projects."
-            : `${connected === "gmail" ? "Gmail" : connected === "vercel" ? "Vercel" : "GitHub"} connected. Read-only.`}
+            : `${connected === "gmail" ? "Gmail" : connected === "vercel" ? "Vercel" : "GitHub"} connected. ${PROMISES.connected}`}
         </p>
       ) : null}
       {notice ? <p className="mb-4 text-[14px] text-amber">{notice}</p> : null}
@@ -171,6 +169,8 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
         <ConnectionsList
           list={list}
           providers={MAIN}
+          integration={integrationEnabled}
+          unfolded={{ vercel: vercelOpen, cloudflare: cloudflareOpen }}
           now={now ?? 0}
           busy={busy}
           confirming={confirming}
@@ -199,18 +199,21 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
               </>
             ),
             vercel: (
-              integrationEnabled ? <><a href="/api/connect/vercel/start" className={hasVercel ? buttonStyles.secondary : buttonStyles.primary}>Install on Vercel</a><button type="button" className={buttonStyles.secondary} aria-expanded={vercelOpen || !hasVercel} onClick={() => { setVercelOpen(true); requestAnimationFrame(() => document.getElementById("vercel-token")?.focus()); }}>Add a read token</button></> : <button
-                type="button"
-                className={
-                  hasGithub && !hasVercel
-                    ? buttonStyles.primary
-                    : buttonStyles.secondary
-                }
-                aria-expanded={vercelOpen}
-                onClick={() => setVercelOpen((v) => !v)}
-              >
-                {hasVercel ? "Add another token" : "Add Vercel token"}
-              </button>
+              <>
+                {integrationEnabled ? (
+                  <a href="/api/connect/vercel/start" className={hasVercel ? buttonStyles.secondary : buttonStyles.primary}>
+                    Install on Vercel
+                  </a>
+                ) : null}
+                <button
+                  type="button"
+                  className={!integrationEnabled && hasGithub && !hasVercel ? buttonStyles.primary : buttonStyles.secondary}
+                  aria-expanded={vercelOpen}
+                  onClick={() => setVercelOpen((v) => !v)}
+                >
+                  {integrationEnabled ? "Add a read token" : hasVercel ? "Add another token" : "Add a Vercel token"}
+                </button>
+              </>
             ),
             cloudflare: (
               <button
@@ -224,17 +227,16 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
             ),
           }}
           panels={{
-            // Once Vercel is connected, the setup guide waits behind its button instead of sitting open above the accounts.
-            vercel: (vercelOpen || (integrationEnabled && !hasVercel)) ? (
+            vercel: (
               <VercelConnect
-                integrationEnabled={integrationEnabled}
+                open={vercelOpen}
                 onConnected={() => conns.reload()}
                 onClose={() => setVercelOpen(false)}
               />
-            ) : null,
-            cloudflare: cloudflareOpen ? (
-              <CloudflareConnect onConnected={() => conns.reload()} onClose={() => setCloudflareOpen(false)} />
-            ) : null,
+            ),
+            cloudflare: (
+              <CloudflareConnect open={cloudflareOpen} onConnected={() => conns.reload()} onClose={() => setCloudflareOpen(false)} />
+            ),
           }}
         />
       ) : null}
@@ -251,16 +253,10 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
       ) : null}
       {conns.data ? <Stopped now={now ?? 0} /> : null}
       {conns.data ? (
-        <section aria-labelledby="feed-title" className="mt-14">
-          <SectionTitle id="feed-title">Homepage feed</SectionTitle>
-          <PublicFeedToggle />
-        </section>
-      ) : null}
-      {conns.data ? (
-        <section aria-labelledby="emails-title" className="mt-14">
-          <SectionTitle id="emails-title">Emails</SectionTitle>
-          <MarketingToggle />
-        </section>
+        <div className="mt-14 grid gap-6">
+          <PublicFeedToggle privacy={PROMISES.feed} />
+          <MarketingToggle consent={PROMISES.marketing} />
+        </div>
       ) : null}
       {me.data?.signInIdentities && (vercelSignInEnabled || me.data.signInIdentities.length > 0) ? (
         <SignInWays identities={me.data.signInIdentities.filter((identity) => identity.provider !== "vercel" || vercelSignInEnabled)} now={now ?? 0} vercelEnabled={vercelSignInEnabled} />
@@ -305,7 +301,6 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
   );
 }
 
-/** The pages that left the rail, each with what it is for. */
 export function MorePages() {
   return (
     <section aria-labelledby="more-title" className="mt-14">
@@ -314,8 +309,7 @@ export function MorePages() {
         {MORE.map((m) => (
           <li key={m.href} className="border-b border-line-1">
             <Link href={m.href} className="group -mx-2 flex min-h-12 items-center gap-4 rounded-lg px-2 py-2.5 outline-none transition-colors hover:bg-raised focus-visible:ring-2 focus-visible:ring-fg/40">
-              <span className="w-28 shrink-0 text-[14px] text-fg">{m.label}</span>
-              <span className="min-w-0 flex-1 text-[14px] text-pretty text-fg-2">{m.what}</span>
+              <span className="flex-1 text-[14px] text-fg">{m.label}</span>
               <svg viewBox="0 0 16 16" aria-hidden className="size-3.5 shrink-0 text-fg-3 transition-colors group-hover:text-fg" fill="none" stroke="currentColor" strokeWidth="1.5">
                 <path d="M6 3.5 10.5 8 6 12.5" strokeLinecap="round" strokeLinejoin="round" />
               </svg>
@@ -359,22 +353,42 @@ export function YourData() {
         Your data
       </SectionTitle>
       <p className="-mt-2 max-w-[62ch] text-[14px] leading-[1.5] text-pretty text-fg-2">
-        Everything Spooky holds about this account, as one JSON file. Tokens and secret values are never in it.
+        {PROMISES.download}
       </p>
       {state === "failed" ? <p className="mt-2 text-[14px] text-red">The export didn&apos;t download. Try again.</p> : null}
     </section>
   );
 }
 
-export function ConnectionsEmpty() {
+const LEAD: Partial<Record<Connection["provider"], string>> = {
+  github: PROMISES.githubScope,
+  cloudflare: PROMISES.cloudflareLead,
+  gmail: PROMISES.gmailScope,
+};
+
+/** One visible read-only line per provider; the rest of what Spooky reads sits behind a native disclosure. */
+function ProviderPromises({ provider, integration, unfolded }: { provider: Connection["provider"]; integration: boolean; unfolded: boolean }) {
+  // With the Vercel install on, its scope line leads and the token sentence folds.
+  const read = PROMISES.vercelRead;
+  const [vercelLead, vercelFolded] = integration ? [PROMISES.vercelScope, read] : [read, null];
+  const lead = provider === "vercel" ? vercelLead : LEAD[provider];
+  if (!lead) return null;
+  const more: (string | null)[] =
+    provider === "github" ? [PROMISES.empty]
+    : provider === "vercel" ? [vercelFolded, PROMISES.vercelRole, PROMISES.vercelGet, PROMISES.vercelSchedule, PROMISES.vercelValues, PROMISES.vercelToken]
+    : provider === "cloudflare" ? [PROMISES.cloudflareEdit, PROMISES.cloudflareRefuse, PROMISES.cloudflareToken]
+    : [];
+  const rest = more.filter((m): m is string => Boolean(m));
   return (
-    <Empty title="Nothing connected.">
-      <p>
-        Install on GitHub once for each account or organization you deploy from,
-        add every inbox that gets bills, and paste a Vercel token if you deploy
-        there. Access is read-only, and you can revoke it here.
-      </p>
-    </Empty>
+    <div className="-mt-2 mb-4 text-[14px] leading-[1.5] text-pretty text-fg-2">
+      <p>{lead}</p>
+      {rest.length ? (
+        <details className="mt-1" open={unfolded}>
+          <summary className="min-h-8 cursor-pointer py-1 text-fg-3 hover:text-fg">What Spooky reads</summary>
+          {rest.map((r) => <p key={r} className="mt-1">{r}</p>)}
+        </details>
+      ) : null}
+    </div>
   );
 }
 
@@ -390,17 +404,15 @@ export const MAIN: Connection["provider"][] = ["github", "vercel", "supabase", "
 /** Providers that get a section even before anything is connected: the way in lives beside the rows. */
 const ALWAYS: Connection["provider"][] = ["github", "gmail", "vercel", "cloudflare"];
 
-/** One line of what each empty section will hold once connected. */
-const EMPTY_LINE: Partial<Record<Connection["provider"], string>> = {
-  github:
-    "Every repo and deployment from the accounts you install it on. Metadata and deployments, read.",
-  gmail:
-    "Optional. Notices from your hosts that land in this inbox. One scope, gmail.readonly.",
-  vercel:
-    "Every project on the account or team, including ones that never touched GitHub. Read-only in code: GET plus one schedule-history query.",
-  cloudflare:
-    "Every Worker, Pages project and domain on your accounts. A read-only token; Spooky refuses one that can edit.",
-};
+export function providerStatus(provider: Connection["provider"], rows: Connection[]) {
+  const accounts = rows.filter((c) => c.status !== "revoked");
+  if (!accounts.length) return "not connected";
+  const stuck = accounts.map(statusWord).find((w) => w === "paused" || w === "stopped");
+  if (stuck) return stuck;
+  if (provider === "gmail") return accounts.length === 1 ? "1 inbox" : `${formatInt(accounts.length)} inboxes`;
+  if (accounts.length > 1) return `${formatInt(accounts.length)} accounts`;
+  return provider === "github" ? "1 account" : statusLabel(accounts[0]);
+}
 
 /** The connection rows, grouped by provider, each section with its own way in. Presentational: the view owns data and actions. */
 export function ConnectionsList({
@@ -415,8 +427,14 @@ export function ConnectionsList({
   onSync,
   actions = {},
   panels = {},
+  integration = false,
+  unfolded = {},
 }: {
   list: Connection[];
+  /** Vercel's one-click install is on, so its scope line shows. */
+  integration?: boolean;
+  /** Providers whose token form is open: their notices open with it, so a person pasting a token reads them. */
+  unfolded?: Partial<Record<Connection["provider"], boolean>>;
   /** Which provider sections to draw, in this order. Default: all of them. */
   providers?: Connection["provider"][];
   /** The "needs you" line on top. Off for a second list on the same page. */
@@ -470,11 +488,7 @@ export function ConnectionsList({
         <section key={g.provider} id={g.provider} aria-labelledby={`conn-${g.provider}`}>
           <SectionTitle
             id={`conn-${g.provider}`}
-            count={
-              g.rows.length
-                ? formatInt(g.rows.filter((c) => c.status !== "revoked").length)
-                : undefined
-            }
+            count={`· ${providerStatus(g.provider, g.rows)}`}
             action={
               actions[g.provider] ? (
                 <div className="flex flex-wrap items-center gap-2">
@@ -485,14 +499,8 @@ export function ConnectionsList({
           >
             {PROVIDER[g.provider]}
           </SectionTitle>
+          <ProviderPromises provider={g.provider} integration={integration} unfolded={Boolean(unfolded[g.provider])} />
           {panels[g.provider]}
-          {g.rows.length === 0 ? (
-            <p
-              className="border-y border-line-1 py-4 text-[14px] text-pretty text-fg-2"
-            >
-              {EMPTY_LINE[g.provider] ?? "Nothing connected yet."}
-            </p>
-          ) : null}
           {g.rows.length ? (
             <List plain>
               {g.rows.map((c) => (
@@ -532,32 +540,25 @@ function ConnectionRow({
   onRevoke: (id: string) => void;
   onSync: (id: string) => void;
 }) {
-  const line = progressLine(c);
   const percent = runningPercent(c);
-  const warn = c.status === "errored" || Boolean(c.sync?.error);
   const fix = fixFor(c);
   const revoked = c.status === "revoked";
 
   return (
-    <li className="border-b border-line-1 px-4 py-3 last:border-b-0 sm:grid sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-start sm:gap-x-6 sm:px-6">
-      {/* Column 1: identity, detail line, meter. The first line is one fixed band so the
-          status and the buttons in the other columns sit on the same line. */}
-      <div className={`min-w-0 ${revoked ? "opacity-60" : ""}`}>
-        <div className="flex h-8 min-w-0 items-center gap-1">
-          <span className="truncate font-mono text-[14px] text-fg">
-            {c.display}
-          </span>
+    <li className="border-b border-line-1 px-4 py-3 last:border-b-0 sm:flex sm:items-start sm:gap-x-6 sm:px-6">
+      <div className={`min-w-0 flex-1 ${revoked ? "opacity-60" : ""}`}>
+        <div className="flex h-8 min-w-0 items-center gap-1" title={c.statusReason ?? c.sync?.error ?? undefined}>
+          <span className="truncate font-mono text-[14px] text-fg">{c.display}</span>
           <CopyButton value={c.display} />
-          <span className="ml-auto pl-3 sm:hidden">
+          <span aria-hidden className="mx-1 text-fg-3">·</span>
+          {percent !== null ? (
+            <span className="num text-[14px] text-fg-2">{percent}%</span>
+          ) : (
             <ConnectionState c={c} now={now} />
-          </span>
+          )}
         </div>
-        {line ? (
-          <p
-            className={`num text-[14px] text-pretty ${warn ? "text-amber" : "text-fg-2"}`}
-          >
-            {line}
-          </p>
+        {c.status === "active" && (c.sync?.paused || c.sync?.error) ? (
+          <p className="mt-1 text-[13px] leading-[1.5] text-pretty text-fg-2">{progressLine(c)}</p>
         ) : null}
         {percent !== null ? (
           <div className="mt-2 max-w-sm">
@@ -565,13 +566,6 @@ function ConnectionRow({
           </div>
         ) : null}
       </div>
-      {/* Column 2: the status word, right-aligned so "Syncing" and "Synced 7 minutes ago" share an edge. */}
-      <div
-        className={`hidden h-8 items-center justify-end sm:flex ${revoked ? "opacity-60" : ""}`}
-      >
-        <ConnectionState c={c} now={now} />
-      </div>
-      {/* Column 3: actions. A fixed slot per button keeps Revoke in one place on every row. */}
       {revoked ? (
         <span aria-hidden className="hidden sm:block sm:w-44" />
       ) : (

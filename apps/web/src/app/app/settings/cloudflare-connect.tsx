@@ -9,13 +9,23 @@ const INPUT =
 
 type Result = { connection: { id: string; display: string }; accounts: number };
 
+type FormProps = { onConnected: () => Promise<void> | void; onClose: () => void };
+
 /**
  * Paste a read-only Cloudflare token. The link opens Cloudflare's create-token page with
  * the read permissions and the name filled in; the list below it names every permission,
  * so the person can check the page before creating. The token goes to our server once,
  * over this one request, and is never shown again here.
  */
-export function CloudflareConnect({ onConnected, onClose }: { onConnected: () => Promise<void> | void; onClose: () => void }) {
+export function CloudflareConnect({ open, ...form }: FormProps & { open: boolean }) {
+  return (
+    <>
+      {open ? <CloudflareTokenForm {...form} /> : null}
+    </>
+  );
+}
+
+function CloudflareTokenForm({ onConnected, onClose }: FormProps) {
   const [token, setToken] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,21 +50,13 @@ export function CloudflareConnect({ onConnected, onClose }: { onConnected: () =>
   return (
     <section aria-labelledby="cloudflare-connect" className={`${surface} mb-8 p-5 sm:p-6`}>
       <div className="flex items-start justify-between gap-4">
-        <div>
-          <h2 id="cloudflare-connect" className="text-[16px] font-medium text-fg">
-            Add a Cloudflare token
-          </h2>
-          <p className="mt-1 max-w-[62ch] text-[14px] leading-[1.55] text-pretty text-fg-2">
-            Every Worker, Pages project and domain on your Cloudflare accounts, with each Pages project&apos;s last deploy.
-          </p>
-        </div>
+        <h2 id="cloudflare-connect" className="text-[16px] font-medium text-fg">Cloudflare token</h2>
         <button type="button" className="-mt-1 inline-flex h-8 shrink-0 items-center rounded-lg px-2 text-[14px] text-fg-2 hover:text-fg" onClick={onClose}>Close</button>
       </div>
 
       {done ? (
         <p role="status" className="mt-5 text-[14px] text-fg">
-          Cloudflare connected as <span className="font-mono">{done.connection.display}</span>. Reading{" "}
-          {done.accounts === 1 ? "1 account" : `${done.accounts} accounts`} now; Workers, Pages projects and domains appear as they are read.
+          <span className="font-mono">{done.connection.display}</span> · connected
         </p>
       ) : (
         <>
@@ -106,11 +108,6 @@ export function CloudflareConnect({ onConnected, onClose }: { onConnected: () =>
             </button>
           </form>
           {error ? <p className="mt-3 text-[14px] text-amber">{error}</p> : null}
-
-          <p className="mt-4 max-w-[66ch] text-[14px] leading-[1.55] text-pretty text-fg-2">
-            Spooky only reads. A token with any Edit permission is refused when Cloudflare shows it, and the code that holds this
-            token sends GET requests only. The token is encrypted at rest. To revoke, delete it at Cloudflare; revoking here wipes our copy.
-          </p>
         </>
       )}
     </section>

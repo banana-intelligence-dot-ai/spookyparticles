@@ -34,7 +34,7 @@ function useMarketing() {
   return { data: saved ?? state.data, busy, error, answer };
 }
 
-export function MarketingToggle() {
+export function MarketingToggle({ consent }: { consent: string }) {
   const m = useMarketing();
   if (!m.data) return null;
   const on = m.data.optedIn;
@@ -43,7 +43,7 @@ export function MarketingToggle() {
       <div className="max-w-[520px]">
         <p id="marketing-label" className="text-[14px] text-fg">Product emails</p>
         <p className="mt-1 text-[13px] leading-[1.55] text-pretty text-fg-2">
-          Occasional emails about new features. Off unless you turn it on. Unsubscribe any time.
+          {consent}
         </p>
         <p className="mt-1 truncate font-mono text-[13px] text-fg-3">{m.data.email}</p>
         {m.error ? <p className="mt-2 text-[13px] text-red">{m.error}</p> : null}
