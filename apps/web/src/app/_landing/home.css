@@ -79,9 +79,13 @@
     display: block;
   }
   /* Jobs: the drawing is 40px bars plus a 6px bracket; the kind moves into the caption. */
+  /* 12px bars with 8px gaps while they fit; past that the whole drawing (bars, gaps, bracket) narrows
+     together to the column, height stays 40px. At the 25-bar cap the bars stay over 4px down to a 164px column. */
   .watch .watch-box > svg.watch-phone {
     flex: none;
     height: 52px;
+    min-width: 0;
+    max-width: 100%;
   }
   .watch .watch-kind {
     display: inline;
