@@ -3,12 +3,55 @@
 # One safe entry point for a coding agent. Keys stay in memory and reach curl on stdin only.
 
 here=$(CDPATH='' cd "$(dirname "$0")" && pwd)
+# How to name this script in messages: the repo path in a checkout, the installed path otherwise.
+case $here in
+  */scripts) me=scripts/spooky.sh ;;
+  *) me=$here/spooky.sh ;;
+esac
 base_url=${SPOOKY_URL:-https://spookyparticles.com}
 while [ "${base_url%/}" != "$base_url" ]; do base_url=${base_url%/}; done
 
+# The sibling scripts this one runs, each pinned by sha256. The table is generated:
+# `node apps/web/scripts/sync-cli.mjs --write-pins` rewrites it, and a test fails when it drifts.
+# BEGIN pins
+pin_for() {
+  case "$1" in
+    install.sh) echo 5d7a5e0d87cf13e9aeeb44a6e31db1580b57c731b252539f87a89fa7919a227f ;;
+    spooky-inbox.sh) echo e8ae42c9fac094faf501105f6a1200a314f80b744441f05fd5541f543892e677 ;;
+    spooky-fixer.sh) echo 116a639c10cacbf7a9bc862f28da839099bd67e20bf87918ee7ce85ea5e90812 ;;
+    SKILL.md) echo a3ea6cd8fbddf9803e4d9a1f68ab93cc9e982814512f9e8ad1663233c44a9f98 ;;
+  esac
+}
+# END pins
+
+sha_of() {
+  if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  else sha256sum "$1" | cut -d' ' -f1; fi
+}
+
+# Run from a repo checkout, the siblings sit next to this file. Run from the site copy
+# (curl https://spookyparticles.com/spooky.sh), fetch each one from the same site. Either way a
+# sibling must match its pinned hash: a different file there is fetched again, and a fetch that
+# does not match is refused. SPOOKY_URL changes where it is fetched from, never what it must be.
+part() {
+  want=$(pin_for "$1")
+  [ -n "$want" ] || { printf 'No pinned hash for %s.\n' "$1" >&2; return 1; }
+  target="$here/agent-inbox/$1"
+  if [ -f "$target" ] && [ "$(sha_of "$target")" = "$want" ]; then return 0; fi
+  mkdir -p "$here/agent-inbox" || return 1
+  tmp="$target.tmp.$$"
+  curl -fsS "$base_url/spooky-files/$1" -o "$tmp" || { rm -f "$tmp"; printf 'Could not fetch %s from %s.\n' "$1" "$base_url" >&2; return 1; }
+  if [ "$(sha_of "$tmp")" != "$want" ]; then
+    rm -f "$tmp"
+    printf 'Refusing %s: its sha256 is not the pinned value. Nothing was run.\n' "$1" >&2
+    return 1
+  fi
+  mv "$tmp" "$target"
+}
+
 usage() {
   cat <<'EOF'
-Usage: sh scripts/spooky.sh COMMAND
+Usage: sh spooky.sh COMMAND
 
 Commands:
   start [--write] [--sign-in-again]
@@ -58,7 +101,7 @@ load_key() {
 need_key() {
   key=$(load_key) || key=
   if [ -z "$key" ]; then
-    printf 'Not signed in. Run: sh scripts/spooky.sh start\n' >&2
+    printf 'Not signed in. Run: sh %s start\n' "$me" >&2
     exit 1
   fi
 }
@@ -71,8 +114,8 @@ verify_key() {
   me_status=$(printf 'Authorization: Bearer %s\n' "$key" | curl -q -fsS -o /dev/null -w '%{http_code}' -H @- "$base_url/api/v1/me" 2>/dev/null)
   case "$me_status" in
     200) return 0 ;;
-    401) printf 'The key was revoked or is wrong. Run: sh scripts/spooky.sh start --sign-in-again\n' >&2 ;;
-    403) printf 'The key lacks read scope. Use a Read key or run: sh scripts/spooky.sh start --sign-in-again\n' >&2 ;;
+    401) printf 'The key was revoked or is wrong. Run: sh %s start --sign-in-again\n' "$me" >&2 ;;
+    403) printf 'The key lacks read scope. Use a Read key or run: sh %s start --sign-in-again\n' "$me" >&2 ;;
     ''|000) printf 'Spooky could not be reached at %s.\n' "$base_url" >&2 ;;
     *) printf 'Spooky returned HTTP %s while checking this key.\n' "$me_status" >&2 ;;
   esac
@@ -140,7 +183,7 @@ verify() {
   trap 'rm -rf "$verify_dir"' 0 HUP INT TERM
 
   if [ -z "$key" ]; then
-    printf 'Key: FAIL - No stored key. Run sh scripts/spooky.sh start --sign-in-again.\n'
+    printf 'Key: FAIL - No stored key. Run sh %s start --sign-in-again.\n' "$me"
     printf 'Project: FAIL - Cannot check until the key works.\n'
     printf 'Check-in: FAIL - Cannot check until the key works.\n'
     printf 'FAIL: Key\n'
@@ -155,7 +198,7 @@ verify() {
     return 2
   fi
   if [ "$verify_status" != 200 ]; then
-    printf 'Key: FAIL - The stored key was rejected. Run sh scripts/spooky.sh start --sign-in-again.\n'
+    printf 'Key: FAIL - The stored key was rejected. Run sh %s start --sign-in-again.\n' "$me"
     printf 'Project: FAIL - Cannot check until the key works.\n'
     printf 'Check-in: FAIL - Cannot check until the key works.\n'
     printf 'FAIL: Key\n'
@@ -237,12 +280,14 @@ start() {
   key=$(load_key) || key=
   if [ "$sign_in_again" = true ] || [ -z "$key" ]; then
     if [ "$sign_in_again" = true ]; then
+      part spooky-fixer.sh || exit 1
       SPOOKY_DEVICE_ACCESS=$access SPOOKY_SIGN_IN_AGAIN=1 sh "$here/agent-inbox/spooky-fixer.sh" --sign-in || exit $?
       key=$(load_saved_key) || key=
       if [ "$environment_key_was_set" = true ] && [ -n "$key" ] && [ "$key" != "$SPOOKY_API_KEY" ]; then
         printf 'This shell still has the old SPOOKY_API_KEY. Run: unset SPOOKY_API_KEY\n'
       fi
     else
+      part spooky-fixer.sh || exit 1
       SPOOKY_DEVICE_ACCESS=$access sh "$here/agent-inbox/spooky-fixer.sh" --sign-in || exit $?
       key=$(load_key) || key=
     fi
@@ -309,10 +354,12 @@ case "$command" in
     ;;
   alerts)
     need_key
+    part install.sh && part spooky-inbox.sh && part SKILL.md || exit 1
     (SPOOKY_API_KEY=$key; export SPOOKY_API_KEY; exec sh "$here/agent-inbox/install.sh" "$@")
     ;;
   fixer)
     need_key
+    part spooky-fixer.sh && part install.sh || exit 1
     (SPOOKY_API_KEY=$key; export SPOOKY_API_KEY; sh "$here/agent-inbox/spooky-fixer.sh" --setup --yes "$@") || exit $?
     printf 'Hand the start line above to your human.\n'
     ;;

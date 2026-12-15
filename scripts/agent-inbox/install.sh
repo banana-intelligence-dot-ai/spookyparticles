@@ -329,6 +329,7 @@ show() {
 # install_skill <agent home>: copies the spooky skill (status, setup, one finding per run) into
 # <agent home>/skills/spooky. A different SKILL.md already there is kept once as SKILL.md.bak-spooky.
 skill_source="$script_dir/../../skills/spooky/SKILL.md"
+[ -r "$skill_source" ] || skill_source="$script_dir/SKILL.md"  # a copy fetched from the site has no repo around it
 install_skill() {
   skill_target="$1/skills/spooky/SKILL.md"
   [ -r "$skill_source" ] || { printf 'Skipped the spooky skill: %s is missing. Update the clone and run again.\n' "$skill_source" >&2; return 0; }

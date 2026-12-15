@@ -8,9 +8,9 @@ vi.mock("@/lib/analytics/usage", async (original) => ({ ...await original<typeof
 import { GET } from "./route";
 
 describe("GET /setup.md", () => {
-  it("records ref=h2 and prints a tagged start command", async () => {
+  it("records ref=h2 and prints a tagged start body", async () => {
     const response = await GET(new Request("https://spookyparticles.com/setup.md?ref=h2"));
-    expect(await response.text()).toContain("SPOOKY_REF=h2 sh scripts/spooky.sh start");
+    expect(await response.text()).toContain('\\"ref\\":\\"h2\\"');
     await mocks.after?.();
     expect(mocks.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ event: "setup_md_read", arrival: expect.objectContaining({ ref: "h2", path: "/setup.md" }) }));
   });
@@ -18,7 +18,7 @@ describe("GET /setup.md", () => {
   it("drops a dirty ref from the response and event", async () => {
     mocks.recordUsage.mockClear();
     const response = await GET(new Request("https://spookyparticles.com/setup.md?ref=h2%26code%3Dxyz"));
-    expect(await response.text()).not.toContain("SPOOKY_REF=");
+    expect(await response.text()).not.toContain('\\"ref\\"');
     await mocks.after?.();
     expect(mocks.recordUsage).toHaveBeenCalledWith(expect.objectContaining({ arrival: expect.objectContaining({ ref: null, path: "/setup.md" }) }));
   });

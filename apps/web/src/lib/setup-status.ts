@@ -49,11 +49,11 @@ export function nextSetupStep(
   if (vercel === "missing" && watched === 0) return `Connect a host at ${connectLink}, or add a check-in with your agent: ${new URL(`/setup.md#${NO_HOST_ANCHOR}`, connectLink).toString()}`;
   // Once setup is ready, a connection still reading or needing attention is optional. Something broken outranks it.
   const ready = watched > 0 || vercel === "synced";
-  if (ready && broken > 0) return `${broken} broken now. Read them with: sh scripts/spooky.sh problems`;
+  if (ready && broken > 0) return `${broken} broken now. Read them with: sh ~/.config/spooky/spooky.sh problems`;
   if (github === "syncing" || vercel === "syncing") return "First read is running. This takes a minute or two.";
   if (github === "errored" || vercel === "errored") return `A connection needs attention at ${connectLink}.`;
-  if (broken > 0) return `${broken} broken now. Read them with: sh scripts/spooky.sh problems`;
-  return "All clear. Turn on agent alerts next: sh scripts/spooky.sh alerts";
+  if (broken > 0) return `${broken} broken now. Read them with: sh ~/.config/spooky/spooky.sh problems`;
+  return "All clear. Turn on agent alerts next: sh ~/.config/spooky/spooky.sh alerts";
 }
 
 export function setupStatus(

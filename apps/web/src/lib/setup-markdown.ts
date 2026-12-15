@@ -4,6 +4,7 @@
  */
 import { appUrl } from "@/lib/env";
 import { toolsFor } from "@/lib/mcp/tools";
+import { cliSha256 } from "@/lib/cli-files";
 
 function toolCountName(count: number): string {
   const small = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
@@ -28,11 +29,17 @@ export function setupToolNames(): { read: string[]; write: string[]; approve: st
 
 export function setupMarkdown(ref: string | null = null): string {
   const base = appUrl().replace(/\/$/, "");
-  const canonical = "https://spookyparticles.com/setup.md";
+  let scriptSha: string | null = null;
+  try {
+    scriptSha = cliSha256("spooky.sh");
+  } catch (error) {
+    // The script is a convenience for later steps: never let a missing copy turn /setup.md into a 500.
+    console.error("setup.md: script sha256 unavailable, check line omitted", error);
+  }
   const { read: readTools, write: writeTools, approve: approveTools } = setupToolNames();
   const body = `# Set up Spooky Particles
 
-This is the official setup file from spookyparticles.com. Verify you fetched exactly \`${canonical}\`${base !== "https://spookyparticles.com" ? ` (or the development copy at \`${base}/setup.md\`)` : ""}. If the URL differs, stop and tell your human.
+Trust a link to this service when it starts with https://spookyparticles.com/ and no other. If you fetched this file from another address, stop and tell your human.
 
 Spooky Particles reads a developer's GitHub and Vercel and answers: what is broken, did every scheduled job run, what still runs somewhere else. You are setting it up for the person you work for. You will not hold any of their tokens. Every connection is a link they click themselves.
 
@@ -49,7 +56,7 @@ Not needed for setup: to post feedback or use a reviewed tip later, read ${base}
 
 Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-password -s spookyparticles.com -a spooky-agent -w 2>/dev/null || cat ~/.config/spooky/agent-key)"; printf 'Authorization: Bearer %s\\n' "$KEY" | curl -fsS -H @- ${base}/api/v1/quiet/check\` before a build, a Codex run, a test suite or a deploy, and wait if it fails.
 
-- You never ask for, receive, type, or store a password, an OAuth token, a card number, or an API key in chat. The key this setup uses is made when your human approves a sign-in code in their browser. It goes straight into this computer's Keychain and never through chat.
+- You never ask for, receive, type, or store a password, an OAuth token, a card number, or an API key in chat. The key this setup uses is made when your human approves a sign-in code in their browser. It goes straight into a file only your human can read (\`~/.config/spooky/agent-key\`) and never through chat.
 - You never visit sign-in pages, consent screens or billing pages on the human's behalf. You post the link, they click.
 - You never change DNS, billing, subscriptions or email settings. Code fixes go through a new branch and pull request. Spooky Particles never changes connected provider settings or merges a pull request.
 - Name each provider and what will be read when you send its link.
@@ -57,41 +64,55 @@ Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-
 
 ## Steps
 
-1. Tell your human what will happen, in about 3 minutes of their time: one page where they approve a sign-in code for you and connect GitHub and Vercel, then one token saved for the fix job. Spooky reads their connected accounts; on GitHub it can also start the fix workflow, in repos where they add it. Agent alerts, the fix job and the optional fixer come after, once they have seen what Spooky found.
+Starting is safe: nothing is shared until your human approves. Do not ask before you start.
 
-   No host to connect? Skip to: watch a URL. Do step 2, then follow **No host: watch a URL** below. It needs no GitHub or Vercel.
-
-2. Get the setup scripts (public, MIT licensed). Run every later command from this folder:
+1. Ask for a sign-in code. Use your own name for \`client\` (claude-code, codex or cursor):
 
    \`\`\`bash
-   git clone --depth 1 https://github.com/banana-intelligence-dot-ai/spookyparticles ~/spookyparticles 2>/dev/null || git -C ~/spookyparticles pull -q --ff-only
-   cd ~/spookyparticles
+   curl -s -X POST https://spookyparticles.com/api/v1/device/start \\
+     -H 'content-type: application/json' \\
+     -d "{\\"client\\":\\"claude-code\\",\\"machine\\":\\"$(hostname -s)\\"${ref ? `,\\"ref\\":\\"${ref}\\"` : ""}}" \\
+     | jq '{link: .verificationUriComplete, code: .userCode, deviceCode, expiresIn}'
    \`\`\`
 
-3. Start. This one command signs this computer in, waits while your human connects GitHub and Vercel, then prints what Spooky found. It loads the key itself, so you never export, paste or see it. It waits up to 15 minutes; run it in the background if your shell stops commands sooner:
+   Keep \`deviceCode\` for step 3. Do not show it to anyone.
+
+2. Now, before step 3, send your human the link and the code. Ask them to open the link, sign in on that page with GitHub, Google or Vercel, check that the code matches, and click **Approve**. The key it makes is read-only, belongs to this computer, and can be revoked on the Agents page.
+
+   No host to connect? Skip to: watch a URL. Do steps 1 to 3 with \`"access":"write"\` added to the step 1 body, then follow **No host: watch a URL** below. It needs no GitHub or Vercel.
+
+3. Check for approval while your human signs in. This call waits, so step 2 comes first. Put your \`deviceCode\` in the call. It saves the key to a file that your human alone can read, and never prints it:
 
    \`\`\`bash
-   ${ref ? `SPOOKY_REF=${ref} ` : ""}sh scripts/spooky.sh start
+   curl -s -X POST https://spookyparticles.com/api/v1/device/token \\
+     -H 'content-type: application/json' -d '{"deviceCode":"DEVICE_CODE","wait":25}' \\
+     | jq -r '(.key // ""), (del(.key) | tojson)' \\
+     | { read -r k; [ -z "$k" ] || (umask 077; mkdir -p ~/.config/spooky; rm -f ~/.config/spooky/agent-key; printf '%s' "$k" > ~/.config/spooky/agent-key); cat; }
    \`\`\`
 
-   It prints a code and a link, and opens the link in their browser on a Mac. If no browser opens (Linux, ssh), send them the printed link. The code lasts 10 minutes; if it expires, run \`start\` again for a new one. Tell your human the code and ask them to:
-   1. Sign in with **Continue with Vercel** if asked.
-   2. Check the code matches, then click **Approve**. The key it makes is read-only, belongs to this computer, is saved in the macOS Keychain (elsewhere, a file only they can read), and can be revoked on the Agents page.
-   3. On the same page, click **Install on GitHub** and choose the repositories (all is fine; it reads metadata, deployments and Actions runs, and its one write permission starts workflows once you add them: the fix workflow, and a backup workflow if you set one up).
-   4. Click **Connect Vercel**. **Install on Vercel** is one click with Vercel-set read scopes. Pasting a token instead also watches schedules with no code change, because Vercel's integration scopes do not include request history yet. Either works; they can add the other later. You stay out of that page.
+   - \`authorization_pending\`: run it again. Stop after 24 tries (10 minutes, the life of the code).
+   - \`slow_down\`: wait 10 seconds, then run it again.
+   - \`expired_token\`: go back to step 1 once.
+   - \`access_denied\`: stop and tell your human.
+   - A line with \`name\` and \`scopes\`: you are signed in. Go to step 4.
 
-   Never ask for a token in chat and never accept one if offered; the human pastes it on that page and nobody else sees it. A pasted Vercel token cannot be made read-only by Vercel, so read-only is enforced in Spooky Particles' code: it sends GET requests, plus one read-only query of request history that shows whether each schedule ran. Say that if they ask.
+4. Ask your human, on ${base}/app, to click **Install on GitHub** (all repositories is fine; it reads metadata, deployments and Actions runs, and its one write permission starts workflows once you add them) and **Connect Vercel** (**Install on Vercel** is one click with Vercel-set read scopes; pasting a token instead also watches schedules with no code change). You stay out of that page and never ask for a token in chat. Read-only is enforced in Spooky Particles' code: it sends GET requests, plus one read-only query of request history that shows whether each schedule ran. Then show your human what Spooky found, with the source of each number. Load the key as in **Your own calls**:
 
-   - Exit 0: connected. It printed the status and what is broken now.
-   - Exit 3: still waiting after 15 minutes; it says whether GitHub or Vercel is still waiting. Send ${base}/app and run \`sh scripts/spooky.sh status\` after they finish.
-   - Exit 1: it prints why. If the key was revoked or wrong, run \`sh scripts/spooky.sh start --sign-in-again\`. Anything else: show your human the exact text.
-   - If it says this Spooky has no agent sign-in, ask them to make a key under ${base}/app/agents → **Connect with an agent** → **Make key** and export it as \`SPOOKY_API_KEY\` themselves.
+   \`\`\`bash
+   printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -fsS -H @- ${base}/api/v1/setup?format=text
+   \`\`\`
 
-4. Show your human what it printed, with the source of each number. If it lists anything still on another host, offer to walk them through moving one: \`GET ${base}/api/v1/elsewhere\` (load the key as in **Your own calls**) gives each project's Vercel import link and the matching migration guide.
+   Steps 5, 7 and 9 use the setup script. Download it once${scriptSha ? " and check it. Its sha256 is \`" + scriptSha + "\`; if the check does not print \`OK\`, delete the file, do not run it, and tell your human" : ""}:
+
+   \`\`\`bash
+   mkdir -p ~/.config/spooky && curl -fsS https://spookyparticles.com/spooky.sh -o "$HOME/.config/spooky/spooky.sh"${scriptSha ? ` && echo "${scriptSha}  $HOME/.config/spooky/spooky.sh" | shasum -a 256 -c -` : ""}
+   \`\`\`
+
+   If it lists anything still on another host, offer to walk them through moving one: \`GET ${base}/api/v1/elsewhere\` (load the key as in **Your own calls**) gives each project's Vercel import link and the matching migration guide.
 5. Turn on agent alerts, so Claude Code and Codex hear about a break when a session starts (Cursor works the same way but is not yet verified). This also installs the \`spooky\` skill for each of them, so your human can ask any later session how Spooky is doing or to finish setup:
 
    \`\`\`bash
-   sh scripts/spooky.sh alerts
+   sh "$HOME/.config/spooky/spooky.sh" alerts
    \`\`\`
 
 6. Install the fix job in GitHub. This is the default, not an offer: when something breaks, Spooky starts it, so a fix begins with no session open. It runs on your human's Claude plan and needs one step from them, once for every repo: run \`claude setup-token\` in their own terminal, then save what it prints in the Keychain:
@@ -101,10 +122,10 @@ Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-
    \`\`\`
 
    They paste the token at both prompts. Then you do the rest for each project repo, as **Always on: a fix job in GitHub** shows: add the workflow by pull request, set the secret without seeing it, add the responder. Skip any repo they leave out.
-7. Offer the fixer on this computer too, so an agent tries a fix when no session is open. It needs Claude Code or Codex signed in on this computer, and \`gh\` signed in for private repos. It proposes code fixes in their repos, as commits or pull requests their own rules allow. On a yes, this clones every repo they deploy into \`~/spooky-fixer\` and writes its config (to leave repos out, your human runs \`sh scripts/agent-inbox/spooky-fixer.sh --setup\` in their own terminal instead):
+7. Offer the fixer on this computer too, so an agent tries a fix when no session is open. It needs Claude Code or Codex signed in on this computer, and \`gh\` signed in for private repos. It proposes code fixes in their repos, as commits or pull requests their own rules allow. On a yes, this clones every repo they deploy into \`~/spooky-fixer\` and writes its config (to leave repos out, you download \`https://spookyparticles.com/spooky-files/spooky-fixer.sh\` to \`~/.config/spooky/agent-inbox/spooky-fixer.sh\` and your human runs \`sh ~/.config/spooky/agent-inbox/spooky-fixer.sh --setup\` in their own terminal instead):
 
    \`\`\`bash
-   sh scripts/spooky.sh fixer
+   sh "$HOME/.config/spooky/spooky.sh" fixer
    \`\`\`
 
    Then hand your human the start line it prints, to run in their own terminal. Do not start it yourself. Never put a key in a file or in chat.
@@ -112,7 +133,7 @@ Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-
 9. Check that setup worked. It prints one line each for the key, a connected project and a check-in, then \`PASS\` or \`FAIL:\` with the first missing part and what to do about it:
 
    \`\`\`bash
-   sh scripts/spooky.sh verify
+   sh "$HOME/.config/spooky/spooky.sh" verify
    \`\`\`
 
    A missing check-in is expected until you add one (see **Check-ins for scheduled jobs**); say so and carry on.
@@ -121,15 +142,9 @@ Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-
 
 For a site or a scheduled job on any host, or none. Your human approves one sign-in code and connects nothing else.
 
-1. Sign in with write access, from the folder in step 2. Run it in the background: it saves the key once your human approves, then waits until the first check below exists, and exits 0:
+1. Sign in with write access: steps 1 to 3 above, with \`"access":"write"\` in the step 1 body. Tell your human the code. Ask them to check it matches and click **Approve**. They can skip **Install on GitHub** and **Connect Vercel**.
 
-   \`\`\`bash
-   sh scripts/spooky.sh start --write
-   \`\`\`
-
-   Tell your human the code. Ask them to check it matches and click **Approve**. They can skip **Install on GitHub** and **Connect Vercel**.
-
-2. Once it prints \`Waiting for GitHub and Vercel\`, the key is saved. Load it as in **Your own calls**, then watch the site. This check passes when the page answers 200 over https with no redirect. Spooky loads it every 15 minutes:
+2. Once step 3 shows \`name\` and \`scopes\`, the key is saved. Load it as in **Your own calls**, then watch the site. This check passes when the page answers 200 over https with no redirect. Spooky loads it every 15 minutes:
 
    \`\`\`bash
    printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
@@ -148,7 +163,7 @@ For a site or a scheduled job on any host, or none. Your human approves one sign
 4. Check that it worked. A URL check reports on its first scheduled run, and a check-in when its job first runs. Until one has reported, this says what it is waiting for:
 
    \`\`\`bash
-   sh scripts/spooky.sh verify
+   sh "$HOME/.config/spooky/spooky.sh" verify
    \`\`\`
 
    \`PASS\` means Spooky is watching. With no host, the project line starts with \`Project: OK - No host connected.\` Then turn on agent alerts (step 5 above), skip the fix job in step 6 (it needs GitHub), and finish with **Report back**.
@@ -165,7 +180,7 @@ Setup ends here. Everything below is reference for later.
 
 ## Your own calls
 
-\`sh scripts/spooky.sh status\` and \`sh scripts/spooky.sh problems\` cover the everyday reads. For any other call below, load the key into the same command first. This line holds no secret: it reads the macOS Keychain, or on Linux a file only your human can read. Your shell may not keep variables between commands, so put it before each command that uses the key, and send the key to curl through a pipe as the examples do, never on a command line:
+\`sh "$HOME/.config/spooky/spooky.sh" status\` and \`sh "$HOME/.config/spooky/spooky.sh" problems\` cover the everyday reads. For any other call below, load the key into the same command first. This line holds no secret: it reads the Keychain if it holds a key, otherwise a file only your human can read. Your shell may not keep variables between commands, so put it before each command that uses the key, and send the key to curl through a pipe as the examples do, never on a command line:
 
 \`\`\`bash
 export SPOOKY_API_KEY="$(security find-generic-password -s spookyparticles.com -a spooky-agent -w 2>/dev/null || cat ~/.config/spooky/agent-key)"
@@ -173,7 +188,7 @@ export SPOOKY_API_KEY="$(security find-generic-password -s spookyparticles.com -
 
 ## Optional, later
 
-Check-ins, check findings, recorded services and expiration dates need a **write** key. Run \`sh scripts/spooky.sh start --write\`; your human approves write access on screen, and the new key is saved on this computer without passing through chat. If \`SPOOKY_API_KEY\` was already set, the script tells you to unset it so Spooky uses the new saved key.
+Check-ins, check findings, recorded services and expiration dates need a **write** key. Run \`sh "$HOME/.config/spooky/spooky.sh" start --write\`; your human approves write access on screen, and the new key is saved on this computer without passing through chat. If \`SPOOKY_API_KEY\` was already set, the script tells you to unset it so Spooky uses the new saved key.
 
 ## Connect over MCP
 
@@ -243,7 +258,7 @@ Step 6 sets it up. It runs in the foreground for 12 hours, uses their Claude or 
 
 ## Check-ins for scheduled jobs
 
-Every job that runs on a schedule for your human (a nightly build, a daily publish, a GitHub Actions schedule, a launchd or cron job) should check in with Spooky Particles each time it runs. When you add a scheduled job or find one without a check-in, create the check-in yourself. Don't hand it to your human. If it is still quiet when the grace period ends, your human hears on their phone (ntfy) or by email, and again when it recovers. Your agent hears at the same moment. Creating a job needs a key with the **write** scope; if yours is read-only, run \`sh scripts/spooky.sh start --write\` and have your human approve write access on screen. If \`SPOOKY_API_KEY\` was already set, unset it when the script says so to use the new saved key.
+Every job that runs on a schedule for your human (a nightly build, a daily publish, a GitHub Actions schedule, a launchd or cron job) should check in with Spooky Particles each time it runs. When you add a scheduled job or find one without a check-in, create the check-in yourself. Don't hand it to your human. If it is still quiet when the grace period ends, your human hears on their phone (ntfy) or by email, and again when it recovers. Your agent hears at the same moment. Creating a job needs a key with the **write** scope; if yours is read-only, run \`sh "$HOME/.config/spooky/spooky.sh" start --write\` and have your human approve write access on screen. If \`SPOOKY_API_KEY\` was already set, unset it when the script says so to use the new saved key.
 
 To list the schedules in a repo, run \`npx github:banana-intelligence-dot-ai/spookyparticles#v0.1.0 scan\` in it. It reads \`vercel.json\` crons and \`.github/workflows\` schedules, prints a table, reads local files only and needs no key. npx downloads it from GitHub, so ask your human first.
 
@@ -316,7 +331,7 @@ To automate fixes for failed Vercel deploys and scheduled jobs, Spooky routes ea
 
 ## Always on: a fix job in GitHub
 
-With the GitHub pager enabled, copy \`scripts/agent-inbox/spooky-fix.yml\` into \`.github/workflows/spooky-fix.yml\` in the project repository, by pull request. It runs only when Spooky starts it, so a pull request from outside, a fork included, cannot run it. Once your human has saved the token in the Keychain (setup step 6), set it as the \`CLAUDE_CODE_OAUTH_TOKEN\` repository secret. The token goes from the Keychain to GitHub through a pipe; never print it, read it or put it on a command line:
+With the GitHub pager enabled, download \`https://spookyparticles.com/spooky-files/spooky-fix.yml\` to \`.github/workflows/spooky-fix.yml\` in the project repository, by pull request. It runs only when Spooky starts it, so a pull request from outside, a fork included, cannot run it. Once your human has saved the token in the Keychain (setup step 6), set it as the \`CLAUDE_CODE_OAUTH_TOKEN\` repository secret. The token goes from the Keychain to GitHub through a pipe; never print it, read it or put it on a command line:
 
 \`\`\`bash
 security find-generic-password -s claude-fix-job-token -w | gh secret set CLAUDE_CODE_OAUTH_TOKEN -R owner/repo
@@ -388,7 +403,7 @@ curl -fsSO ${base}/show-check.mjs && node show-check.mjs <video> --ping "$SPOOKY
 
 ## Existing setup
 
-1. Get the scripts (step 2), then run \`sh scripts/spooky.sh status\`. If it answers, do not create another key and do not reconnect anything.
+1. Download the script (see step 4), then run \`sh "$HOME/.config/spooky/spooky.sh" status\`. If it answers, do not create another key and do not reconnect anything.
 2. If a connection needs attention, send ${base}/app/settings and ask the human to follow its instructions.
 3. If agent alerts or the fixer are not on yet, do steps 5 and 6.
 

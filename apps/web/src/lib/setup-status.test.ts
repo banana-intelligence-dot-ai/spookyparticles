@@ -9,8 +9,8 @@ describe("setup next step", () => {
     ["missing", "missing", 0, `Connect a host at ${connect}, or add a check-in with your agent: https://spooky.example/setup.md#no-host-watch-a-url`],
     ["synced", "syncing", 0, "First read is running. This takes a minute or two."],
     ["errored", "synced", 0, `A connection needs attention at ${connect}.`],
-    ["synced", "synced", 2, "2 broken now. Read them with: sh scripts/spooky.sh problems"],
-    ["synced", "synced", 0, "All clear. Turn on agent alerts next: sh scripts/spooky.sh alerts"],
+    ["synced", "synced", 2, "2 broken now. Read them with: sh ~/.config/spooky/spooky.sh problems"],
+    ["synced", "synced", 0, "All clear. Turn on agent alerts next: sh ~/.config/spooky/spooky.sh alerts"],
   ] satisfies [SetupConnectionStatus, SetupConnectionStatus, number, string][])(
     "handles %s and %s with %s broken",
     (github, vercel, broken, expected) => {
@@ -83,7 +83,7 @@ describe("setup text", () => {
       broken: 0,
       jobs: { total: 1, watched: 1, issues: 0 },
       elsewhere: 0,
-      next: "All clear. Turn on agent alerts next: sh scripts/spooky.sh alerts",
+      next: "All clear. Turn on agent alerts next: sh ~/.config/spooky/spooky.sh alerts",
       links: { connect: "https://spooky.example/app", today: "https://spooky.example/app", jobs: "https://spooky.example/app/jobs" },
     });
     expect(text).toContain("GitHub: not connected (optional)\nVercel: not connected (optional)");

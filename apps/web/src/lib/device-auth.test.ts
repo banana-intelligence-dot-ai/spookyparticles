@@ -390,6 +390,70 @@ describe("POST /api/v1/device/token", () => {
     expect((await poll(body.deviceCode)).body.error).toBe("authorization_pending");
   });
 
+  describe("wait (long poll)", () => {
+    const pollWait = async (deviceCode: string, wait: unknown) => {
+      const res = await routes.token(post("/api/v1/device/token", { deviceCode, wait }), undefined);
+      return { status: res.status, body: await res.json() };
+    };
+
+    it("returns the key early when approved during the wait", async () => {
+      const { body } = await start();
+      const sleeps: number[] = [];
+      deps.sleep = async (ms) => {
+        sleeps.push(ms);
+        tick(ms);
+        if (sleeps.length === 2) await decide(body.userCode, true);
+      };
+      const r = await pollWait(body.deviceCode, 25);
+      expect(r.status).toBe(200);
+      expect(r.body.key).toBe("sp_minted_1");
+      expect(sleeps).toEqual([2000, 2000]);
+    });
+
+    it("caps the wait at 22 seconds of elapsed time (even when each check is slow) and then answers authorization_pending", async () => {
+      const { body } = await start();
+      const sleeps: number[] = [];
+      deps.sleep = async (ms) => {
+        sleeps.push(ms);
+        tick(ms + 1500); // a check that takes 1.5 s itself still counts against the budget
+      };
+      const started = clock.getTime();
+      const r = await pollWait(body.deviceCode, 500);
+      expect(r.body.error).toBe("authorization_pending");
+      expect(clock.getTime() - started).toBeLessThan(22_000 + 3500 + 1);
+      expect(sleeps.length).toBe(7);
+    });
+
+    it("does not wait for a bad or missing wait value, and keeps slow_down", async () => {
+      const { body } = await start();
+      deps.sleep = vi.fn(async () => undefined);
+      expect((await pollWait(body.deviceCode, "x")).body.error).toBe("authorization_pending");
+      tick(1000);
+      expect((await pollWait(body.deviceCode, 25)).body.error).toBe("slow_down");
+      expect(deps.sleep).not.toHaveBeenCalled();
+    });
+
+    it("answers slow_down when another poll wins the race to record this one", async () => {
+      const { body } = await start();
+      const real = store.compareAndSet;
+      store.compareAndSet = async () => false;
+      expect((await pollWait(body.deviceCode, 25)).body.error).toBe("slow_down");
+      store.compareAndSet = real;
+    });
+
+    it("stops on denial and on expiry during the wait", async () => {
+      const a = await start();
+      deps.sleep = async (ms) => {
+        tick(ms);
+        await decide(a.body.userCode, false);
+      };
+      expect((await pollWait(a.body.deviceCode, 25)).body.error).toBe("access_denied");
+      const b = await start();
+      deps.sleep = async () => tick(11 * 60 * 1000);
+      expect((await pollWait(b.body.deviceCode, 25)).body.error).toBe("expired_token");
+    });
+  });
+
   it("approve then token mints exactly once; the second poll gets expired_token", async () => {
     const { body } = await start("claude-code", "studio");
     expect(await decide(body.userCode.toLowerCase().replace("-", ""), true)).toEqual({ status: 200, body: { status: "approved" } });

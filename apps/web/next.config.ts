@@ -19,6 +19,13 @@ const nextConfig: NextConfig = {
     "/vibeops": ["./content/vibeops.md"],
     "/automate-fixes": ["./content/automate-fixes.md"],
     "/releases": ["./content/releases.md"],
+    // setupMarkdown() prints the sha256 of content/cli/spooky.sh, so every route that can call it needs the file.
+    "/setup.md": ["./content/cli/**"],
+    "/api/v1/help": ["./content/cli/**"],
+    "/api/mcp": ["./content/cli/**"],
+    "/api/mcp/demo": ["./content/cli/**"],
+    "/spooky.sh": ["./content/cli/**"],
+    "/spooky-files/[name]": ["./content/cli/**"],
     "/skill.md": ["./content/skills/spooky/SKILL.md"],
     "/how/[slug]": ["./content/how/**"],
     "/docs": ["./content/docs/**"],

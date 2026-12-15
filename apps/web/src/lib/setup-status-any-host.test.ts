@@ -17,7 +17,7 @@ describe("setup ready with any host, or none", () => {
   it("is ready with Vercel only, no GitHub and no jobs", () => {
     const s = status([synced("vercel")], []);
     expect(s.ready).toBe(true);
-    expect(s.next).toBe("All clear. Turn on agent alerts next: sh scripts/spooky.sh alerts");
+    expect(s.next).toBe("All clear. Turn on agent alerts next: sh ~/.config/spooky/spooky.sh alerts");
   });
 
   it("is not ready with nothing at all, and says to connect a host or add a check-in with an agent", () => {

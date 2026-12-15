@@ -240,11 +240,25 @@ export type DeviceDeps = {
   track: (userId: string, scopes: string[]) => Promise<void>;
   rememberArrival: (userId: string, ref: string) => Promise<void>;
   allowStart: (ip: string) => boolean | Promise<boolean>;
+  /** Pause between long-poll checks. Tests inject a fake. */
+  sleep?: (ms: number) => Promise<void>;
   /** Log-only: one lookup happened. Carries no code and no id. */
   trackViewed?: (result: "found" | "expired" | "missing") => Promise<void>;
   /** Log-only: this many never-approved codes expired and were purged. */
   trackExpired?: (count: number) => Promise<void>;
 };
+
+/** Longest long-poll a token call may ask for, and how often it looks. 12 checks of 2 s stay under 30 s. */
+export const MAX_WAIT_SEC = 25;
+export const WAIT_CHECK_MS = 2000;
+/** A long poll stops starting new checks after this long, so the function ends well inside 30 s. */
+export const WAIT_BUDGET_MS = 22_000;
+
+/** The `wait` field: whole seconds from 0 to 25. Anything else is 0 (answer at once). */
+export function parseWait(input: unknown): number {
+  if (typeof input !== "number" || !Number.isFinite(input) || input <= 0) return 0;
+  return Math.min(MAX_WAIT_SEC, Math.floor(input));
+}
 
 export type AuditRow = { actor: string; userId: string; action: string; target: string; after?: unknown };
 
@@ -310,6 +324,52 @@ export function createDeviceHandlers(deps: DeviceDeps) {
     throw new ApiError(409, "busy", "That didn't save. Try again.");
   }
 
+  /**
+   * One look at a device request. Returns the answer when there is a final one (key, denied, expired,
+   * slow_down), or null while it is still pending and the caller may keep waiting. `counts` records the poll time.
+   */
+  async function pollOnce(deviceCode: string, counts: boolean): Promise<Response | null> {
+    const at = now();
+    const identifier = deviceIdentifier(deviceCode);
+    const row = await deps.store.get(identifier, at);
+    const record = row ? parseRecord(row.value) : null;
+    if (!row || !record) return tokenError("expired_token", "This sign-in expired or was already used. Start again.");
+    if (!counts && record.status === "pending") return null;
+
+    const outcome = pollTransition(record, at);
+    switch (outcome.kind) {
+      case "access_denied":
+        return tokenError("access_denied", "The request was denied. Nothing was shared.");
+      case "expired_token":
+        return tokenError("expired_token", "This sign-in expired or was already used. Start again.");
+      case "authorization_pending":
+      case "slow_down": {
+        // Best effort: a lost race here only means the next poll is not checked for speed.
+        const recorded = await deps.store.compareAndSet(identifier, row.value, JSON.stringify(outcome.next), at);
+        // Losing the race means another poll for this code ran at the same moment: that is polling too fast.
+        return outcome.kind === "slow_down" || !recorded ? tokenError("slow_down", `Polling too fast. Wait ${POLL_INTERVAL_SEC} seconds between tries.`) : null;
+      }
+      case "mint": {
+        // Exactly one poll wins the approved -> consumed flip; only the winner mints.
+        const won = await deps.store.compareAndSet(identifier, row.value, JSON.stringify(outcome.next), at);
+        if (!won) return tokenError("expired_token", "This sign-in expired or was already used. Start again.");
+        const userId = record.userId!;
+        const name = keyName(record.client, record.machine);
+        const access = record.access ?? "read";
+        const minted = await deps.mintKey(userId, name, access);
+        await deps.audit({
+          actor: `user:${userId}`,
+          userId,
+          action: "api_key.created",
+          target: `api_key:${minted.id}`,
+          after: { scopes: minted.scopes, expiresOn: minted.expiresAt ? minted.expiresAt.toISOString().slice(0, 10) : null, via: "device", client: record.client, machine: record.machine },
+        });
+        await deps.track(userId, minted.scopes);
+        return json({ key: minted.key, name: minted.name, prefix: minted.prefix, scopes: minted.scopes, expiresAt: minted.expiresAt });
+      }
+    }
+  }
+
   return {
     decide,
     async start(req: Request): Promise<Response> {
@@ -356,45 +416,19 @@ export function createDeviceHandlers(deps: DeviceDeps) {
       if (typeof deviceCode !== "string" || deviceCode.length < 20 || deviceCode.length > 200) {
         return tokenError("invalid_request", "Send the deviceCode from start.");
       }
-      const at = now();
-      const identifier = deviceIdentifier(deviceCode);
-      const row = await deps.store.get(identifier, at);
-      const record = row ? parseRecord(row.value) : null;
-      if (!row || !record) return tokenError("expired_token", "This sign-in expired or was already used. Start again.");
-
-      const outcome = pollTransition(record, at);
-      switch (outcome.kind) {
-        case "access_denied":
-          return tokenError("access_denied", "The request was denied. Nothing was shared.");
-        case "expired_token":
-          return tokenError("expired_token", "This sign-in expired or was already used. Start again.");
-        case "authorization_pending":
-        case "slow_down": {
-          // Best effort: a lost race here only means the next poll is not checked for speed.
-          await deps.store.compareAndSet(identifier, row.value, JSON.stringify(outcome.next), at);
-          return outcome.kind === "slow_down"
-            ? tokenError("slow_down", `Polling too fast. Wait ${POLL_INTERVAL_SEC} seconds between tries.`)
-            : tokenError("authorization_pending", "Waiting for you to approve in the browser.");
-        }
-        case "mint": {
-          // Exactly one poll wins the approved -> consumed flip; only the winner mints.
-          const won = await deps.store.compareAndSet(identifier, row.value, JSON.stringify(outcome.next), at);
-          if (!won) return tokenError("expired_token", "This sign-in expired or was already used. Start again.");
-          const userId = record.userId!;
-          const name = keyName(record.client, record.machine);
-          const access = record.access ?? "read";
-          const minted = await deps.mintKey(userId, name, access);
-          await deps.audit({
-            actor: `user:${userId}`,
-            userId,
-            action: "api_key.created",
-            target: `api_key:${minted.id}`,
-            after: { scopes: minted.scopes, expiresOn: minted.expiresAt ? minted.expiresAt.toISOString().slice(0, 10) : null, via: "device", client: record.client, machine: record.machine },
-          });
-          await deps.track(userId, minted.scopes);
-          return json({ key: minted.key, name: minted.name, prefix: minted.prefix, scopes: minted.scopes, expiresAt: minted.expiresAt });
-        }
+      const wait = parseWait(body.wait);
+      const sleep = deps.sleep ?? ((ms: number) => new Promise<void>((r) => setTimeout(r, ms)));
+      // Loops on elapsed time, not a count of sleeps. First look counts as a poll (slow_down applies). Later looks only read, so a long poll never trips slow_down on itself.
+      const first = await pollOnce(deviceCode, true);
+      if (first || wait === 0) return first ?? tokenError("authorization_pending", "Waiting for you to approve in the browser.");
+      const started = now().getTime();
+      const budget = Math.min(wait * 1000, WAIT_BUDGET_MS);
+      while (now().getTime() - started < budget) {
+        await sleep(WAIT_CHECK_MS);
+        const next = await pollOnce(deviceCode, false);
+        if (next) return next;
       }
+      return tokenError("authorization_pending", "Waiting for you to approve in the browser.");
     },
 
     /** Look up which agent and machine are asking. */

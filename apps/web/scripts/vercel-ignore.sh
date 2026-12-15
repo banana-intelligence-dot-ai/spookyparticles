@@ -5,4 +5,5 @@
 base="${VERCEL_GIT_PREVIOUS_SHA:-HEAD^}"
 git cat-file -e "${base}^{commit}" 2>/dev/null || exit 1
 git diff --quiet "$base" HEAD -- . ../../packages ../../package.json ../../package-lock.json \
-  ':(exclude,top)*.test.ts' ':(exclude,top)*.test.tsx' ':(exclude)scripts' ':(exclude)README.md' ':(exclude)AGENTS.md'
+  ../../scripts/spooky.sh ../../scripts/agent-inbox ../../skills \
+  ':(exclude,top)*.test.ts' ':(exclude,top)*.test.tsx' ':(exclude)scripts' ':(exclude,top)scripts/agent-inbox/test.sh' ':(exclude,top)scripts/agent-inbox/README.md' ':(exclude)README.md' ':(exclude)AGENTS.md'

@@ -32,3 +32,4 @@ __pycache__/
 test-results/
 playwright-report/
 apps/web/e2e/shots/
+apps/web/content/cli/

@@ -39,24 +39,24 @@ describe("setup.md with no host", () => {
     expect(anchors(setupMarkdown()).has(NO_HOST_ANCHOR)).toBe(true);
   });
 
-  it("branches right after step 1 and comes before Report back", () => {
+  it("branches inside the start steps and comes before Report back", () => {
     const md = setupMarkdown();
     const branch = md.indexOf("No host to connect? Skip to: watch a URL.");
-    expect(branch).toBeGreaterThan(md.indexOf("1. Tell your human what will happen"));
-    expect(branch).toBeLessThan(md.indexOf("2. Get the setup scripts"));
+    expect(branch).toBeGreaterThan(md.indexOf("1. Ask for a sign-in code"));
+    expect(branch).toBeLessThan(md.indexOf("4. Ask your human"));
     expect(md.indexOf("## No host: watch a URL")).toBeLessThan(md.indexOf("## Report back"));
   });
 
   it("signs in with a code and no host step, makes a load-only page check and a check-in, and ends in verify", () => {
     const s = section(setupMarkdown());
-    expect(s).toContain("sh scripts/spooky.sh start --write");
+    expect(s).toContain('with `"access":"write"` in the step 1 body');
     expect(s).toContain("They can skip **Install on GitHub** and **Connect Vercel**.");
     expect(s).toContain('"probe":{"url":"https://example.com/","page":{}}');
     expect(s).toContain("https://spookyparticles.com/api/v1/checkins | jq -r .job.pingUrl | gh secret set SPOOKY_PING_URL");
-    expect(s).toContain("sh scripts/spooky.sh verify");
+    expect(s).toContain("sh \"$HOME/.config/spooky/spooky.sh\" verify");
     expect(s).toContain("`PASS`");
-    expect(s.indexOf('"page":{}')).toBeLessThan(s.indexOf("sh scripts/spooky.sh verify"));
-    expect(s.indexOf('"periodMinutes":1440')).toBeLessThan(s.indexOf("sh scripts/spooky.sh verify"));
+    expect(s.indexOf('"page":{}')).toBeLessThan(s.indexOf("sh \"$HOME/.config/spooky/spooky.sh\" verify"));
+    expect(s.indexOf('"periodMinutes":1440')).toBeLessThan(s.indexOf("sh \"$HOME/.config/spooky/spooky.sh\" verify"));
   });
 
   it("the page check body in setup.md passes the real validator", () => {
@@ -81,7 +81,7 @@ describe("setup.md with no host", () => {
 
 describe("#107: next line once setup is ready", () => {
   const connect = "https://spooky.example/app";
-  const broken = "2 broken now. Read them with: sh scripts/spooky.sh problems";
+  const broken = "2 broken now. Read them with: sh ~/.config/spooky/spooky.sh problems";
 
   it("a broken incident outranks an optional GitHub connection still syncing or errored", () => {
     expect(nextSetupStep("syncing", "synced", 2, connect)).toBe(broken);
@@ -99,7 +99,7 @@ describe("#107: next line once setup is ready", () => {
     }, "https://spooky.example");
     expect(status.ready).toBe(true);
     expect(status.github).toBe("syncing");
-    expect(status.next).toBe("1 broken now. Read them with: sh scripts/spooky.sh problems");
+    expect(status.next).toBe("1 broken now. Read them with: sh ~/.config/spooky/spooky.sh problems");
   });
 
   it("regression guard: before setup is ready, a syncing host still says the read is running", () => {
