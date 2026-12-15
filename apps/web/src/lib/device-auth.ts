@@ -206,8 +206,10 @@ export type DeviceStore = {
   get(identifier: string, now: Date): Promise<StoredRow | null>;
   /** Replace the value only if it still equals `expected` and has not expired. True when exactly one row changed. */
   compareAndSet(identifier: string, expected: string, next: string, now: Date): Promise<boolean>;
-  /** Housekeeping: drop expired device rows. */
-  purgeExpired(now: Date): Promise<void>;
+  /** Housekeeping: drop expired device rows. May return how many expired, never-approved codes it dropped. */
+  purgeExpired(now: Date): Promise<number | void>;
+  /** True when a row for this identifier exists but has already expired (log-only signal). */
+  expiredExists?(identifier: string, now: Date): Promise<boolean>;
 };
 
 export type MintedKey = { id: string; key: string; name: string; prefix: string; scopes: string[]; expiresAt: Date | null };
@@ -238,6 +240,10 @@ export type DeviceDeps = {
   track: (userId: string, scopes: string[]) => Promise<void>;
   rememberArrival: (userId: string, ref: string) => Promise<void>;
   allowStart: (ip: string) => boolean | Promise<boolean>;
+  /** Log-only: one lookup happened. Carries no code and no id. */
+  trackViewed?: (result: "found" | "expired" | "missing") => Promise<void>;
+  /** Log-only: this many never-approved codes expired and were purged. */
+  trackExpired?: (count: number) => Promise<void>;
 };
 
 export type AuditRow = { actor: string; userId: string; action: string; target: string; after?: unknown };
@@ -315,7 +321,8 @@ export function createDeviceHandlers(deps: DeviceDeps) {
       const ref = cleanRef(typeof body.ref === "string" ? body.ref : null);
 
       const at = now();
-      await deps.store.purgeExpired(at).catch(() => undefined);
+      const purged = await deps.store.purgeExpired(at).catch(() => undefined);
+      if (typeof purged === "number" && purged > 0) await deps.trackExpired?.(purged).catch(() => undefined);
       let userCode = generateUserCode();
       for (let i = 0; i < 5 && (await deps.store.get(userCodeIdentifier(userCode), at)); i++) userCode = generateUserCode();
 
@@ -394,7 +401,20 @@ export function createDeviceHandlers(deps: DeviceDeps) {
     async lookup(req: Request): Promise<Response> {
       await requireApprover(req);
       const at = now();
-      const { row, record } = await findByUserCode(new URL(req.url).searchParams.get("userCode"), at);
+      const userCodeParam = new URL(req.url).searchParams.get("userCode");
+      let found: Awaited<ReturnType<typeof findByUserCode>>;
+      try {
+        found = await findByUserCode(userCodeParam, at);
+      } catch (err) {
+        if (err instanceof ApiError && err.status === 404) {
+          const code = normalizeUserCode(userCodeParam);
+          const expired = code && deps.store.expiredExists ? await deps.store.expiredExists(userCodeIdentifier(code), at).catch(() => false) : false;
+          await deps.trackViewed?.(expired ? "expired" : "missing").catch(() => undefined);
+        }
+        throw err;
+      }
+      await deps.trackViewed?.("found").catch(() => undefined);
+      const { row, record } = found;
       return json({
         userCode: record.userCode,
         client: record.client,

@@ -171,7 +171,17 @@ function memoryStore(): DeviceStore & { rows: Row[] } {
       return hits.length === 1;
     },
     async purgeExpired(now) {
-      for (let i = rows.length - 1; i >= 0; i--) if (rows[i].expiresAt < now) rows.splice(i, 1);
+      let pending = 0;
+      for (let i = rows.length - 1; i >= 0; i--) {
+        if (rows[i].expiresAt < now) {
+          if (rows[i].identifier.startsWith("device:") && /"status":"pending"/.test(rows[i].value)) pending++;
+          rows.splice(i, 1);
+        }
+      }
+      return pending;
+    },
+    async expiredExists(identifier, now) {
+      return rows.some((r) => r.identifier === identifier && r.expiresAt <= now);
     },
   };
 }
@@ -226,6 +236,8 @@ beforeEach(() => {
     }),
     audit: vi.fn(async () => undefined),
     trackStart: vi.fn(async () => undefined),
+    trackViewed: vi.fn(async () => undefined),
+    trackExpired: vi.fn(async () => undefined),
     track: vi.fn(async () => undefined),
     rememberArrival: vi.fn(async () => undefined),
     allowStart: () => true,
@@ -614,5 +626,71 @@ describe("approve and lookup", () => {
       return realCas(...args);
     };
     expect((await decide(body.userCode, true)).body.status).toBe("approved");
+  });
+});
+
+describe("log-only funnel signals", () => {
+  const lookupUrl = (code: string) => new Request(`https://spookyparticles.com/api/v1/device/approve?userCode=${code}`);
+
+  it("logs a found lookup with the result only, no code, and the response is unchanged", async () => {
+    const { body } = await start("codex", "build-box");
+    const res = await routes.lookup(lookupUrl(body.userCode), undefined);
+    expect(res.status).toBe(200);
+    expect(deps.trackViewed).toHaveBeenCalledOnce();
+    const args = vi.mocked(deps.trackViewed!).mock.calls[0];
+    expect(args[0]).toBe("found");
+    expect(JSON.stringify([args[0]])).not.toContain(body.userCode);
+  });
+
+  it("tells expired from missing", async () => {
+    const { body } = await start();
+    clock = new Date(clock.getTime() + (DEVICE_TTL_SEC + 1) * 1000);
+    expect((await routes.lookup(lookupUrl(body.userCode), undefined)).status).toBe(404);
+    expect((await routes.lookup(lookupUrl("BCDF-GHJK"), undefined)).status).toBe(404);
+    expect((await routes.lookup(lookupUrl("nonsense"), undefined)).status).toBe(404);
+    expect(vi.mocked(deps.trackViewed!).mock.calls.map((c) => c[0])).toEqual(["expired", "missing", "missing"]);
+  });
+
+  it("counts expired never-approved codes before purging, with no ids", async () => {
+    const a = await start();
+    const b = await start();
+    await decide(b.body.userCode, true); // approved ones are not counted
+    clock = new Date(clock.getTime() + (DEVICE_TTL_SEC + 1) * 1000);
+    await start();
+    expect(deps.trackExpired).toHaveBeenCalledOnce();
+    expect(deps.trackExpired).toHaveBeenCalledWith(1);
+    expect(JSON.stringify(vi.mocked(deps.trackExpired!).mock.calls)).not.toContain(a.body.userCode);
+  });
+
+  it("does not log an expired count when nothing expired", async () => {
+    await start();
+    await start();
+    expect(deps.trackExpired).not.toHaveBeenCalled();
+  });
+
+  it("a rejecting trackViewed leaves the lookup response unchanged", async () => {
+    const { body } = await start();
+    vi.mocked(deps.trackViewed!).mockRejectedValue(new Error("log down"));
+    const res = await routes.lookup(lookupUrl(body.userCode), undefined);
+    expect(res.status).toBe(200);
+    expect((await res.json()).userCode).toBe(body.userCode);
+    expect((await routes.lookup(lookupUrl("BCDF-GHJK"), undefined)).status).toBe(404);
+  });
+
+  it("a rejecting trackExpired leaves start unchanged", async () => {
+    await start();
+    clock = new Date(clock.getTime() + (DEVICE_TTL_SEC + 1) * 1000);
+    vi.mocked(deps.trackExpired!).mockRejectedValue(new Error("log down"));
+    const { res, body } = await start();
+    expect(res.status).toBe(200);
+    expect(body.userCode).toMatch(/^[A-Z]{4}-[A-Z]{4}$/);
+  });
+
+  it("logs missing only for a 404, not for other errors", async () => {
+    const { body } = await start();
+    vi.spyOn(store, "get").mockRejectedValueOnce(new Error("db down"));
+    const res = await routes.lookup(lookupUrl(body.userCode), undefined);
+    expect(res.status).toBe(500);
+    expect(deps.trackViewed).not.toHaveBeenCalled();
   });
 });

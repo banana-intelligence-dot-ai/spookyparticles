@@ -1,11 +1,12 @@
 /** Agent sign-in wired to the real database, session store, audit log and analytics. */
 import { randomUUID } from "node:crypto";
-import { and, desc, eq, gt, like, lt, or, sql, type SQL } from "drizzle-orm";
+import { after } from "next/server";
+import { and, desc, eq, gt, like, lt, lte, or, sql, type SQL } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import { API_KEY_PREFIX } from "./actor";
 import { appendAudit } from "./audit";
 import { track } from "./analytics/server";
-import { cleanArrival, rememberArrival } from "./analytics/usage";
+import { cleanArrival, recordUsage, rememberArrival } from "./analytics/usage";
 import { randomToken, sha256Hex } from "./crypto";
 import { createDeviceHandlers, createIpLimiter, START_LIMIT, type AuditRow, type DeviceAccess, type DeviceDeps, type DeviceStore } from "./device-auth";
 import { appUrl } from "./env";
@@ -13,6 +14,20 @@ import { requireActor } from "./require-actor";
 
 const v = schema.verification;
 const WRITE_KEY_TTL_MS = 90 * 24 * 60 * 60 * 1000;
+
+/** Log-only counts run after the response, so no request waits on a log insert. */
+function defer(job: () => Promise<unknown>): void {
+  try {
+    after(job);
+  } catch {
+    // Counting must never break the request.
+  }
+}
+
+/** Of the rows a purge returned, the code records nobody approved or denied. Counts only. */
+export function countExpiredUnapproved(rows: { identifier: string; value: string }[]): number {
+  return rows.filter((r) => r.identifier.startsWith("device:") && /"status":"pending"/.test(r.value)).length;
+}
 
 const store: DeviceStore = {
   async insert(rows, opts) {
@@ -49,9 +64,20 @@ const store: DeviceStore = {
     return changed.length === 1;
   },
   async purgeExpired(now) {
-    await getDb()
+    const gone = await getDb()
       .delete(v)
-      .where(and(or(like(v.identifier, "device:%"), like(v.identifier, "device-user:%"), like(v.identifier, "device-start:%")), lt(v.expiresAt, now)));
+      .where(and(or(like(v.identifier, "device:%"), like(v.identifier, "device-user:%"), like(v.identifier, "device-start:%")), lt(v.expiresAt, now)))
+      .returning({ identifier: v.identifier, value: v.value });
+    // Only the code records themselves, and only ones nobody approved or denied. Nothing else is kept.
+    return countExpiredUnapproved(gone);
+  },
+  async expiredExists(identifier, now) {
+    const [row] = await getDb()
+      .select({ id: v.id })
+      .from(v)
+      .where(and(eq(v.identifier, identifier), lte(v.expiresAt, now)))
+      .limit(1);
+    return Boolean(row);
   },
 };
 
@@ -135,6 +161,12 @@ export const deviceHandlers = createDeviceHandlers({
   },
   async track(userId, scopes) {
     await track(userId, "agent_key_created", { scopes: scopes.join(","), via: "device" });
+  },
+  async trackViewed(result) {
+    defer(() => recordUsage({ event: "device_code_viewed", userId: null, props: { result } }));
+  },
+  async trackExpired(count) {
+    defer(() => recordUsage({ event: "device_codes_expired", userId: null, props: { count, approved: false } }));
   },
   async rememberArrival(userId, ref) {
     await rememberArrival(userId, cleanArrival({ ref, path: "/setup.md" }));

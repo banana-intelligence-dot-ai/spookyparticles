@@ -3,6 +3,9 @@ import { NextRequest } from "next/server";
 
 vi.mock("better-auth/cookies", () => ({ getSessionCookie: () => null }));
 
+const usage = vi.hoisted(() => ({ recordUsage: vi.fn(async (_i: unknown) => undefined) }));
+vi.mock("@/lib/analytics/usage", () => usage);
+
 import { proxy } from "./proxy";
 import { appReturnTo, safeReturnTo } from "@/lib/sign-in-notice";
 
@@ -49,3 +52,26 @@ describe("returnTo allowlist", () => {
   });
 });
 
+
+describe("signed-out device page view (log-only)", () => {
+  it("records one signed_out event with no code, after the redirect", async () => {
+    usage.recordUsage.mockClear();
+    const jobs: Promise<unknown>[] = [];
+    const event = { waitUntil: (p: Promise<unknown>) => void jobs.push(p) } as never;
+    const response = proxy(new NextRequest("https://spookyparticles.com/link?code=BCDF-GHJK&ref=h2"), event);
+    expect(response.status).toBe(307);
+    await Promise.all(jobs);
+    expect(usage.recordUsage).toHaveBeenCalledOnce();
+    const call = usage.recordUsage.mock.calls[0][0];
+    expect(call).toEqual({ event: "device_code_viewed", userId: null, props: { result: "signed_out" } });
+    expect(JSON.stringify(call)).not.toContain("BCDF");
+  });
+
+  it("records nothing for the app shell", async () => {
+    usage.recordUsage.mockClear();
+    const jobs: Promise<unknown>[] = [];
+    proxy(new NextRequest("https://spookyparticles.com/app/jobs"), { waitUntil: (p: Promise<unknown>) => void jobs.push(p) } as never);
+    await Promise.all(jobs);
+    expect(usage.recordUsage).not.toHaveBeenCalled();
+  });
+});
