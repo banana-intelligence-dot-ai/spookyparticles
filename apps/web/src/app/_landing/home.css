@@ -48,6 +48,63 @@
   border-inline: 1px solid;
   background: repeating-linear-gradient(-55deg, color-mix(in srgb, currentColor 15%, transparent) 0 1px, transparent 1px 6px);
 }
+/* Phones: every watch graphic sits in one 64px box, drawing 40px, 8px from heading and caption. */
+.watch-box {
+  display: contents;
+}
+.watch-phone,
+.watch-kind {
+  display: none;
+}
+@media (max-width: 820px) {
+  .watch .watch-box {
+    display: flex;
+    align-items: center;
+    min-height: 64px;
+  }
+  .watch .watch-box.watch-box-line {
+    min-height: 40px;
+  }
+  .watch .watch-box > * {
+    flex: 1;
+    min-width: 0;
+  }
+  .watch .watch-box > .watch-art {
+    height: 40px;
+  }
+  .watch .watch-wide {
+    display: none;
+  }
+  .watch .watch-phone {
+    display: block;
+  }
+  /* Jobs: the drawing is 40px bars plus a 6px bracket; the kind moves into the caption. */
+  .watch .watch-box > svg.watch-phone {
+    flex: none;
+    height: 52px;
+  }
+  .watch .watch-kind {
+    display: inline;
+    color: var(--amber);
+  }
+  /* Check-ins: the hatched grace band and the dashed window are 40px. */
+  .watch .watch-track {
+    align-items: center;
+  }
+  .watch .watch-track .watch-grace {
+    height: 40px;
+  }
+  /* Expiry: labels on top, the ruler and its marks 40px tall under them. */
+  .watch .watch-box > .watch-expiry {
+    height: 64px;
+  }
+  .watch .watch-expiry .watch-ruler {
+    height: 40px;
+  }
+  .watch .watch-expiry .watch-day::after {
+    height: 40px;
+  }
+}
 @media (min-width: 821px) {
   .homepage #live-fixes {
     padding-top: 96px;

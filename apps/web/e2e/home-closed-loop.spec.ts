@@ -71,7 +71,7 @@ test.describe("homepage-words-floor-and-cap", () => {
     }
     await expect(page.locator("#live-fixes")).toHaveCSS("padding-top", "96px");
     await expect(page.locator(".watch-card")).toHaveCount(0);
-    const labels = rows.first().locator("figure span");
+    const labels = rows.first().locator("figure > div.watch-wide span");
     await expect(labels).toHaveText(["quiet jobs", "other fixes"]);
     for (const label of await labels.all()) {
       await expect(label).toHaveCSS("font-family", /mono/i);
@@ -79,7 +79,7 @@ test.describe("homepage-words-floor-and-cap", () => {
     const quiet = rows.first().locator("figcaption");
     await expect(quiet).toHaveText("Dec 9, fixed in 28m", { useInnerText: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(quiet).toHaveText("Dec 9, fixed in 28m", { useInnerText: true });
+    await expect(quiet).toHaveText("Dec 9, quiet job fixed in 28m", { useInnerText: true });
     await expect(quiet).toHaveCSS("height", "18px");
     for (const row of await rows.all()) {
       await expect(row).toHaveCSS("padding-top", "24px");

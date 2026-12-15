@@ -228,31 +228,37 @@ export function JobTally({ rows }: { rows: PublicFix[] }) {
     // The actual watcher schedule, never placeholder fixes.
     return (
       <figure>
-        <svg className="h-12 w-full" viewBox="0 0 360 48" preserveAspectRatio="none" aria-hidden>
+        <div className="watch-box"><svg className="watch-art h-12 w-full" viewBox="0 0 360 48" preserveAspectRatio="none" aria-hidden>
           <defs>
             <pattern id="watch-interval" width="30" height="48" patternUnits="userSpaceOnUse">
               <path d="M0 32H11V8H19V32H30" fill="none" stroke="var(--fg-3)" />
             </pattern>
           </defs>
           <rect width="360" height="48" fill="url(#watch-interval)" />
-        </svg>
+        </svg></div>
       </figure>
     );
   }
   const quiet = fixes.filter((f) => f.what === "Scheduled job went quiet").length;
   return (
     <figure>
-      <svg className="h-12 w-full" viewBox={`0 0 ${RECENT_FIXES * 16} 48`} preserveAspectRatio="none" role="img" aria-label={`Quiet jobs: ${quiet}/${fixes.length}`}>
+      <div className="watch-box"><svg className="watch-art watch-wide h-12 w-full" viewBox={`0 0 ${RECENT_FIXES * 16} 48`} preserveAspectRatio="none" role="img" aria-label={`Quiet jobs: ${quiet}/${fixes.length}`}>
         {fixes.map((fix, i) => (
           <rect key={fix.id} x={i * 16 + 4} y="5" width="8" height="28" rx="1.5" fill={i < quiet ? "var(--amber)" : "var(--fg-3)"} />
         ))}
         {quiet > 0 && <path d={`M4 38v5h${quiet * 16 - 8}v-5`} fill="none" stroke="var(--amber)" opacity=".65" />}
       </svg>
-      <div className="flex gap-4 font-mono text-label text-code">
+      <svg className="watch-art watch-phone" width={fixes.length * 20 - 8} height="52" viewBox={`0 0 ${fixes.length * 20 - 8} 52`} role="img" aria-label={`Quiet jobs: ${quiet}/${fixes.length}`}>
+        {fixes.map((fix, i) => (
+          <rect key={fix.id} x={i * 20} y="0" width="12" height="40" rx="2" fill={i < quiet ? "var(--amber)" : "var(--fg-3)"} />
+        ))}
+        {quiet > 0 && <path d={`M0 46v5h${quiet * 20 - 8}v-5`} fill="none" stroke="var(--amber)" opacity=".65" />}
+      </svg></div>
+      <div className="watch-wide flex gap-4 font-mono text-label text-code">
         <span className="before:mr-1.5 before:inline-block before:h-2.5 before:w-1.5 before:bg-amber">quiet jobs</span>
         <span className="before:mr-1.5 before:inline-block before:h-2.5 before:w-1.5 before:bg-fg-3">other fixes</span>
       </div>
-      {latest && latestDate && <figcaption>{latestDate}, fixed in {waitLabel(latest.minutes)}</figcaption>}
+      {latest && latestDate && <figcaption>{latestDate}, <span className="watch-kind">quiet job </span>fixed in {waitLabel(latest.minutes)}</figcaption>}
     </figure>
   );
 }

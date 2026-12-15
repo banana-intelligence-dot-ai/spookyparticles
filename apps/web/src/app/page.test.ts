@@ -146,11 +146,13 @@ describe("watch visuals", () => {
     expect(rows[5]).toContain(">Backup runs</h3>");
     expect(rows[2]).toContain("caught Nov 12 00:50 UTC");
     expect(rows[3]).toContain("Fix live · Nov 12 00:00 UTC");
+    expect(rows[0]).toContain('<span class="watch-kind">quiet job </span>fixed in');
     const proofs = rows.map((row) => {
       expect(row).toContain("<figure");
       const captions = [...row.matchAll(/<figcaption[^>]*>(.*?)<\/figcaption>/g)];
       expect(captions).toHaveLength(1);
-      const proof = captions[0][1].replace(/<[^>]+>/g, "").trim();
+      // The amber kind word shows on phones only (display:none on desktop), so it is outside the 6-word cap.
+      const proof = captions[0][1].replace(/<span class="watch-kind">.*?<\/span>/g, "").replace(/<[^>]+>/g, "").trim();
       expect(proof.split(/\s+/).length).toBeLessThanOrEqual(6);
       return proof;
     });
