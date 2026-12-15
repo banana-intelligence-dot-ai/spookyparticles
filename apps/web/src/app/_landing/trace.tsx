@@ -1,6 +1,6 @@
 "use client";
 /**
- * The trace: the homepage's one picture. Our own production deploy failed on Nov 9, 2026 and the
+ * The trace: the homepage hero. Our own production deploy failed on Nov 9, 2026 and the
  * fix went live 9 min 48 s later. That span is drawn to scale on a real UTC axis, full bleed: the
  * line comes in grey from the left edge, turns red at the failure, and leaves green off the right
  * edge once the fix is live. Every value comes from incident.ts (Vercel's API and the git log).
@@ -99,17 +99,29 @@ export function Trace() {
       },
       { threshold: 0.35 },
     );
+    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const finish = () => {
+      io.disconnect();
+      cancelAnimationFrame(frame.current);
+      el.style.removeProperty("--spot");
+      setPointer(null);
+      setHead(TRACE.t1);
+    };
+    reduced.addEventListener("change", finish);
     io.observe(el);
     return () => {
+      reduced.removeEventListener("change", finish);
       io.disconnect();
       cancelAnimationFrame(frame.current);
     };
   }, [sweep]);
 
   const move = (e: PointerEvent<HTMLElement>) => {
-    if (e.pointerType === "touch") return;
+    if (e.pointerType === "touch" || !shouldSweep(window.matchMedia)) return;
     const box = axis.current?.getBoundingClientRect();
     if (!box || !box.width) return;
+    const bounds = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty("--spot", `${e.clientX - bounds.left}px ${e.clientY - bounds.top}px`);
     setPointer(TRACE.t0 + clamp01((e.clientX - box.left) / box.width) * SPAN);
   };
 
@@ -137,7 +149,10 @@ export function Trace() {
       style={vars}
       aria-label={`Our production deploy of ${INCIDENT.failed.commit} failed on ${INCIDENT.date} at ${INCIDENT.failed.failedAt} UTC: ${INCIDENT.cause} Spooky caught it on its own. The fix, ${INCIDENT.fixed.commit}, was live at ${INCIDENT.fixed.readyAt} UTC, ${INCIDENT.minutesToFix} later.`}
       onPointerMove={move}
-      onPointerLeave={() => setPointer(null)}
+      onPointerLeave={(e) => {
+        e.currentTarget.style.removeProperty("--spot");
+        setPointer(null);
+      }}
     >
       {/* Wide screens: one horizontal UTC axis, to scale. */}
       <div className="trace-wide" aria-hidden>
@@ -203,7 +218,6 @@ export function Trace() {
             <p className="trace-title">Production deploy failed</p>
             <p className="trace-meta">{INCIDENT.failed.failedAt} UTC <span>{INCIDENT.failed.commit}</span></p>
             <p className="trace-cause">{INCIDENT.cause}</p>
-            <p className="trace-meta trace-gap-label">failed build to fix live</p>
             <Count seconds={count} />
           </div>
         </div>

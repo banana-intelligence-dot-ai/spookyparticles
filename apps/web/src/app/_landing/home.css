@@ -1,0 +1,180 @@
+.homepage .hero-h {
+  font-size: var(--t-title);
+}
+.homepage .hero-sub {
+  font-size: var(--t-3);
+}
+.homepage .trace-tall .trace-count {
+  margin-top: 40px;
+}
+.homepage .hero-ways > div > div {
+  flex-wrap: wrap;
+}
+@media (max-width: 480px) {
+  .homepage .hero-h {
+    font-size: 32px;
+  }
+}
+
+.watch > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  gap: 16px;
+  padding-block: 48px;
+  border-bottom: 1px solid var(--line-1);
+}
+.watch > li:last-child {
+  border: 0;
+}
+.watch h3 {
+  font-weight: 500;
+}
+.watch figcaption {
+  margin-top: 8px;
+  font: 400 var(--t-1)/1.5 var(--type);
+  color: var(--code);
+}
+.watch-card {
+  border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
+  border-radius: 8px;
+}
+.watch-grace {
+  flex: 1;
+  display: grid;
+  place-items: center;
+  height: 28px;
+  color: var(--amber);
+  border-inline: 1px solid;
+  background: repeating-linear-gradient(-55deg, color-mix(in srgb, currentColor 15%, transparent) 0 1px, transparent 1px 6px);
+}
+@media (min-width: 821px) {
+  .watch > li {
+    grid-template-columns: 320px minmax(0, 640px);
+    justify-content: space-between;
+    gap: 48px;
+  }
+}
+
+.watch-section:has(+ #live-fixes) .watch > li:last-child {
+  padding-bottom: 0;
+}
+.homepage #live-fixes {
+  padding-top: 96px;
+}
+.homepage .fix-row {
+  grid-template-columns: 1fr auto;
+  grid-template-areas: "what at" "pair pair" "times times";
+  gap: 8px;
+  padding-block: 16px;
+}
+.homepage .fix-at {
+  color: var(--code);
+  text-align: right;
+}
+.homepage .fix-pair {
+  --fix-distance: calc(24px + var(--len) * (100% - 31px));
+}
+.homepage .fix-pair::before {
+  width: var(--fix-distance);
+}
+.homepage .fix-pair::after {
+  left: var(--fix-distance);
+}
+.homepage .fix-agent {
+  left: calc(var(--fix-distance) / 2 - 1px);
+}
+.fix-times {
+  grid-area: times;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 8px;
+  font: 400 var(--t-1)/1.4 var(--type);
+  color: var(--fg-3);
+}
+@media (max-width: 379px) {
+  .homepage .fix-row {
+    grid-template-columns: 1fr;
+    grid-template-areas: "what" "at" "pair" "times";
+  }
+  .homepage .fix-at {
+    text-align: left;
+  }
+}
+@media (min-width: 821px) {
+  .homepage .fix-row {
+    grid-template-columns: 1fr minmax(320px, 2fr) 1fr;
+    grid-template-areas: "what pair at" "what times at";
+    column-gap: 24px;
+  }
+}
+.homepage .watch-section + .close {
+  padding-top: 0;
+}
+.homepage #closing-sign-in {
+  min-height: 44px;
+}
+.home-links.foot-cols {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+.home-links .foot-h {
+  color: var(--fg);
+  font-size: var(--t-2);
+}
+
+@media (max-width: 640px) {
+  .home-links.foot-cols {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 8px;
+    justify-content: space-between;
+  }
+  .home-links .home-agents,
+  .home-links .home-company {
+    display: contents;
+  }
+  .home-links .foot-col:not(.home-agents, .home-company),
+  .home-links .home-company a:not([href="/privacy"], [href="/terms"]),
+  .home-links + p {
+    display: none;
+  }
+  .home-links .foot-h {
+    margin-bottom: 0;
+  }
+}
+
+@media (max-width: 500px) {
+  .home-links .home-agents a[href="/github-actions-schedule-not-running"] {
+    display: none;
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .homepage .trace {
+    background: radial-gradient(circle 180px at var(--spot, -180px -180px), var(--lamp), transparent);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .homepage [data-reveal="pending"]:not(:focus-within) {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  .homepage [data-reveal="in"] {
+    transition: opacity 420ms cubic-bezier(.2,.8,.2,1), transform 420ms cubic-bezier(.2,.8,.2,1);
+  }
+  @supports (transition-timing-function: linear(0, 1)) {
+    .homepage [data-reveal="in"] {
+      transition-timing-function: cubic-bezier(.2,.8,.2,1), linear(0, .059, .194, .359, .524, .672, .793, .886, .952, .996, 1.022, 1.035, 1.038, 1.036, 1.031, 1.025, 1.019, 1.013, 1.008, 1.005, 1.002, 1, .999, 1);
+    }
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .homepage :is(a, button) {
+    scale: none;
+  }
+  .homepage *, .home-links a {
+    transition: none;
+    animation: none;
+  }
+}

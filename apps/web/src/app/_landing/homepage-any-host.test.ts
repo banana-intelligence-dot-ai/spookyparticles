@@ -17,22 +17,32 @@ const { GET: agentsMarkdown } = await import("../agents.md/route");
 
 const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/&#x27;|&#39;/g, "'").replace(/\s+/g, " ");
 
-const t = text(renderToStaticMarkup(await Landing()));
+const html = renderToStaticMarkup(await Landing());
+const t = text(html);
 
 describe("homepage for any host", () => {
+  it("moves the tools and extras to the agent footer", () => {
+    const [body, footer] = html.split("<footer");
+    expect(body).not.toMatch(/MCP tools|Free extras|Test guard|Check-in Action/);
+    const agents = footer.split('aria-label="For agents"')[1].split("</nav>")[0];
+    for (const href of ["/setup.md", "/docs/mcp-server", "/ai-agent-skipped-tests", "/github-actions-schedule-not-running"]) {
+      expect(agents).toContain(`href="${href}"`);
+    }
+  });
+
   it("says Vercel or any URL", () => {
     expect(t).toContain("For apps on Vercel, or any URL.");
   });
 
   it("states the price in the approved words, and none of the banned claims", () => {
-    expect(t.match(/Free with your own agent\./g)?.length).toBeGreaterThanOrEqual(2);
-    expect(t).toContain("Set it up once. Spooky runs on its own.");
-    expect(t).not.toMatch(/self-healing|fixes itself|24\/7|[\u2014\u2013]/i);
+    expect(text(html.split("<main")[1]).match(/Free with your own agent\./g)).toHaveLength(1);
+    expect(html).toContain('class="hero-free">Free with your own agent.</strong>');
+    expect(t).not.toMatch(/self-healing|fixes itself|24\/7|\b(first|only|acquire)\b|[\u2014\u2013]/i);
   });
 
   it("keeps the headline and subline", () => {
     expect(t).toContain("Nothing you ship breaks quietly.");
-    expect(t).toContain("Spooky automatically catches the break, hands it to your agent, and checks the fix went live.");
+    expect(t).toContain("Spooky automatically sends failed deploys and missed jobs to your agent, then checks the fix went live.");
   });
 
   it("never says Vercel only or only sign-in", () => {

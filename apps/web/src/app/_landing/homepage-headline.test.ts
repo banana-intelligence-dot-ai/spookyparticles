@@ -5,7 +5,7 @@ const page = readFileSync(new URL("../page.tsx", import.meta.url), "utf8");
 const heroJobLinks = readFileSync(new URL("./hero-job-links.tsx", import.meta.url), "utf8");
 const openGraphImage = readFileSync(new URL("../opengraph-image.tsx", import.meta.url), "utf8");
 
-const EXPECTED_SUBLINE = "Spooky automatically catches the break, hands it to your agent, and checks the fix went live.";
+const EXPECTED_SUBLINE = "Spooky automatically sends failed deploys and missed jobs to your agent, then checks the fix went live.";
 
 describe("the homepage headline", () => {
   it("uses the approved headline on the page and social image", () => {

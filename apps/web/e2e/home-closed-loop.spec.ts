@@ -1,5 +1,5 @@
 /**
- * Homepage, brief T1: the closed loop leads, the page stays under 500 words, and the copy prompt is one row on phones.
+ * Homepage, brief T1: the closed loop leads, the page stays under 250 words on phones, and the copy prompt is one row on phones.
  * Run against `next build + next start`. Most checks mock the public fixes feed; the ssr-html check reads the real database, where it seeds one closed-loop fix.
  */
 import { expect, test, type Page } from "@playwright/test";
@@ -36,15 +36,57 @@ test.describe("homepage-words-floor-and-cap", () => {
     [1440, 900],
     [390, 844],
   ]) {
-    test(`the headline is there and the page is 150 to 500 words at ${w}`, async ({ page }) => {
+    test(`the headline and visible word budget at ${w}`, async ({ page }) => {
       await open(page, w, h);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Nothing you ship\s+breaks quietly\./);
-      const words = await page.evaluate(() => document.body.innerText.split(/\s+/).filter(Boolean).length);
+      await expect(page.locator("#fixes-h")).toHaveText("8 loops closed since Nov 10.");
+      await expect(page.locator("ol.watch > li")).toHaveCount(6);
+      const words = await page.evaluate(() => {
+        const hidden = document.createElement("style");
+        hidden.textContent = ".sr-only { display: none !important }";
+        document.head.append(hidden);
+        const text = ["main", "footer"].map((tag) => document.querySelector<HTMLElement>(tag)!.innerText).join(" ");
+        hidden.remove();
+        return text.split(/\s+/).filter((word) => /[\p{L}\p{N}]/u.test(word)).length;
+      });
       console.log(`@${w}: homepage innerText words ${words}`);
       expect(words).toBeGreaterThanOrEqual(150);
-      expect(words).toBeLessThanOrEqual(500);
+      expect(words).toBeLessThan(w === 390 ? 250 : 500);
     });
   }
+
+  test("watch spacing, proof lines, and the compact footer", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await open(page, 1440, 900);
+    const rows = page.locator("ol.watch > li");
+    await expect(rows).toHaveCount(6);
+    for (const row of await rows.all()) {
+      await expect(row).toHaveCSS("grid-template-columns", "320px 640px");
+      await expect(row).toHaveCSS("padding-top", "48px");
+    }
+    await expect(rows.locator("figcaption")).toHaveCount(1);
+    for (const caption of await rows.locator("figcaption").all()) {
+      await expect(caption).toHaveCSS("font-size", "12px");
+      await expect(caption).toHaveCSS("font-family", /mono/i);
+    }
+    await expect(page.locator("#live-fixes")).toHaveCSS("padding-top", "96px");
+    await expect(page.locator(".watch-card")).toHaveCount(0);
+    const quiet = rows.first().locator("figcaption");
+    await expect(quiet).toHaveText("Dec 9 · fixed in 28m", { useInnerText: true });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(quiet).toHaveText("Dec 9 · fixed in 28m", { useInnerText: true });
+    await expect(quiet).toHaveCSS("height", "18px");
+    await expect(page.locator("#live-fixes")).toHaveCSS("padding-top", "96px");
+    const links = page.locator("footer a:visible");
+    await expect(links).toHaveText(["For agents", "MCP tools", "Test guard", "Privacy", "Terms"]);
+    await page.evaluate(() => document.fonts.ready.then(() => undefined));
+    expect(await links.evaluateAll((as) => new Set(as.map((a) => a.getBoundingClientRect().top)).size)).toBe(1);
+    await expect(page.locator(".home-links")).toHaveCSS("flex-wrap", "wrap");
+    const hero = page.locator("#sign-in").getByRole("button", { name: /^Continue with GitHub/ });
+    const ink = await hero.evaluate((el) => getComputedStyle(el).backgroundColor);
+    await expect(page.locator("#closing-sign-in")).toHaveCSS("background-color", ink);
+    await expect(page.locator("#closing-sign-in")).toHaveAttribute("href", "#sign-in");
+  });
 
   test("the footer has one Vercel error guides link and no list of error links", async ({ page }) => {
     await open(page, 1440, 900);
@@ -99,31 +141,73 @@ test.describe("ssr-html", () => {
 });
 
 test.describe("strip-from-the-real-server", () => {
-  test("the unmocked strip shows min(5, loopClosed) rows, older ones with steps added later", async ({ page, request }) => {
+  test("the unmocked strip represents min(3, loopClosed) fixes and dedupes older same-kind rows", async ({ page, request }) => {
     test.setTimeout(180_000);
     // The API read is cached for about a minute: wait until it holds the seeded loops. `request` is not intercepted by page routes.
     await expect
-      .poll(async () => ((await (await request.get("/api/v1/public/fixes?loop=closed&limit=5")).json()) as { loopClosed: number }).loopClosed, { timeout: 150_000, intervals: [3_000] })
+      .poll(async () => ((await (await request.get("/api/v1/public/fixes?loop=closed&limit=3")).json()) as { loopClosed: number }).loopClosed, { timeout: 150_000, intervals: [3_000] })
       .toBe(7);
-    const { loopClosed } = (await (await request.get("/api/v1/public/fixes?loop=closed&limit=5")).json()) as { loopClosed: number };
+    const { loopClosed } = (await (await request.get("/api/v1/public/fixes?loop=closed&limit=3")).json()) as { loopClosed: number };
     await page.goto("/", { waitUntil: "domcontentloaded" });
-    await expect(page.locator('ol[aria-label="Newest closed loops"] > li:visible')).toHaveCount(Math.min(5, loopClosed), { timeout: 30_000 });
-    // Every older fix with its steps added later shows its steps in the full list.
+    const newest = page.locator('ol[aria-label="Newest closed loops"] > li:visible');
+    await expect.poll(
+      () => newest.evaluateAll((rows) => rows.reduce((total, row) => total + Number((row as HTMLElement).dataset.fixCount), 0)),
+      { timeout: 30_000 },
+    ).toBe(Math.min(3, loopClosed));
     await page.getByRole("button", { name: "List every fix" }).click();
-    await expect(page.locator("#live-fixes ol#fix-list .fix-agent")).toHaveCount(2, { timeout: 30_000 });
+    const older = page.locator("#live-fixes ol#fix-list .fix-row");
+    await expect.poll(
+      () => older.evaluateAll((rows) => Math.max(...rows.map((row) => Number((row as HTMLElement).dataset.fixCount)))),
+      { timeout: 30_000 },
+    ).toBeGreaterThan(1);
   });
 });
 
-test("the strip shows five closed-loop rows and hides the rest behind List every fix", async ({ page }) => {
+test("the strip dedupes consecutive fix kinds and hides the rest behind List every fix", async ({ page }) => {
   await open(page, 1440, 900);
   const visible = page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-row");
-  await expect(visible).toHaveCount(5);
-  await expect(page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-agent")).toHaveCount(5);
+  await expect(visible).toHaveCount(1);
+  await expect(visible).toHaveAttribute("data-fix-count", "3");
+  await expect(visible).toContainText("×3");
+  await expect(page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-pair[data-checked]")).toHaveCount(1);
   // The server's own count (the seeded database) shows first; wait for the mocked feed's 8.
   await expect(page.locator("header a[href='#live-fixes']")).toContainText("8");
   await expect(page.locator("#fixes-h")).toContainText("8");
   await page.getByRole("button", { name: "List every fix" }).click();
-  await expect(page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-row")).toHaveCount(FIXES.length);
+  const expanded = page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-row");
+  await expect(expanded).toHaveCount(2);
+  expect(await expanded.evaluateAll((rows) => rows.reduce((total, row) => total + Number((row as HTMLElement).dataset.fixCount), 0))).toBe(FIXES.length);
+});
+
+test("the shortest feed bar starts at 24 px", async ({ page }) => {
+  await open(page, 1440, 900);
+  // The server renders its own rows first (the seeded database), then the client refresh swaps in the mocked feed.
+  // Wait for the mocked feed's merged row, then read everything in one evaluate by selector: no element handle
+  // survives a re-render (a detached node reports empty computed styles).
+  await expect(page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-row[data-fix-count=\"3\"]")).toBeVisible();
+  await page.addStyleTag({ content: "#live-fixes .fix-pair { --len: 0 !important; }" });
+  const size = await page.evaluate(() => {
+    const element = document.querySelector("#live-fixes ol.fix-list:not([hidden]) .fix-pair");
+    if (!element) return null;
+    return { line: getComputedStyle(element, "::before").width, dot: getComputedStyle(element, "::after").left };
+  });
+  expect(size).toEqual({ line: "24px", dot: "24px" });
+});
+
+test("the watch rows reveal once and remain visible with reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await open(page, 390, 844);
+  const row = page.locator("ol.watch > li").last();
+  await expect(row).toHaveAttribute("data-reveal", "pending");
+  await row.scrollIntoViewIfNeeded();
+  await expect(row).toHaveAttribute("data-reveal", "in");
+  await expect(row).toHaveCSS("opacity", "1");
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await expect(row).toHaveAttribute("data-reveal", "in");
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator('[data-reveal="pending"]')).toHaveCount(0);
+  await expect(row).toHaveCSS("transform", "none");
+  await expect(row).toHaveCSS("transition-duration", "0s");
 });
 
 test.describe("strip-legend", () => {
@@ -133,12 +217,12 @@ test.describe("strip-legend", () => {
     [390, 100],
     [312, 125],
   ]) {
-    test(`the legend reads caught, agent got it, checked live and wraps with no sideways scroll at ${w}, text ${scale}%`, async ({ page }) => {
+    test(`the legend reads caught and checked live and wraps with no sideways scroll at ${w}, text ${scale}%`, async ({ page }) => {
       await open(page, w, 844);
       if (scale !== 100) await page.evaluate((x) => void (document.documentElement.style.fontSize = `${x}%`), scale);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const legend = page.locator("#live-fixes .fix-legend");
-      await expect(legend.locator("> span")).toHaveText(["caught", "agent got it", "checked live"]);
+      await expect(legend.locator("> span")).toHaveText(["caught", "checked live"]);
       const m = await legend.evaluate((el) => ({
         sw: document.documentElement.scrollWidth,
         cw: document.documentElement.clientWidth,
@@ -162,7 +246,7 @@ test.describe("copy-prompt-390-and-desktop", () => {
 
   test("390x844: the prompt is one row, 9m 48s is on the first screen, and copy puts the full prompt on the clipboard", async ({ page }) => {
     await open(page, 390, 844);
-    await expect(page.locator(".paste-pill")).toHaveCount(2);
+    await expect(page.locator(".paste-pill")).toHaveCount(1);
     const pill = page.locator("#sign-in .paste-pill");
     const m = await page.evaluate(() => {
       const r = (sel: string) => document.querySelector(sel)!.getBoundingClientRect();

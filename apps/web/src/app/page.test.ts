@@ -1,5 +1,5 @@
 /**
- * T1b: the homepage's closed-loop count and strip come from one server read, in the server HTML.
+ * The homepage renders the tally, count, and closed-loop strip in the server HTML.
  * The sign-in pieces are stubbed (they need a browser session); everything else renders for real.
  */
 import { createElement } from "react";
@@ -32,10 +32,12 @@ const fix = (n: number, closed: boolean): PublicFix => ({
 const hundred = (closedCount: number): PublicFix[] =>
   Array.from({ length: 100 }, (_, n) => fix(n, n % Math.floor(100 / closedCount) === 0 && n / Math.floor(100 / closedCount) < closedCount)).reverse();
 
-/** What the server query returns: totals over everything, rows narrowed to the newest closed loops. */
-const serverFeed = (fixes: PublicFix[], limit = 5): Feed => {
+/** Totals always span the full feed, even for the closed-loop query. */
+const serverFeed = (fixes: PublicFix[], closedOnly = false): Feed => {
   const closed = fixes.filter((f) => f.agent && f.checked);
-  return { fixed: fixes.length, loopClosed: closed.length, medianMinutes: 40, since: "2026-11-10T00:00:00.000Z", fixes: closed.slice(0, limit), more: closed.length > limit, checkedAt: "2026-12-09T12:00:00.000Z" };
+  const rows = closedOnly ? closed : fixes;
+  const limit = closedOnly ? 3 : 25;
+  return { fixed: fixes.length, loopClosed: closed.length, medianMinutes: 40, since: "2026-11-10T00:00:00.000Z", fixes: rows.slice(0, limit), more: rows.length > limit, checkedAt: "2026-12-09T12:00:00.000Z" };
 };
 
 const render = async () => renderToStaticMarkup(await Landing());
@@ -46,31 +48,42 @@ beforeEach(() => {
   mocks.publicFeed.mockReset();
 });
 
-describe("strip-min-5-loopclosed", () => {
-  it("shows exactly the newest 5 closed loops from 100 fixes with 22 closed", async () => {
+describe("strip-min-3-loopclosed", () => {
+  it("shows the newest 3 same-kind closed loops as one counted row", async () => {
     const fixes = hundred(22);
     expect(fixes.filter((f) => f.agent && f.checked)).toHaveLength(22);
     mocks.publicFeed.mockResolvedValue(serverFeed(fixes));
     const html = await render();
-    expect(visibleRows(html)).toBe(5);
-    const newest5 = fixes.filter((f) => f.agent && f.checked).slice(0, 5);
-    for (const f of newest5) expect(html).toContain(`dateTime="${f.at}"`);
-    expect(html.match(/class="fix-agent"/g)).toHaveLength(5);
+    expect(visibleRows(html)).toBe(1);
+    expect(mocks.publicFeed).toHaveBeenCalledTimes(1);
+    const newest3 = fixes.filter((f) => f.agent && f.checked).slice(0, 3);
+    expect(html).toContain(`dateTime="${newest3[0].at}"`);
+    expect(html).toContain("×3");
+    expect(html.match(/class="fix-pair" data-checked/g)).toHaveLength(1);
     expect(html).not.toContain("data-example");
   });
 
-  it("shows 3 when only 3 closed", async () => {
-    mocks.publicFeed.mockResolvedValue(serverFeed(hundred(3)));
-    expect(visibleRows(await render())).toBe(3);
+  it("counts all 3 when only 3 same-kind loops closed", async () => {
+    const fixes = hundred(3);
+    mocks.publicFeed.mockResolvedValueOnce(serverFeed(fixes)).mockResolvedValueOnce(serverFeed(fixes, true));
+    const html = await render();
+    expect(visibleRows(html)).toBe(1);
+    expect(html).toContain("×3");
   });
 });
 
-describe("count-and-strip-one-query", () => {
-  it("calls the server query once per render, with the closed filter and 5 rows, and the header equals loopClosed", async () => {
-    mocks.publicFeed.mockResolvedValue(serverFeed(hundred(22)));
+describe("the recent feed and closed-loop query", () => {
+  it("uses the full recent feed for the tally and queries older closed loops when needed", async () => {
+    const recent = Array.from({ length: 25 }, (_, i) => ({ ...fix(125 - i, false), what: i < 6 ? "Deploy failed" : "Scheduled job went quiet" }));
+    const rows = [...recent, ...hundred(22)];
+    mocks.publicFeed.mockResolvedValueOnce(serverFeed(rows)).mockResolvedValueOnce(serverFeed(rows, true));
     const html = await render();
-    expect(mocks.publicFeed).toHaveBeenCalledTimes(1);
-    expect(mocks.publicFeed).toHaveBeenCalledWith({ loop: "closed", limit: 5 });
+    expect(mocks.publicFeed).toHaveBeenCalledTimes(2);
+    expect(mocks.publicFeed).toHaveBeenNthCalledWith(1, { limit: 25 });
+    expect(mocks.publicFeed).toHaveBeenNthCalledWith(2, { loop: "closed", limit: 3 });
+    expect(html).toContain('aria-label="Quiet jobs: 19/25"');
+    expect(visibleRows(html)).toBe(1);
+    expect(html).toContain("×3");
     expect(/data-loop-chip="true">(\d+)<span/.exec(html)?.[1]).toBe("22");
     expect(/tabular-nums">(\d+)<\/span> loops closed/.exec(html)?.[1]).toBe("22");
   });
@@ -86,16 +99,68 @@ describe("ssr-has-count", () => {
 });
 
 describe("ssr-query-fails", () => {
-  it("still renders, with the labelled example from the trace and no loops-closed number", async () => {
+  it("keeps the watcher and drops the entire closed-loop block and its nav link", async () => {
     mocks.publicFeed.mockImplementation(() => {
       throw new Error("db down");
     });
     vi.spyOn(console, "error").mockImplementation(() => undefined);
     const html = await render();
-    expect(html).toContain("Example: our own break on Nov 9");
-    expect(html).toContain("9m 48s");
-    expect(html).toContain("data-example");
+    expect(html).not.toContain("live-fixes");
+    expect(html).not.toContain("data-example");
+    expect(html).toContain('id="watch-interval"');
+    expect(html.split('<ol class="watch ')[1].split("</ol>")[0]).not.toContain("<figcaption");
+    expect(html).not.toContain("watch-card");
+    expect(html).not.toContain("Quiet jobs");
     expect(html).not.toContain("loops closed");
     expect(html).not.toMatch(/<span>\d+<span/);
+  });
+});
+
+describe("watch visuals", () => {
+  it("shows a failed deploy card without a push card until the feed marks it checked", async () => {
+    const deploy = { ...fix(48, false), what: "Deploy failed" };
+    mocks.publicFeed.mockResolvedValue(serverFeed([deploy]));
+    const watch = (await render()).split('<ol class="watch ')[1].split("</ol>")[0];
+    expect(watch.match(/watch-card/g)).toHaveLength(1);
+    expect(watch).toContain("Deploy failed");
+    expect(watch).not.toContain(">Production<");
+    expect(watch).not.toContain(">Fix live<");
+  });
+
+  it("shows the latest matching event per visual and omits unsupported kinds", async () => {
+    const deploy = { ...fix(48, true), what: "Deploy failed" };
+    const recent = [
+      { ...fix(50, false), what: "Deploy failed" },
+      { ...fix(49, false), minutes: 501 },
+      deploy,
+      fix(40, true),
+      { ...fix(60, true), what: "Project check failed" },
+    ];
+    mocks.publicFeed.mockResolvedValue(serverFeed(recent));
+    const watch = (await render()).split('<ol class="watch ')[1].split("</ol>")[0];
+    expect(watch).not.toMatch(/149449c|d0c7f6c|WorkflowBuildError|22:40:43/);
+    const rows = watch.split("</li>").slice(0, -1);
+    expect(rows).toHaveLength(6);
+    expect(rows[2]).toContain("caught Nov 12 00:50 UTC");
+    expect(rows[3]).toContain("Fix live · Nov 12 00:00 UTC");
+    const proofs = rows.map((row) => {
+      expect(row).toContain("<figure");
+      const captions = [...row.matchAll(/<figcaption[^>]*>(.*?)<\/figcaption>/g)];
+      if (!captions.length) return null;
+      expect(captions).toHaveLength(1);
+      const proof = captions[0][1].replace(/<[^>]+>/g, "").trim();
+      expect(proof.split(/\s+/).filter((word) => word !== "·").length).toBeLessThanOrEqual(6);
+      return proof;
+    });
+    expect(proofs).toMatchInlineSnapshot(`
+      [
+        "Nov 12 · fixed in 8h 21m",
+        null,
+        "Nov 12 · fixed in 1h 10m",
+        "Nov 12 · checked live",
+        null,
+        null,
+      ]
+    `);
   });
 });

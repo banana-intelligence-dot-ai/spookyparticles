@@ -1,10 +1,14 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
-import { Footer } from "@/components/brand";
+import { FOOTER_LINKS } from "@/components/brand";
 import { SiteHeader } from "@/components/site-header";
 import { LiveCount, LiveFixes, type Feed } from "./_landing/live-fixes";
 import { cacheLife } from "next/cache";
 import { publicFeed } from "@/lib/public-fixes";
+import { RECENT_FIXES, STRIP_ROWS, stripRows } from "./_landing/feed-window";
+import { Watch } from "./_landing/watch";
+import { Reveal } from "./_landing/reveal";
+import "./_landing/home.css";
 import { HeroJobLinks } from "./_landing/hero-job-links";
 import { PastePrompt } from "./_landing/paste-prompt";
 import { SignInNotice } from "./_landing/signin-notice";
@@ -14,19 +18,13 @@ import { buttonStyles } from "@/components/ui";
 import { vercelIntegrationConfig, vercelSignInConfig } from "@/lib/env";
 import { vercelInstallStartUrl } from "@/lib/vercel-integration";
 
-/**
- * Every line of homepage copy lives here, so the headline can change in one edit (D43, direction A,
- * "the trace"). The picture is the product: our own Nov 9 failure drawn to scale, then every real
- * fix since, live. Under 150 words on screen. Claim only what is live.
- */
 const COPY = {
   title: "Spooky Particles: your app breaks, your agent fixes it",
   description:
     "Spooky Particles watches your Vercel deploys and scheduled jobs, automatically hands failures to your coding agent, then checks the fix went live. Free with your own agent.",
   h1: ["Nothing you ship", "breaks quietly."],
-  sub: "Spooky automatically catches the break, hands it to your agent, and checks the fix went live.",
+  sub: "Spooky automatically sends failed deploys and missed jobs to your agent, then checks the fix went live.",
   vercelNote: "For apps on Vercel, or any URL.",
-  once: "Set it up once. Spooky runs on its own.",
   free: "Free with your own agent.",
 } as const;
 
@@ -61,40 +59,38 @@ const WEBSITE_LD = {
   },
 };
 
-function WaysIn({ id, vercelEnabled, installEnabled, notice = false }: { id: string; vercelEnabled: boolean; installEnabled: boolean; notice?: boolean }) {
+function WaysIn({ id, vercelEnabled, installEnabled }: { id: string; vercelEnabled: boolean; installEnabled: boolean }) {
   return (
     <div id={id} className="hero-ways">
-      {notice ? (
-        <Suspense fallback={null}>
-          <SignInNotice />
-        </Suspense>
-      ) : null}
+      <Suspense fallback={null}>
+        <SignInNotice />
+      </Suspense>
       <SignIn large ink lead vercelEnabled={vercelEnabled} extra={<PastePrompt prompt={AGENT_PROMPT} />} moreExtra={installEnabled ? <a href={vercelInstallStartUrl("h7")} className={buttonStyles.secondary}>Install on Vercel</a> : null} />
     </div>
   );
 }
 
-/** How many closed loops the strip shows. */
-const STRIP_COUNT = 5;
-
-/**
- * One cached server read for the top-bar count and the strip (about a minute, like the public API's edge cache).
- * If it throws, the page still renders, with the example and no count; that answer is kept only 30 s.
- */
-async function cachedLoops(): Promise<Feed | null> {
+/** The job tally needs all causes. Go back for older closed loops only if the recent page lacks them. */
+async function cachedFixes(): Promise<{ initial: Feed | null; recent: Feed | null }> {
   "use cache";
   try {
     cacheLife("minutes");
-    return await publicFeed({ loop: "closed", limit: STRIP_COUNT });
-  } catch (err) {
-    console.error("[home] could not read the fix feed", (err as Error).message);
+    const recent = await publicFeed({ limit: RECENT_FIXES });
+    if (!recent) return { initial: null, recent: null };
+    const fixes = stripRows(recent.fixes);
+    const initial = fixes.length < Math.min(STRIP_ROWS, recent.loopClosed)
+      ? await publicFeed({ loop: "closed", limit: STRIP_ROWS })
+      : { ...recent, fixes };
+    return { initial, recent };
+  } catch {
+    console.error("[home] could not read the fix feed");
     cacheLife({ stale: 30, revalidate: 30, expire: 300 });
-    return null;
+    return { initial: null, recent: null };
   }
 }
 
 export default async function Landing() {
-  const initial = await cachedLoops();
+  const { initial, recent } = await cachedFixes();
   const vercelEnabled = Boolean(vercelSignInConfig());
   const installEnabled = Boolean(vercelIntegrationConfig());
   return (
@@ -110,7 +106,7 @@ export default async function Landing() {
         <SiteHeader
           className="wrap flex items-center py-2.5 max-[400px]:gap-2 sm:py-3.5"
           status={
-            <div className="max-[359px]:hidden max-[400px]:[&_.pair-glyph]:hidden max-[400px]:[&_.text-fg-3]:hidden">
+            <div className="max-[359px]:hidden max-[400px]:[&_.pair-glyph]:hidden">
               <LiveCount initial={initial} />
             </div>
           }
@@ -118,8 +114,8 @@ export default async function Landing() {
         />
       </div>
 
-      <main className="relative z-[1] flex flex-1 flex-col">
-        {/* First screen: the promise, two ways in, and the incident it is built on, to scale. */}
+      <main className="homepage relative z-[1] flex flex-1 flex-col tabular-nums">
+        <Reveal />
         <section className="hero" aria-labelledby="hero-h">
           <h1 id="hero-h" className="hero-h">
             {COPY.h1[0]} <span className="block">{COPY.h1[1]}</span>
@@ -129,18 +125,14 @@ export default async function Landing() {
             <p className="hero-note"><strong className="hero-free">{COPY.free}</strong> {COPY.vercelNote}</p>
           </div>
           <Trace />
-          <WaysIn id="sign-in" notice vercelEnabled={vercelEnabled} installEnabled={installEnabled} />
+          <WaysIn id="sign-in" vercelEnabled={vercelEnabled} installEnabled={installEnabled} />
         </section>
 
-        {/* Section two: every real fix since the feed began, from the same public feed as the count. */}
+        <Watch recent={recent} />
         <LiveFixes initial={initial} />
 
         <section id="get-started" aria-label="Get started" className="wrap close">
-          <div className="close-copy">
-            <p className="close-free">{COPY.free}</p>
-            <p className="close-once">{COPY.once}</p>
-          </div>
-          <WaysIn id="closing-sign-in" vercelEnabled={vercelEnabled} installEnabled={installEnabled} />
+          <a id="closing-sign-in" href="#sign-in" data-reveal className={buttonStyles.ink + " max-sm:w-full sm:h-11! sm:px-5! sm:text-t3!"}>Get started</a>
         </section>
       </main>
 
@@ -149,24 +141,35 @@ export default async function Landing() {
           <span />
         </div>
         <div className="wrap foot">
-          <div className="foot-cols">
+          <div className="foot-cols home-links">
             <nav aria-label="Site" className="foot-col">
               <p className="foot-h">Spooky Particles</p>
-              <a href="/setup.md">For agents</a>
               <a href="/automate-fixes">Automate fixes</a>
               <a href="/releases">Releases</a>
-              <a href="/vibeops">VibeOps</a>
               <a href="/vercel-errors">Vercel error guides</a>
             </nav>
             <div className="foot-col">
               <p className="foot-h">What it watches</p>
               <HeroJobLinks />
             </div>
+            <nav className="foot-col home-agents" aria-label="For agents">
+              <a className="foot-h" href="/setup.md">For agents</a>
+              <a href="/docs/mcp-server">MCP tools</a>
+              <a href="/ai-agent-skipped-tests">Test guard</a>
+              <a href="/github-actions-schedule-not-running">Check-in Action</a>
+            </nav>
+            <nav className="foot-col home-company" aria-label="Company">
+              <a className="foot-h" href="https://bananaintelligence.ai/?ct=spookyparticles">A Banana Intelligence product</a>
+              {FOOTER_LINKS.filter(({ label }) => ["GitHub", "Privacy", "Terms", "Security"].includes(label)).map(({ label, href }) => (
+                <a key={href} href={href}>{label}</a>
+              ))}
+            </nav>
           </div>
-          <div className="foot-studio">
-            <Footer className="text-t2" />
-            <p className="text-t2 text-fg-3">Not affiliated with Vercel.</p>
-          </div>
+          <p className="mt-8 flex flex-wrap items-center gap-x-4 text-label text-fg-3">
+            © 2026 Banana Intelligence, LLC
+            <a className="inline-flex min-h-11 items-center hover:text-fg" href="mailto:hello@spookyparticles.com">hello@spookyparticles.com</a>
+            Not affiliated with Vercel.
+          </p>
         </div>
       </footer>
     </div>
