@@ -115,8 +115,8 @@ keys, scopes, endpoints and the error shape for the spooky api. || keys, scopes,
 
 # B22e: source-tied. Third field: `source: <module>#<export> after "<anchor>"` (the number after the anchor must equal the code's value) or `trust: <module>#<export>` (must return no violations). A key ending in " ..." stands for any sentence starting with the text before it.
 each uncached request for one page of results recomputes up to 200 accounts. || each uncached request for one page of results recomputes up to 200 accounts || source: lib/public-fixes#MAX_LIVE_ACCOUNTS after "recomputes up to"
-the mcp server at /api/mcp has thirty-four read tools: ... || the mcp server at /api/mcp has thirty-four read tools || source: lib/claims-proofs#mcpReadTools after "has"
-write keys get forty-six more: ... || write keys get forty-six more || source: lib/claims-proofs#mcpWriteTools after "get"
+the mcp server at /api/mcp has thirty-five read tools: ... || the mcp server at /api/mcp has thirty-five read tools || source: lib/claims-proofs#mcpReadTools after "has"
+write keys get forty-seven more: ... || write keys get forty-seven more || source: lib/claims-proofs#mcpWriteTools after "get"
 full control keys get nine more: ... || full control keys get nine more || source: lib/claims-proofs#mcpFullTools after "get"
 spooky's watcher runs every 5 minutes. || spooky's watcher runs every 5 minutes || source: lib/claims-proofs#watcherMinutes after "every"
 spooky particles enforces read-only access in code with get requests and one read-only request history query. || enforces read-only access in code with get requests and one read-only request history query || trust: lib/claims-proofs#vercelWriteViolations

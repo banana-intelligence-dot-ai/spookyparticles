@@ -74,6 +74,7 @@ The same fixes come as an RSS 2.0 feed at \`/fixes.xml\`: the latest 50, anonymi
 - [AI agent skipped failing tests](https://spookyparticles.com/ai-agent-skipped-tests): how a coding agent's PR can weaken its own tests, and a free Action that fails the PR when it does
 - [Supabase pg_cron job failed silently](https://spookyparticles.com/supabase-pg-cron-job-failed-silently): wrap a pg_cron job in SQL that pings a check-in after it succeeds, so a failed or skipped run alerts you
 - [Cronitor alternative](https://spookyparticles.com/cronitor-alternative): a Cronitor and Healthchecks.io alternative for Vercel cron jobs and GitHub Actions schedules; Spooky hands the break to your coding agent and checks the fix went live
+- [GitHub Actions jobs not starting: spending limit](https://spookyparticles.com/github-actions-spending-limit): why jobs end with 0 steps and a billing annotation, how to check minutes used and raise the budget, and how a check-in alerts you when a scheduled job is blocked
 - [AI video quality check](https://spookyparticles.com/ai-video-quality-check): check black frames, silence, and audio offset with show-check.mjs
 - [Monitor Vercel from an AI agent](https://spookyparticles.com/monitor-vercel-from-an-agent): send open problems to Claude Code or Codex at session start, or ask through MCP or REST
 - [Monitor AI agent scheduled jobs](https://spookyparticles.com/monitor-ai-agent-jobs): add a check-in to catch a missed, failed, unfinished, or undersized run

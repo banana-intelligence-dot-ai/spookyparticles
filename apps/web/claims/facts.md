@@ -86,7 +86,7 @@ Statements the live site already makes, worded as on the site. New claims are no
 Each line has a source in claims/claims.txt; claims-sources.test.ts checks the line against it.
 
 - Each uncached request for one page of results recomputes up to 200 accounts.
-- The MCP server at /api/mcp has thirty-four read tools. Write keys get forty-six more. Full control keys get nine more.
+- The MCP server at /api/mcp has thirty-five read tools. Write keys get forty-seven more. Full control keys get nine more.
 - Spooky's watcher runs every 5 minutes.
 - Spooky Particles enforces read-only access in code with GET requests and one read-only request history query.
 - Responses may be cached for up to 6 minutes.
@@ -98,6 +98,12 @@ Each line has a source in claims/claims.txt; claims-sources.test.ts checks the l
 - Fixes run as a GitHub workflow in your repo, so Spooky acts within the rules set in your repo: the workflow and branch rules you set up.
 - By default, feedback goes to the private repo banana-intelligence-dot-ai/spooky-particles. That is the MAKER_REPO default in src/lib/forum/pr.ts, read from SPOOKY_MAKER_REPO when it is set, so the repo can be changed by configuration. The repo's visibility was read with `gh repo view` on 2026-12-10: PRIVATE. Nothing promises who can read a repo a deployment points it at.
 
+## GitHub Actions spending limit page (H14, 2026-12-15)
+
+- Our own CI hit the GitHub Actions spending limit on 2026-12-10. The failed jobs ended with 0 steps and this annotation: "The job was not started because recent account payments have failed or your spending limit needs to be increased. Please check the 'Billing & plans' section in your settings". Source: check-run annotations of the Tests run 48625326463 in banana-intelligence-dot-ai/spooky-particles.
+- We cut our own Actions minutes: draft pull requests skip the test jobs, each pull request has one run because a newer push cancels the older run (PR #126, .github/workflows/tests.yml), the spend meter moved to our own machine (PR #125), and the old minutes workflow was removed (PR #129). DECISIONS.md D47 and REVIEW.md give the reason: a meter that runs on Actions stops when billing blocks Actions.
+- A job blocked by billing never runs, so it never reports in. A missed check-in alerts you and your coding agent. A check-in alert reaches you by email and tells your coding agent.
+
 ## Outside sources (B22f)
 
 Checked weekly by .github/workflows/claims-outside-sources.yml: the page is fetched and the quoted phrase must still be on it.
@@ -106,3 +112,9 @@ Checked weekly by .github/workflows/claims-outside-sources.yml: the page is fetc
 - Vercel access tokens have no read-only scope: each scope can read and write. (outside source: https://vercel.com/docs/accounts/access-tokens; checked: 2026-12-10; phrase: "The token can only read and write")
 - To set up, paste "Fetch and follow https://spookyparticles.com/setup.md" into Claude Code or Codex.
 - After setup the agent asks Spooky what is broken (whats_broken), claims a break (claim_break) and writes the fix as a pull request.
+- GitHub Actions: standard GitHub-hosted runners in public repositories are free. (outside source: https://docs.github.com/en/billing/concepts/product-billing/github-actions; checked: 2026-12-15; phrase: "The use of standard GitHub-hosted runners is free")
+- GitHub Actions: with no valid payment method, usage is blocked once the included minutes are used. (outside source: https://docs.github.com/en/billing/concepts/product-billing/github-actions; checked: 2026-12-15; phrase: "usage is blocked once you consume the included compute usage")
+- GitHub Actions: private repositories use the account's included minutes. (outside source: https://docs.github.com/en/billing/concepts/product-billing/github-actions; checked: 2026-12-15; phrase: "The calculated cost of eligible runner usage draws from your monthly included compute usage")
+- GitHub billing: the account billing page is Billing & Licensing. (outside source: https://docs.github.com/en/billing/how-tos/products/view-productlicense-use; checked: 2026-12-15; phrase: "Click Billing & Licensing to display the billing and licensing overview")
+- GitHub billing: usage is shown in the Usage view. (outside source: https://docs.github.com/en/billing/how-tos/products/view-productlicense-use; checked: 2026-12-15; phrase: "in the Usage or Metered usage view")
+- GitHub billing: budgets are set under Budgets and alerts. (outside source: https://docs.github.com/en/billing/how-tos/set-up-budgets; checked: 2026-12-15; phrase: "Click Budgets and alerts")

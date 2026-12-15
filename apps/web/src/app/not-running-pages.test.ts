@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { FAQ as SPENDING_FAQ } from "./github-actions-spending-limit/faq";
 import { FAQ as GITHUB_FAQ } from "./github-actions-schedule-not-running/faq";
 import { PUBLIC_PAGES } from "./sitemap";
 import { FAQ as VERCEL_FAQ } from "./vercel-cron-job-not-running/faq";
@@ -11,6 +12,7 @@ const plain = (md: string) => md.replace(/\*\*/g, "").replace(/`/g, "");
 const PAGES = [
   { slug: "vercel-cron-job-not-running", faq: VERCEL_FAQ },
   { slug: "github-actions-schedule-not-running", faq: GITHUB_FAQ },
+  { slug: "github-actions-spending-limit", faq: SPENDING_FAQ },
 ];
 
 describe.each(PAGES)("/$slug", ({ slug, faq }) => {

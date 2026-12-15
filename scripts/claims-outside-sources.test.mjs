@@ -11,13 +11,16 @@ test("the phrase is found through tags and entities, and missing when the page c
   assert.equal(phraseStillThere("<p>The token can only read.</p>", "The token can read and write"), false);
 });
 
-test("facts.md carries the Vercel token fact as an outside source with a check date", () => {
+test("facts.md outside sources each carry a url, a check date and a phrase, and keep the Vercel token facts", () => {
   const md = readFileSync(new URL("../apps/web/claims/facts.md", import.meta.url), "utf8");
   const found = parseOutsideSources(md);
-  assert.equal(found.length, 2);
+  assert.ok(found.length >= 2);
   for (const f of found) {
-    assert.equal(f.url, "https://vercel.com/docs/accounts/access-tokens");
-    assert.equal(f.checked, "2026-12-10");
+    assert.match(f.url, /^https:\/\//);
+    assert.match(f.checked, /^\d{4}-\d{2}-\d{2}$/);
+    assert.ok(f.phrase.length > 0);
   }
-  assert.deepEqual(found.map((f) => f.phrase), ["The token can read and write", "The token can only read and write"]);
+  const vercel = found.filter((f) => f.url === "https://vercel.com/docs/accounts/access-tokens");
+  assert.deepEqual(vercel.map((f) => f.phrase), ["The token can read and write", "The token can only read and write"]);
+  for (const f of vercel) assert.equal(f.checked, "2026-12-10");
 });
