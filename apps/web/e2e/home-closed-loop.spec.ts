@@ -82,9 +82,9 @@ test.describe("homepage-words-floor-and-cap", () => {
     await expect(quiet).toHaveText("Dec 9, fixed in 28m", { useInnerText: true });
     await expect(quiet).toHaveCSS("height", "18px");
     for (const row of await rows.all()) {
-      await expect(row).toHaveCSS("padding-top", "12px");
+      await expect(row).toHaveCSS("padding-top", "24px");
     }
-    await expect(rows.first()).toHaveCSS("padding-bottom", "12px");
+    await expect(rows.first()).toHaveCSS("padding-bottom", "24px");
     await expect(page.locator("#live-fixes")).toHaveCSS("padding-top", "48px");
     await expect(page.getByRole("group", { name: "Fix feed summary" })).toHaveAccessibleDescription(/Latest fix: .*The feed is anonymous/);
     await expect(page.locator("#live-fixes + #get-started")).toHaveCSS("padding-top", "24px");
