@@ -160,11 +160,13 @@ export function decideTransition(record: DeviceRecord, userId: string, approve: 
 }
 
 // ---------------------------------------------------------------------------
-// Per-IP limit on start. Production counts starts in the database, so the limit holds across
-// every server instance (device-auth-db.ts). This in-memory version is for tests.
+// Per-IP limit on start. Kept in server memory only (device-auth-db.ts uses it too): the IP is
+// never stored, hashed or logged, so the limit is per server instance and resets on restart.
 // ---------------------------------------------------------------------------
 
 export const START_LIMIT = { count: 10, perSeconds: 600 };
+/** Most live sign-in starts across all callers; a flood can block new sign-ins for up to 10 minutes (DEVICE_TTL_SEC). */
+export const GLOBAL_START_CAP = 300;
 /** Write keys one person may approve in a rolling 24 hours. */
 export const WRITE_APPROVALS_PER_DAY = 10;
 
@@ -195,8 +197,11 @@ export function clientIp(req: Request): string {
 export type StoredRow = { value: string; expiresAt: Date };
 
 export type DeviceStore = {
-  /** Insert rows in the verification table. */
-  insert(rows: { identifier: string; value: string; expiresAt: Date }[]): Promise<void>;
+  /**
+   * Insert rows in the verification table. With `maxLive`, insert only while fewer than `maxLive`
+   * `device:` rows are live, counted and inserted atomically. Returns false when over the cap.
+   */
+  insert(rows: { identifier: string; value: string; expiresAt: Date }[], opts?: { maxLive: number; now: Date }): Promise<boolean>;
   /** The newest row for this identifier that has not expired at `now`. */
   get(identifier: string, now: Date): Promise<StoredRow | null>;
   /** Replace the value only if it still equals `expected` and has not expired. True when exactly one row changed. */
@@ -318,10 +323,14 @@ export function createDeviceHandlers(deps: DeviceDeps) {
       const hash = sha256Hex(deviceCode);
       const expiresAt = new Date(at.getTime() + DEVICE_TTL_SEC * 1000);
       const record: DeviceRecord = { userCode, client, machine, access, ...(ref ? { ref } : {}), status: "pending" };
-      await deps.store.insert([
-        { identifier: `device:${hash}`, value: JSON.stringify(record), expiresAt },
-        { identifier: userCodeIdentifier(userCode), value: hash, expiresAt },
-      ]);
+      const inserted = await deps.store.insert(
+        [
+          { identifier: `device:${hash}`, value: JSON.stringify(record), expiresAt },
+          { identifier: userCodeIdentifier(userCode), value: hash, expiresAt },
+        ],
+        { maxLive: GLOBAL_START_CAP, now: at },
+      );
+      if (!inserted) throw new ApiError(429, "rate_limited", "Too many sign-in starts from this network. Wait a few minutes.");
       await deps.trackStart(client, access);
       const verificationUri = `${deps.origin()}/link`;
       return json({

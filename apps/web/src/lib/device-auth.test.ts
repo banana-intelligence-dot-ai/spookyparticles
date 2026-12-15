@@ -22,6 +22,7 @@ import {
   type DeviceDeps,
   type DeviceRecord,
   type DeviceStore,
+  GLOBAL_START_CAP,
 } from "./device-auth";
 import { ApiError, api } from "./http";
 
@@ -155,8 +156,10 @@ function memoryStore(): DeviceStore & { rows: Row[] } {
   let seq = 0;
   return {
     rows,
-    async insert(rs) {
+    async insert(rs, opts) {
+      if (opts && rows.filter((r) => r.identifier.startsWith("device:") && r.expiresAt > opts.now).length >= opts.maxLive) return false;
       for (const r of rs) rows.push({ ...r, createdAt: seq++ });
+      return true;
     },
     async get(identifier, now) {
       const live = rows.filter((r) => r.identifier === identifier && r.expiresAt > now).sort((a, b) => b.createdAt - a.createdAt);
@@ -253,6 +256,19 @@ async function decide(userCode: string, approve: boolean) {
 }
 
 describe("POST /api/v1/device/start", () => {
+  it("stores no IP and no IP hash in the rows or the start event", async () => {
+    const ip = "203.0.113.9";
+    const res = await routes.start(post("/api/v1/device/start", { client: "codex", machine: "m" }, { "x-forwarded-for": ip }), undefined);
+    expect(res.status).toBe(200);
+    expect(store.rows).toHaveLength(2);
+    const stored = JSON.stringify(store.rows);
+    expect(stored).not.toContain(ip);
+    expect(stored).not.toContain(sha256Hex(ip));
+    expect(stored).not.toMatch(/"ip"|ipHash|ip_hash/i);
+    expect(store.rows.every((r) => !r.identifier.startsWith("device-start:"))).toBe(true);
+    expect(deps.trackStart).toHaveBeenCalledWith("codex", "read");
+  });
+
   it("returns the device flow shape and stores only the hash", async () => {
     const { res, body } = await start();
     expect(res.status).toBe(200);
@@ -322,6 +338,22 @@ describe("POST /api/v1/device/start", () => {
     expect(res.status).toBe(429);
     expect(deps.allowStart).toHaveBeenCalledWith("203.0.113.9");
     expect(store.rows).toHaveLength(0);
+  });
+
+  it("inserts under the global cap and refuses at it, storing nothing new", async () => {
+    const at = new Date(clock.getTime() + 60_000);
+    for (let i = 0; i < GLOBAL_START_CAP - 1; i++) {
+      store.rows.push({ identifier: `device:fill${i}`, value: "{}", expiresAt: new Date(at.getTime() + 60_000), createdAt: i });
+    }
+    const before = store.rows.length;
+    const ok = await routes.start(post("/api/v1/device/start", { client: "codex", machine: "m" }), undefined);
+    expect(ok.status).toBe(200);
+    expect(store.rows).toHaveLength(before + 2);
+    const refused = await routes.start(post("/api/v1/device/start", { client: "codex", machine: "m" }, { "x-forwarded-for": "203.0.113.9" }), undefined);
+    expect(refused.status).toBe(429);
+    expect((await refused.json()).error.code).toBe("rate_limited");
+    expect(store.rows).toHaveLength(before + 2);
+    expect(JSON.stringify(store.rows)).not.toContain("203.0.113.9");
   });
 
   it("is rate limited by IP", async () => {

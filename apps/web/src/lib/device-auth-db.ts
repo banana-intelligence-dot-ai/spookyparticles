@@ -7,7 +7,7 @@ import { appendAudit } from "./audit";
 import { track } from "./analytics/server";
 import { cleanArrival, rememberArrival } from "./analytics/usage";
 import { randomToken, sha256Hex } from "./crypto";
-import { createDeviceHandlers, START_LIMIT, type AuditRow, type DeviceAccess, type DeviceDeps, type DeviceStore } from "./device-auth";
+import { createDeviceHandlers, createIpLimiter, START_LIMIT, type AuditRow, type DeviceAccess, type DeviceDeps, type DeviceStore } from "./device-auth";
 import { appUrl } from "./env";
 import { requireActor } from "./require-actor";
 
@@ -15,10 +15,20 @@ const v = schema.verification;
 const WRITE_KEY_TTL_MS = 90 * 24 * 60 * 60 * 1000;
 
 const store: DeviceStore = {
-  async insert(rows) {
-    await getDb()
-      .insert(v)
-      .values(rows.map((r) => ({ id: randomUUID(), ...r })));
+  async insert(rows, opts) {
+    const values = rows.map((r) => ({ id: randomUUID(), ...r }));
+    if (!opts) {
+      await getDb().insert(v).values(values);
+      return true;
+    }
+    // Global cap: the live count and the insert run under one advisory lock, so they are atomic.
+    return getDb().transaction(async (tx) => {
+      await tx.execute(lockSql("device-start-global"));
+      const counted = await tx.execute(liveDeviceCountSql(opts.now));
+      if (Number((counted.rows[0] as { n?: number } | undefined)?.n ?? 0) >= opts.maxLive) return false;
+      await tx.insert(v).values(values);
+      return true;
+    });
   },
   async get(identifier, now) {
     const [row] = await getDb()
@@ -59,18 +69,8 @@ export function lockSql(key: string): SQL {
   return sql`select pg_advisory_xact_lock(hashtextextended(${key}, 0))`;
 }
 
-/** Starts are rows in the verification table keyed by a hash of the IP; the raw IP is never stored. */
-export function startKey(ip: string): string {
-  return `device-start:${sha256Hex(ip)}`;
-}
-
-/** Record one start for this key unless `max` live starts already exist. Returns a row when allowed. */
-export function takeStartSql(key: string, id: string, now: Date, windowSec: number, max: number): SQL {
-  const expires = new Date(now.getTime() + windowSec * 1000);
-  return sql`insert into verification (id, identifier, value, expires_at, created_at, updated_at)
-    select ${id}, ${key}, 'start', ${ts(expires)}, ${ts(now)}, ${ts(now)}
-    where (select count(*) from verification where identifier = ${key} and expires_at > ${ts(now)}) < ${max}
-    returning id`;
+export function liveDeviceCountSql(now: Date): SQL {
+  return sql`select count(*)::int as n from verification where identifier like 'device:%' and expires_at > ${ts(now)}`;
 }
 
 export function writeApprovalsSql(userId: string, since: Date): SQL {
@@ -93,15 +93,8 @@ export function commitDecisionSql(c: Parameters<DeviceDeps["commitDecision"]>[0]
     returning id`;
 }
 
-async function allowStart(ip: string): Promise<boolean> {
-  const db = getDb();
-  const key = startKey(ip);
-  const taken = await db.transaction(async (tx) => {
-    await tx.execute(lockSql(key));
-    return tx.execute(takeStartSql(key, randomUUID(), new Date(), START_LIMIT.perSeconds, START_LIMIT.count));
-  });
-  return taken.rows.length === 1;
-}
+/** Per-IP start limit, in this server's memory only. The IP is never written to the database, a log or an event. */
+const allowStart = createIpLimiter(START_LIMIT);
 
 const commitDecision: DeviceDeps["commitDecision"] = async (c) => {
   const db = getDb();
