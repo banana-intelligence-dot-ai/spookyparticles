@@ -9,6 +9,8 @@ const feedJob: lib.StoredJobSettings = {
   owner: "news agent",
   maxRunMinutes: null,
   minCount: null,
+  failRateThreshold: 10,
+  failRateMinAttempts: 5,
   schedule: "0 * * * *",
   timeZone: "UTC",
   probe: { url: "https://example.com/feed.xml", feed: { newestWithinHours: 24, minItems: 5 } } as lib.Probe,

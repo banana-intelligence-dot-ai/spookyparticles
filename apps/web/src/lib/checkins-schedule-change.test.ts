@@ -26,7 +26,7 @@ let row: Record<string, unknown>;
 let updates: Record<string, unknown>[] = [];
 let inserted: Record<string, unknown>[] = [];
 const db = {
-  select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve([row]), { limit: async () => [row] }) }) }),
+  select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve([row]), { limit: async () => [row], groupBy: async () => [] }) }) }),
   insert: () => ({ values: (v: Record<string, unknown>) => { inserted.push(v); return { returning: async () => [{ ...base, ...v, id: "job-new" }] }; } }),
   update: () => ({ set: (v: Record<string, unknown>) => { updates.push(v); return { where: () => Object.assign(Promise.resolve(), { returning: async () => [{ ...row, ...v }] }) }; } }),
 };

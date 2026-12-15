@@ -22,6 +22,21 @@ it("accepts and clears number rules through the shared update API", async () => 
   await expect(updateJobFromBody(actor, "job-1", { milestone: 0 })).rejects.toThrow("milestone");
 });
 
+it("validates fail rate settings through create and update APIs", async () => {
+  await createJobFromBody(actor, { name: "Daily installs", periodMinutes: 1440, failRateThreshold: 25, failRateMinAttempts: 20 });
+  expect(m.createJob).toHaveBeenLastCalledWith(expect.objectContaining({ failRateThreshold: 25, failRateMinAttempts: 20 }));
+  await updateJobFromBody(actor, "job-1", { failRateThreshold: 15, failRateMinAttempts: 8 });
+  expect(m.updateJob).toHaveBeenLastCalledWith("user-1", "job-1", { failRateThreshold: 15, failRateMinAttempts: 8 }, "test");
+  for (const failRateThreshold of [0, 101, 10.5]) {
+    await expect(createJobFromBody(actor, { name: "Daily installs", periodMinutes: 1440, failRateThreshold })).rejects.toThrow("failRateThreshold");
+    await expect(updateJobFromBody(actor, "job-1", { failRateThreshold })).rejects.toThrow("failRateThreshold");
+  }
+  for (const failRateMinAttempts of [0, -1, 1.5]) {
+    await expect(createJobFromBody(actor, { name: "Daily installs", periodMinutes: 1440, failRateMinAttempts })).rejects.toThrow("failRateMinAttempts");
+    await expect(updateJobFromBody(actor, "job-1", { failRateMinAttempts })).rejects.toThrow("failRateMinAttempts");
+  }
+});
+
 it("trims factory on create and update and rejects bad names", async () => {
   await createJobFromBody(actor, { name: "Writer", periodMinutes: 60, factory: "  Editorial  ", metricName: " rank " });
   expect(m.createJob).toHaveBeenCalledWith(expect.objectContaining({ factory: "Editorial", metricName: "rank" }));

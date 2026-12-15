@@ -61,6 +61,8 @@ try {
 | `url` | `SPOOKY_PING_URL` | The job's ping link. |
 | `note` | none | A short note, up to 500 characters. Never put a secret here. |
 | `count` | none | A non-negative whole number of items processed. |
+| `ok` | none | Successful attempts, as a whole number from 0 to 100000. |
+| `failed` | none | Failed attempts, as a whole number from 0 to 100000. |
 | `timeoutMs` | `5000` | How long to wait for Spooky on each try. |
 | `retries` | `2` | Extra tries after a network or server error. |
 | `start` | `false` | For `withCheckin`. Also check in when the run starts. |

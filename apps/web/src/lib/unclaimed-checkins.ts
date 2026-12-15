@@ -38,6 +38,8 @@ type StoredUnclaimed = {
   createdAt: Date;
   expiresAt: Date;
   pingCount: number;
+  okTotal: number;
+  failedTotal: number;
   dayPings: number;
   dayStartedAt: Date | null;
   lastPingAt: Date | null;
@@ -64,6 +66,8 @@ function row(raw: Record<string, unknown>): StoredUnclaimed {
     createdAt: date(raw.created_at),
     expiresAt: date(raw.expires_at),
     pingCount: Number(raw.ping_count ?? 0),
+    okTotal: Number(raw.ok_total ?? 0),
+    failedTotal: Number(raw.failed_total ?? 0),
     dayPings: Number(raw.day_pings ?? 0),
     dayStartedAt: nullableDate(raw.day_started_at),
     lastPingAt: nullableDate(raw.last_ping_at),
@@ -117,10 +121,12 @@ export async function createUnclaimed(input: UnclaimedInput, now: Date): Promise
   return resultRows(inserted).length === 1 ? { token, claimCode, expiresAt } : "cap";
 }
 
-export function recordUnclaimedPingSql(token: string, kind: PingKind, now: Date): SQL {
+export function recordUnclaimedPingSql(token: string, kind: PingKind, now: Date, counts: { ok: number | null; failed: number | null } = { ok: null, failed: null }): SQL {
   return sql`with upd as (
       update unclaimed_checkins
       set ping_count = ping_count + 1,
+          ok_total = ok_total + ${counts.ok ?? 0},
+          failed_total = failed_total + ${counts.failed ?? 0},
           last_ping_at = ${ts(now)},
           last_ping_kind = ${kind},
           day_started_at = case when day_started_at is null or day_started_at <= ${ts(new Date(now.getTime() - 86_400_000))} then ${ts(now)} else day_started_at end,
@@ -147,10 +153,10 @@ export type UnclaimedPingResult =
   | { ok: false; reason: "rate_limited"; retryAfterSeconds: number }
   | { ok: false; reason: "unknown" };
 
-export async function recordUnclaimedPing(token: string, kind: PingKind, now: Date): Promise<UnclaimedPingResult> {
+export async function recordUnclaimedPing(token: string, kind: PingKind, now: Date, counts: { ok: number | null; failed: number | null } = { ok: null, failed: null }): Promise<UnclaimedPingResult> {
   if (!token || token.length > 200) return { ok: false, reason: "unknown" };
   const db = getDb();
-  const raw = resultRows(await db.execute(recordUnclaimedPingSql(token, kind, now)))[0];
+  const raw = resultRows(await db.execute(recordUnclaimedPingSql(token, kind, now, counts)))[0];
   if (!raw) return { ok: false, reason: "unknown" };
   const saved = row(raw);
   if (raw.accepted === true) {
@@ -175,6 +181,10 @@ export async function unclaimedStatusByToken(token: string, now: Date = new Date
     lastNote: null,
     nextDue: null,
     pausedUntil: null,
+    failRateBreached: false,
+    okCount24h: null,
+    failedCount24h: null,
+    failRate24h: null,
     claimed: false as const,
     pings: saved.pingCount,
     expiresAt: saved.expiresAt.toISOString(),
@@ -244,6 +254,7 @@ export async function claimUnclaimed(actor: Actor, code: string, now: Date) {
       userId: actor.userId, name: claimed.name, factory: null, metricName: null,
       periodMinutes: claimed.periodMinutes, graceMinutes: claimed.graceMinutes,
       project: null, owner: null, alertMode: "normal", maxRunMinutes: null, minCount: null,
+      failRateThreshold: 10, failRateMinAttempts: 5,
       mode: "total", cap: null, resetText: null, dailyThreshold: null, milestone: null,
       schedule: claimed.schedule, timeZone: claimed.timeZone, probe: null, actor: actor.label,
     }, { db: tx as never, token: claimed.token, createdAt: now, initial }).returning();

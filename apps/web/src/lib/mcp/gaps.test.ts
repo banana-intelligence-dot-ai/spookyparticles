@@ -299,6 +299,17 @@ it("create_job and update_job accept number rules", async () => {
   expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.anything(), ID, rules, expect.anything());
 });
 
+it("create_job and update_job accept fail rate settings", async () => {
+  const settings = { failRateThreshold: 25, failRateMinAttempts: 20 };
+  m.createJobFromBody.mockResolvedValue({ id: ID, name: "Installs", pingUrl: SECRET_LINK });
+  await call(["read", "write"], "create_job", { name: "Installs", periodMinutes: 1440, ...settings });
+  expect(m.createJobFromBody).toHaveBeenCalledWith(expect.anything(), { name: "Installs", periodMinutes: 1440, ...settings }, expect.anything());
+  m.updateJobFromBody.mockResolvedValue({ id: ID, name: "Installs", pingUrl: SECRET_LINK });
+  await call(["read", "write"], "update_job", { job_id: ID, ...settings });
+  expect(m.updateJobFromBody).toHaveBeenCalledWith(expect.anything(), ID, settings, expect.anything());
+  expect(toolsFor(actor(["read", "write"])).create_job.inputSchema).toMatchObject({ properties: { failRateThreshold: { minimum: 1, maximum: 100 }, failRateMinAttempts: { minimum: 1 } } });
+});
+
 it("create_job sends list rules through the real creation validator", async () => {
   const real = await vi.importActual<typeof import("@/lib/checkin-create")>("@/lib/checkin-create");
   m.createJobFromBody.mockImplementation(real.createJobFromBody);

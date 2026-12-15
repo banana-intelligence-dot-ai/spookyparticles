@@ -5,6 +5,8 @@ const original: StoredJobSettings = {
   owner: "email agent",
   maxRunMinutes: 30,
   minCount: 1,
+  failRateThreshold: 10,
+  failRateMinAttempts: 5,
   schedule: "35 7 * * 1-5",
   timeZone: "America/New_York",
   probe: { url: "https://example.com/outcome", expect: [{ path: "sentCount", op: "gte", value: 1 }] },

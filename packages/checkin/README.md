@@ -70,6 +70,8 @@ try {
 
 Pass `{ count: 12 }` with an ok check-in to report how many items ran. If the job has `minCount` and the count is too low, Spooky marks the run failed. A missing count leaves the result as ok.
 
+Pass `{ ok: 12, failed: 3 }` to add attempt counts to the rolling 24 hour fail rate. The default alert is over 10% failed after at least 5 attempts.
+
 From a shell, with no code at all:
 
 ```bash

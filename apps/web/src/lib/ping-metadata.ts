@@ -1,7 +1,7 @@
 import { cleanCount, cleanFactory, cleanMetricName, cleanModel, cleanShortString, cleanTokens, cleanValue, type PingMetadata } from "@/lib/checkins";
 
 export type IgnoredPingField = { field: string; reason: string };
-const accepted = new Set(["factory", "station", "status", "metric_name", "note", "count", "value", "metric_value", "model", "env", "input_tokens", "output_tokens", "run_id", "started_at", "finished_at", "estimated_usd", "trace_id"]);
+const accepted = new Set(["factory", "station", "status", "metric_name", "note", "count", "ok", "failed", "value", "metric_value", "model", "env", "input_tokens", "output_tokens", "run_id", "started_at", "finished_at", "estimated_usd", "trace_id"]);
 
 export function isKnownPingField(key: string): boolean {
   return accepted.has(key);
@@ -38,6 +38,8 @@ export function parsePingFields(query: URLSearchParams, body: Record<string, unk
     return null;
   };
   const count = pick("count", cleanCount, "non-negative integer required");
+  const okCount = pick("ok", (raw) => cleanCount(raw, 100_000), "whole number from 0 to 100000 required");
+  const failedCount = pick("failed", (raw) => cleanCount(raw, 100_000), "whole number from 0 to 100000 required");
   const value = pick("value", cleanValue, "finite number required") ?? pick("metric_value", cleanValue, "finite number required");
   const labels = {
     factory: pick("factory", cleanFactory, "factory must be 1 to 60 characters"),
@@ -58,5 +60,5 @@ export function parsePingFields(query: URLSearchParams, body: Record<string, unk
     metadata.startedAt = null;
     ignored.push({ field: "started_at", reason: "must be no later than finished_at" });
   }
-  return { count, value, metadata, labels, ignored };
+  return { count, okCount, failedCount, value, metadata, labels, ignored };
 }

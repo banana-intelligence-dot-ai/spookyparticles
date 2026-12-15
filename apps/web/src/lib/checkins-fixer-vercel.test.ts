@@ -24,7 +24,9 @@ const rows = [
   { ...base, id: "fixer-1", alertMode: "fixer_only" },
 ];
 const db = {
+  delete: () => ({ where: async () => undefined }),
   select: () => ({ from: (table: unknown) => ({ where: (predicate: SQL) => {
+    if (table === schema.checkinCountBuckets) return { groupBy: async () => [] };
     if (table !== schema.checkinJobs) throw new Error("unexpected table");
     const q = dialect.sqlToQuery(predicate);
     if (q.params.includes("user-1") && q.params.some((p) => p === "normal-1" || p === "fixer-1")) {

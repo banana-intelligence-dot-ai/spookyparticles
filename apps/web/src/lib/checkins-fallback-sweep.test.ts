@@ -35,7 +35,9 @@ let rows: ReturnType<typeof job>[];
 let alertInserts: number;
 let updates: { set: Record<string, unknown>; params: unknown[] }[];
 const db = {
+  delete: () => ({ where: async () => undefined }),
   select: () => ({ from: (table: unknown) => ({ where: (_cond: SQL) => {
+    if (table === schema.checkinCountBuckets) return { groupBy: async () => [] };
     if (table === schema.checkinJobs) return Object.assign(Promise.resolve(rows), { limit: async () => rows.slice(0, 1) });
     if (table === schema.alertChannels) return Promise.resolve([]);
     return Object.assign(Promise.resolve([]), { limit: async () => [{ email: "person@example.com" }], orderBy: () => ({ limit: async () => [] }) });

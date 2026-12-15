@@ -25,6 +25,12 @@ type Job = {
   alertMode: "normal" | "fixer_only" | "log_only";
   maxRunMinutes: number | null;
   minCount: number | null;
+  failRateThreshold: number;
+  failRateMinAttempts: number;
+  failRateBreached: boolean;
+  okCount24h: number | null;
+  failedCount24h: number | null;
+  failRate24h: number | null;
   probe: Probe | null;
   watched: boolean;
   evidenceState: "ok" | "not_readable" | "unavailable" | null;
@@ -193,7 +199,7 @@ export function AddJob({ kind = null, onDone, onClose }: { kind?: AddKind | null
           <CopyButton value={made.curl} label="Copy the check-in command" />
         </div>
         <p className="mt-3 text-[14px] text-fg-2">
-          Optional: <span className="font-mono text-fg">?status=start</span> at the beginning, <span className="font-mono text-fg">?status=fail</span> with a short note as the body when the job knows it failed.
+          Optional: <span className="font-mono text-fg">?status=start</span> at the beginning, <span className="font-mono text-fg">?status=fail</span> with a short note as the body when the job knows it failed, or <span className="font-mono text-fg">?ok=12&amp;failed=3</span> to report result counts.
         </p>
         <div className="mt-4">
           <button type="button" className={buttonStyles.secondary} onClick={() => onDone(null)}>Done</button>
@@ -257,9 +263,9 @@ export function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; o
     if (!r.ok) onNotice(r.error ?? "That did not work. Try again.");
     onChanged();
   };
-  const detail = j.status === "retired" ? "retired" : j.source === "vercel" && j.status === "paused" && !j.nextDueAt ? "not watched: schedule not understood" : j.status === "down" && j.lastPingKind === "fail" && j.missCount === 0 ? `run failed${j.lastNote ? `: ${j.lastNote}` : ""}` : j.status === "down" ? `${j.missCount} missed, last heard ${ago(j.lastPingAt, now)}` : j.status === "new" || j.status === "never_checked_in" ? "no check-in yet" : `last ${ago(j.lastPingAt, now)}${j.nextDueAt && j.status !== "paused" ? `, ${inWords(j.nextDueAt, now)}` : ""}`;
+  const detail = j.status === "retired" ? "retired" : j.source === "vercel" && j.status === "paused" && !j.nextDueAt ? "not watched: schedule not understood" : j.failRateBreached ? j.lastNote ?? "fail rate too high" : j.status === "down" && j.lastPingKind === "fail" && j.missCount === 0 ? `run failed${j.lastNote ? `: ${j.lastNote}` : ""}` : j.status === "down" ? `${j.missCount} missed, last heard ${ago(j.lastPingAt, now)}` : j.status === "new" || j.status === "never_checked_in" ? "no check-in yet" : `last ${ago(j.lastPingAt, now)}${j.nextDueAt && j.status !== "paused" ? `, ${inWords(j.nextDueAt, now)}` : ""}`;
   const pausedUntil = j.status === "paused" && j.pausedUntil && Date.parse(j.pausedUntil) > now ? `Paused until ${new Date(j.pausedUntil).toLocaleString(undefined, { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}` : null;
-  const statusWord = pausedUntil ?? j.watchNote ?? STATUS_WORD[j.status];
+  const statusWord = pausedUntil ?? j.watchNote ?? (j.failRateBreached ? "fail rate too high" : STATUS_WORD[j.status]);
   const statusDisplay = !pausedUntil && j.evidenceState === "not_readable" && j.watchNote ? <>{j.watchNote.split("Settings")[0]}<a href="/app/settings?vercel=open#vercel" className="text-fg underline decoration-line-3 underline-offset-4 hover:decoration-fg">Settings</a>{j.watchNote.split("Settings")[1]}</> : statusWord;
   return (
     <li id={`job-${j.id}`} className={`scroll-mt-24 border-b border-line-1 px-4 py-3 last:border-b-0 sm:px-6${j.status === "retired" ? " opacity-55" : ""}`}>
@@ -274,6 +280,11 @@ export function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; o
         {period(j.periodMinutes)}, grace {j.graceMinutes} min · {detail}
         {j.project ? <> · <span className="font-mono">{j.project}</span></> : null}
       </p>
+      {j.failRate24h !== null && j.okCount24h !== null && j.failedCount24h !== null ? (
+        <p className={`mt-0.5 pl-[19px] text-[12px] ${j.failRateBreached ? "text-red" : "text-fg-3"}`}>
+          {j.failRate24h}% failed, {j.failedCount24h} of {j.okCount24h + j.failedCount24h}, 24h
+        </p>
+      ) : null}
       {j.status === "never_checked_in" ? <p className="mt-1 pl-[19px] text-[14px] text-fg-2">No check-in since you added this, and its first run was due. Retire it if the job is gone.</p> : null}
       {j.source === "vercel" ? <><p className="mt-0.5 pl-[19px] text-[12px] text-fg-3">Vercel schedule · <span className="font-mono">{j.path} · {j.schedule}</span></p>{j.watched ? <p className="mt-0.5 pl-[19px] text-[12px] text-fg-3">Watched from Vercel&apos;s request history, no code change</p> : null}</> : null}
       {open ? (
@@ -316,6 +327,7 @@ function JobSettingsSummary({ job }: { job: Job }) {
     job.owner ? `Owner: ${job.owner}` : null,
     job.maxRunMinutes !== null ? `Longest run: ${job.maxRunMinutes} minutes` : null,
     job.minCount !== null ? `Fewest items per run: ${job.minCount}` : null,
+    `Fail rate alert: over ${job.failRateThreshold}% after ${job.failRateMinAttempts} runs in 24h`,
   ].filter((line): line is string => Boolean(line));
   if (!lines.length) return <p className="mb-3 text-[14px] text-fg-2">No extra settings.</p>;
   return <ul className="mb-3 space-y-1 text-[14px] text-fg-2">{lines.map((line) => <li key={line}>{line}</li>)}</ul>;

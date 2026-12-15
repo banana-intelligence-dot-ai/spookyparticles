@@ -21,7 +21,7 @@ const row = {
 };
 let saved: Record<string, unknown>[];
 const db = {
-  select: () => ({ from: (table: unknown) => ({ where: (predicate: SQL) => ({ limit: async () => {
+  select: () => ({ from: (table: unknown) => ({ where: (predicate: SQL) => ({ groupBy: async () => [], limit: async () => {
     const q = dialect.sqlToQuery(predicate);
     return table === schema.checkinJobs && matchesOwnerAndId(q) ? [row] : [];
   } }) }) }),

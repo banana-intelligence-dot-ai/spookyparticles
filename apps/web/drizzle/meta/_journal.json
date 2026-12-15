@@ -267,6 +267,13 @@
       "when": 1797362363052,
       "tag": "0037_unclaimed_checkins",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1797368858715,
+      "tag": "0038_numerous_vulture",
+      "breakpoints": true
     }
   ]
 }

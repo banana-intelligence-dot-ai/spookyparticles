@@ -26,7 +26,7 @@ let row: typeof base;
 let sets: Record<string, unknown>[];
 
 const db = {
-  select: () => ({ from: () => ({ where: () => ({ limit: async () => [row] }) }) }),
+  select: () => ({ from: () => ({ where: () => ({ limit: async () => [row], groupBy: async () => [] }) }) }),
   update: (table: unknown) => ({ set: (v: Record<string, unknown>) => ({ where: () => ({ returning: async () => { if (table === schema.checkinJobs) { sets.push(v); row = { ...row, ...v }; } return [row]; } }) }) }),
 };
 

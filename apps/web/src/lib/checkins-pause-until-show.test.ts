@@ -27,7 +27,7 @@ let rows: typeof stored[];
 beforeEach(() => {
   vi.clearAllMocks();
   rows = [];
-  vi.mocked(getDb).mockReturnValue({ select: () => ({ from: () => ({ where: () => ({ orderBy: async () => rows }) }) }) } as never);
+  vi.mocked(getDb).mockReturnValue({ select: () => ({ from: () => ({ where: () => ({ orderBy: async () => rows, groupBy: async () => [] }) }) }) } as never);
   requireActor.mockResolvedValue({ userId: "user-1", via: "api_key", scopes: ["read"], apiKeyId: "k1", label: "api_key:k1" });
 });
 

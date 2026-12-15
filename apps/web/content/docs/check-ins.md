@@ -36,6 +36,8 @@ printf 'Authorization: Bearer %s\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H
 | `owner` | The person responsible. Alerts include it. Up to 80 characters. |
 | `maxRunMinutes` | 1 to 10080. Catches a run that starts and never finishes. |
 | `minCount` | Catches a run that processed too few items. |
+| `failRateThreshold` | Failed percent the rolling 24 hour rate must exceed. Default 10. |
+| `failRateMinAttempts` | Counted runs required before fail rate alerts. Default 5. |
 
 ## Ping it
 
@@ -58,10 +60,14 @@ curl -fsS -m 10 --retry 3 -X POST --data "import step failed" "<pingUrl>?status=
 
 # the job ran and processed 12 items
 curl -fsS -m 10 --retry 3 "<pingUrl>?count=12"
+
+# 12 attempts passed and 3 failed
+curl -fsS -m 10 --retry 3 "<pingUrl>?ok=12&failed=3"
 ```
 
 - Send `?status=start` before the work, and set `maxRunMinutes`, to catch a run that never finishes.
 - Send `?count=N` with an ok ping, and set `minCount`, to flag a run that processed too few items. A missing count does not fail the run.
+- Counted pings alert when more than 10% fail over 24h, after at least 5 runs. Change the rule with `failRateThreshold` and `failRateMinAttempts`.
 
 The link also takes path endings, for tools that build the URL that way (resticprofile, backrest and Ofelia hooks, for example):
 

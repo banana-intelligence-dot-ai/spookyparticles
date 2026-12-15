@@ -59,6 +59,14 @@ export function JobSettingsFields({ value, onChange, manual, idPrefix, fixedProb
         Fewest items per run
         <input type="number" min={0} max={1_000_000_000} value={value.minCount} onChange={(e) => set("minCount", e.target.value)} className={INPUT} />
       </label>
+      <label className="flex flex-col gap-1.5 text-[14px] text-fg-2">
+        Fail rate limit, percent
+        <input type="number" min={1} max={100} required value={value.failRateThreshold} onChange={(e) => set("failRateThreshold", e.target.value)} className={INPUT} />
+      </label>
+      <label className="flex flex-col gap-1.5 text-[14px] text-fg-2">
+        Runs before fail rate alerts
+        <input type="number" min={1} max={1_000_000_000} required value={value.failRateMinAttempts} onChange={(e) => set("failRateMinAttempts", e.target.value)} className={INPUT} />
+      </label>
       {manual && fixedProbe ? (
         <div className="border-t border-line-1 pt-4 sm:col-span-2">
           <p className="text-[14px] font-medium text-fg">Check the result</p>

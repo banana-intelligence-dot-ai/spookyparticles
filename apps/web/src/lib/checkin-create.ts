@@ -43,6 +43,10 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
   if (body.maxRunMinutes != null && maxRunMinutes === null) throw new ApiError(400, "max_run_minutes", "maxRunMinutes: whole minutes, 1 to 10080");
   const minCount = body.minCount == null ? null : cleanCount(body.minCount);
   if (body.minCount != null && minCount === null) throw new ApiError(400, "min_count", "minCount: whole count, 0 to 1000000000");
+  const failRateThreshold = body.failRateThreshold === undefined ? 10 : cleanCount(body.failRateThreshold, 100);
+  if (failRateThreshold === null || failRateThreshold < 1) throw new ApiError(400, "fail_rate_threshold", "failRateThreshold: whole percent, 1 to 100");
+  const failRateMinAttempts = body.failRateMinAttempts === undefined ? 5 : cleanCount(body.failRateMinAttempts);
+  if (failRateMinAttempts === null || failRateMinAttempts < 1) throw new ApiError(400, "fail_rate_min_attempts", "failRateMinAttempts: whole count, at least 1");
   const mode = body.mode === undefined ? "total" : body.mode;
   const alertMode = alertModeInput(body.alertMode === undefined ? "normal" : body.alertMode);
   if (!alertMode) throw new ApiError(400, "alertMode", "alertMode: normal or fixer_only");
@@ -67,7 +71,7 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
       if (blocked) throw new Error(blocked);
     } catch (err) { throw new ApiError(err instanceof FallbackLimitError ? 422 : 400, "fallback", (err as Error).message); }
   }
-  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, mode, resetText, ...rules, schedule, timeZone, probe, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, onInserted: options.onInserted });
+  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, failRateThreshold, failRateMinAttempts, mode, resetText, ...rules, schedule, timeZone, probe, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, onInserted: options.onInserted });
   if (check) { const warnings = await recordFallbackCheck(actor, job.id, check); options.onWarnings?.(warnings); options.onCheck?.(check); }
   if (ref) await recordUsage({ event: "checkin_created", userId: actor.userId, arrival: { ref } });
   return job;

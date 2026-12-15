@@ -17,6 +17,7 @@ claims/claims.txt maps each public sentence to a phrase that must appear in this
 - The free test guard GitHub Action compares a pull request with the base branch and fails the check when the tests that judge it get weaker.
 - Spooky's show-check.mjs checks a published video for black stretches, silence and audio offset and reports through a fixer_only check-in. With a check-in link, a failed video reaches your coding agent.
 - A check-in can carry the job's number. A cap, a daily threshold or a milestone on that number can trigger an alert.
+- A check-in can record pass and failure counts. Spooky alerts when more than 10% fail over 24 hours after at least 5 attempts, and each job can change both settings.
 - Every request Spooky Particles sends carries the User-Agent SpookyParticles-Monitor/1.0 and the header X-Spooky-Monitor: 1, so you can leave it out of visit counts. Spooky checks sites its users ask it to watch.
 - Spooky's push check says whether a commit is live in production and, given expected text, whether the page shows it, through REST or MCP.
 - An agent claims a break with claim_break, so open_items shows who has it, and another agent can then leave that bug alone.

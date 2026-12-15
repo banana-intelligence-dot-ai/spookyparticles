@@ -5,6 +5,7 @@ const recordPing = vi.fn();
 vi.mock("@/lib/checkins", async (orig) => ({ ...(await orig<typeof import("@/lib/checkins")>()), recordPing: (...a: unknown[]) => recordPing(...a) }));
 
 import { GET, POST } from "./route";
+import { GET as SUFFIX_GET } from "./[suffix]/route";
 import { noteSignature } from "@/lib/checkins";
 
 const TOKEN = "tok_secret_123";
@@ -79,6 +80,34 @@ describe("check-in link when Spooky cannot save", () => {
     expect(recordPing.mock.lastCall?.[4]).toBeNull();
     expect((await (await post({ count: "4" })).json()).ignored).toEqual([]);
     expect(recordPing.mock.lastCall?.[4]).toBe(4);
+  });
+
+  it("records valid query and JSON fail rate counts and keeps invalid pings", async () => {
+    recordPing.mockResolvedValue({ ok: true, job: { name: "Writer", factory: null, metricName: null, status: "up", nextDueAt: null }, recovered: false });
+    const requests = [
+      new Request(`https://x.test/api/ping/${TOKEN}?ok=12&failed=3`),
+      new Request(`https://x.test/api/ping/${TOKEN}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ok: 12, failed: 3 }) }),
+    ];
+    for (const request of requests) {
+      const response = request.method === "POST" ? await POST(request, { params: Promise.resolve({ token: TOKEN }) }) : await GET(request, { params: Promise.resolve({ token: TOKEN }) });
+      expect(await response.json()).toMatchObject({ ok: true, ignored: [] });
+      expect(recordPing.mock.lastCall?.[8]).toEqual({ ok: 12, failed: 3 });
+    }
+
+    for (const body of [{ ok: -1, failed: 1.5 }, { ok: "text", failed: 100_001 }]) {
+      const response = await POST(new Request(`https://x.test/api/ping/${TOKEN}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) }), { params: Promise.resolve({ token: TOKEN }) });
+      expect(response.status).toBe(200);
+      expect((await response.json()).ignored.map((field: { field: string }) => field.field)).toEqual(["ok", "failed"]);
+      expect(recordPing.mock.lastCall).toHaveLength(8);
+    }
+  });
+
+  it("keeps counts on the fail path ending", async () => {
+    recordPing.mockResolvedValue({ ok: true, job: { name: "Writer", factory: null, metricName: null, status: "down", nextDueAt: null }, recovered: false });
+    const response = await SUFFIX_GET(new Request(`https://x.test/api/ping/${TOKEN}/fail?ok=2&failed=1`), { params: Promise.resolve({ token: TOKEN, suffix: "fail" }) });
+    expect(response.status).toBe(200);
+    expect(recordPing.mock.lastCall?.slice(0, 3)).toEqual([TOKEN, "fail", null]);
+    expect(recordPing.mock.lastCall?.[8]).toEqual({ ok: 2, failed: 1 });
   });
 
   it("reports bad and unknown fields without failing the ping", async () => {

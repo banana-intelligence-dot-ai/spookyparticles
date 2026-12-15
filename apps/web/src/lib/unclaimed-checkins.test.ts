@@ -137,7 +137,7 @@ it("unclaimed ping never imports or calls the alert path", async () => {
   } as never);
   const fetch = vi.fn();
   vi.stubGlobal("fetch", fetch);
-  const response = await handlePing(new Request("https://example.test/api/ping/same-token?status=fail"), "same-token");
+  const response = await handlePing(new Request("https://example.test/api/ping/same-token?status=fail&ok=1&failed=9"), "same-token");
   expect(response.status).toBe(200);
   expect(await response.json()).toMatchObject({ ok: true, claimed: false, pings: 3 });
   expect(mocks.deliverToPerson).not.toHaveBeenCalled();
@@ -146,6 +146,10 @@ it("unclaimed ping never imports or calls the alert path", async () => {
   expect(mocks.insertJobAlert).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
   expect(insert).not.toHaveBeenCalled();
+  const countSql = new PgDialect().sqlToQuery(recordUnclaimedPingSql("same-token", "fail", now, { ok: 1, failed: 9 }));
+  expect(countSql.sql).toContain("ok_total = ok_total +");
+  expect(countSql.sql).toContain("failed_total = failed_total +");
+  expect(countSql.params).toEqual(expect.arrayContaining([1, 9]));
   vi.unstubAllGlobals();
 });
 

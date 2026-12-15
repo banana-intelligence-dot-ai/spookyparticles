@@ -44,7 +44,9 @@ function sweepFilter(q: { sql: string; params: unknown[] }, nowMs: number) {
 
 let sweepNow = T0;
 const db = {
+  delete: () => ({ where: async () => undefined }),
   select: () => ({ from: (table: unknown) => ({ where: (cond: SQL) => {
+    if (table === schema.checkinCountBuckets) return { groupBy: async () => [] };
     if (table === schema.checkinJobs) {
       const q = dialect.sqlToQuery(cond);
       return Object.assign(Promise.resolve(sweepFilter(q, sweepNow)), { limit: async () => rows.slice(0, 1) });

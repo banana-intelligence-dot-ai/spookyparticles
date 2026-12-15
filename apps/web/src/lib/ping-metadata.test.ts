@@ -7,6 +7,25 @@ const bad = { value: "bad", model: "", input_tokens: -1, output_tokens: 1.5, run
 const fields = ["value", "model", "input_tokens", "output_tokens", "run_id", "started_at", "finished_at", "estimated_usd", "trace_id"] as const;
 
 describe("factory ping fields", () => {
+  it("parses fail rate counts from query and JSON and ignores each invalid value", () => {
+    for (const result of [
+      parsePingFields(new URLSearchParams("ok=12&failed=3")),
+      parsePingFields(new URLSearchParams(), { ok: 12, failed: 3 }),
+    ]) expect(result).toMatchObject({ okCount: 12, failedCount: 3, ignored: [] });
+
+    for (const badCounts of [
+      { ok: -1, failed: 1.5 },
+      { ok: "text", failed: 100_001 },
+    ]) {
+      for (const result of [
+        parsePingFields(new URLSearchParams(Object.entries(badCounts).map(([key, value]) => [key, String(value)]))),
+        parsePingFields(new URLSearchParams(), badCounts),
+      ]) {
+        expect(result).toMatchObject({ okCount: null, failedCount: null });
+        expect(result.ignored.map((field) => field.field)).toEqual(["ok", "failed"]);
+      }
+    }
+  });
   it("accepts computed costs and rounds stored amounts to six decimals", () => {
     expect(parsePingFields(new URLSearchParams(), { estimated_usd: 0.1 + 0.2 }).metadata.estimatedUsd).toBe(0.3);
     expect(parsePingFields(new URLSearchParams(), { estimated_usd: 2.0001 }).metadata.estimatedUsd).toBe(2.0001);

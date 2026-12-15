@@ -20,6 +20,7 @@ import { insertJobAlert } from "./alerts/job-alert";
 import type { Probe } from "./probes";
 import type { AlertMode } from "./checkin-alert-mode";
 import { markIncident, startFallback, type Fallback } from "./fallback";
+import { countBucketAt, failRateReason, failRateState, failRateTransition, FAIL_RATE_PRUNE_MS, FAIL_RATE_WINDOW_MS, type CountSummary } from "./checkin-fail-rate";
 
 export { jobIssue, type JobIssue } from "./checkin-issue";
 
@@ -67,6 +68,12 @@ export type JobView = {
   /** One GitHub Actions workflow Spooky starts when a window is missed past grace. Null: none. */
   fallback: Fallback | null;
   minCount: number | null;
+  failRateThreshold: number;
+  failRateMinAttempts: number;
+  failRateBreached: boolean;
+  okCount24h: number | null;
+  failedCount24h: number | null;
+  failRate24h: number | null;
   mode: "total" | "count";
   cap: number | null;
   resetText: string | null;
@@ -136,14 +143,15 @@ export function parseStatusFilter(raw: string | null): Set<JobStatus> | null {
 }
 
 /** What the job's own check-in link may read back: its state, never other jobs or the account. */
-export type JobStatusByLink = { name: string; owner: string | null; status: JobStatus; lastCheckIn: string | null; lastResult: string | null; lastNote: string | null; nextDue: string | null; pausedUntil: string | null };
+export type JobStatusByLink = { name: string; owner: string | null; status: JobStatus; lastCheckIn: string | null; lastResult: string | null; lastNote: string | null; nextDue: string | null; pausedUntil: string | null; failRateBreached: boolean; okCount24h: number | null; failedCount24h: number | null; failRate24h: number | null };
 
 export async function jobStatusByToken(token: string, nowMs = Date.now()): Promise<JobStatusByLink | null> {
   if (!token || token.length > 200) return null;
   const [j] = await getDb().select().from(schema.checkinJobs).where(eq(schema.checkinJobs.token, token)).limit(1);
   if (!j) return null;
-  const v = view(j, nowMs);
-  return { name: v.name, owner: v.owner, status: v.status, lastCheckIn: v.lastPingAt, lastResult: v.lastPingKind, lastNote: v.lastNote, nextDue: v.nextDueAt, pausedUntil: v.pausedUntil };
+  const counts = (await loadCountSummaries([j.id], nowMs)).get(j.id) ?? null;
+  const v = view(j, nowMs, counts);
+  return { name: v.name, owner: v.owner, status: v.status, lastCheckIn: v.lastPingAt, lastResult: v.lastPingKind, lastNote: v.lastNote, nextDue: v.nextDueAt, pausedUntil: v.pausedUntil, failRateBreached: v.failRateBreached, okCount24h: v.okCount24h, failedCount24h: v.failedCount24h, failRate24h: v.failRate24h };
 }
 
 export function sortJobViews<T extends { name: string; status: JobStatus }>(jobs: T[]): T[] {
@@ -162,7 +170,7 @@ export function probeNote(probe: Probe | null, periodMinutes: number): string | 
   return `${loadOnly ? "Page loads. " : ""}This page is checked about ${perDay} times a day. If it reads a database that sleeps when idle (Neon, Supabase), each check wakes it and can use up a free plan. Check it no more often than the jobs it watches, or have each job check in instead.`;
 }
 
-function view(j: typeof schema.checkinJobs.$inferSelect, nowMs = Date.now()): JobView {
+function view(j: typeof schema.checkinJobs.$inferSelect, nowMs = Date.now(), counts: CountSummary | null = null): JobView {
   const status = checkinStatus(j, nowMs);
   return {
     id: j.id,
@@ -175,6 +183,12 @@ function view(j: typeof schema.checkinJobs.$inferSelect, nowMs = Date.now()): Jo
     maxRunMinutes: j.maxRunMinutes,
     fallback: j.fallback ? { repo: j.fallback.repo, workflow: j.fallback.workflow, ref: j.fallback.ref, ...(j.fallback.inputs ? { inputs: j.fallback.inputs } : {}), ...(j.fallback.maxPerDay !== undefined ? { maxPerDay: j.fallback.maxPerDay } : {}) } : null,
     minCount: j.minCount,
+    failRateThreshold: j.failRateThreshold,
+    failRateMinAttempts: j.failRateMinAttempts,
+    failRateBreached: j.failRateBreached,
+    okCount24h: counts?.ok ?? null,
+    failedCount24h: counts?.failed ?? null,
+    failRate24h: counts?.rate ?? null,
     mode: j.valueMode,
     cap: j.valueCap,
     resetText: j.valueReset,
@@ -195,7 +209,7 @@ function view(j: typeof schema.checkinJobs.$inferSelect, nowMs = Date.now()): Jo
     status,
     lastPingAt: j.lastPingAt?.toISOString() ?? null,
     lastPingKind: j.lastPingKind,
-    lastNote: j.lastNote,
+    lastNote: j.failRateBreached ? j.failRateReason : j.lastNote,
     nextDueAt: j.nextDueAt?.toISOString() ?? null,
     pausedUntil: j.pausedUntil?.toISOString() ?? null,
     missCount: j.missCount,
@@ -308,18 +322,39 @@ export function dueState(dueMs: number, graceMinutes: number, nowMs: number): "o
   return nowMs <= dueMs ? "on_time" : nowMs < dueMs + graceMinutes * 60_000 ? "late" : "quiet";
 }
 
+async function loadCountSummaries(jobIds: string[], nowMs: number, db = getDb()): Promise<Map<string, CountSummary>> {
+  if (!jobIds.length) return new Map();
+  const query = db
+    .select({
+      jobId: schema.checkinCountBuckets.jobId,
+      ok: sql<number>`coalesce(sum(${schema.checkinCountBuckets.okTotal}), 0)`,
+      failed: sql<number>`coalesce(sum(${schema.checkinCountBuckets.failedTotal}), 0)`,
+    })
+    .from(schema.checkinCountBuckets)
+    .where(and(inArray(schema.checkinCountBuckets.jobId, jobIds), gte(schema.checkinCountBuckets.bucketAt, countBucketAt(nowMs - FAIL_RATE_WINDOW_MS)), lte(schema.checkinCountBuckets.bucketAt, new Date(nowMs))));
+  const rows = await query.groupBy(schema.checkinCountBuckets.jobId);
+  return new Map(rows.map((row) => {
+    const ok = Number(row.ok);
+    const failed = Number(row.failed);
+    const rate = ok + failed === 0 ? 0 : Math.round(failed / (ok + failed) * 1_000) / 10;
+    return [row.jobId, { ok, failed, rate }];
+  }));
+}
+
 export async function listJobs(userId: string): Promise<JobView[]> {
   const rows = await getDb().select().from(schema.checkinJobs).where(eq(schema.checkinJobs.userId, userId)).orderBy(asc(schema.checkinJobs.name));
   const nowMs = Date.now();
-  return sortJobViews(rows.map((row) => view(row, nowMs)));
+  const counts = await loadCountSummaries(rows.map((row) => row.id), nowMs);
+  return sortJobViews(rows.map((row) => view(row, nowMs, counts.get(row.id) ?? null)));
 }
 
 export async function getJob(userId: string, id: string): Promise<JobView | null> {
   const [j] = await getDb().select().from(schema.checkinJobs).where(and(eq(schema.checkinJobs.userId, userId), eq(schema.checkinJobs.id, id))).limit(1);
-  return j ? view(j) : null;
+  if (!j) return null;
+  return view(j, Date.now(), (await loadCountSummaries([j.id], Date.now())).get(j.id) ?? null);
 }
 
-export type CreateJobInput = { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; fallback?: Fallback | null; actor: string; externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void };
+export type CreateJobInput = { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; failRateThreshold?: number; failRateMinAttempts?: number; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; fallback?: Fallback | null; actor: string; externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void };
 
 type InitialJobState = Partial<Pick<typeof schema.checkinJobs.$inferInsert, "status" | "lastPingAt" | "lastPingKind" | "nextDueAt" | "missCount" | "updatedAt">>;
 
@@ -329,7 +364,7 @@ export function insertJobRow(input: CreateJobInput, options: { db?: Pick<Db, "in
   const createdAt = options.createdAt ?? new Date();
   return db
     .insert(schema.checkinJobs)
-    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token: options.token ?? randomToken(18), externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextRun(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC")!) : null, ...options.initial });
+    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token: options.token ?? randomToken(18), externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, failRateThreshold: input.failRateThreshold ?? 10, failRateMinAttempts: input.failRateMinAttempts ?? 5, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextRun(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC")!) : null, ...options.initial });
 }
 
 export async function createJob(input: CreateJobInput): Promise<JobView> {
@@ -365,7 +400,7 @@ function canonicalZone(zone: string | null | undefined): string {
   try { return new Intl.DateTimeFormat("en-US", { timeZone: zone ?? "UTC" }).resolvedOptions().timeZone; } catch { return zone ?? "UTC"; }
 }
 
-export async function updateJob(userId: string, id: string, patch: { name?: string; factory?: string | null; metricName?: string | null; periodMinutes?: number; graceMinutes?: number; project?: string | null; owner?: string | null; alertMode?: AlertMode; maxRunMinutes?: number | null; minCount?: number | null; mode?: "total" | "count"; cap?: number | null; resetText?: string | null; dailyThreshold?: number | null; milestone?: number | null; schedule?: string | null; timeZone?: string | null; probe?: Probe | null; fallback?: Fallback | null; paused?: boolean; pausedUntil?: Date | null; retired?: boolean }, actor: string): Promise<JobView | null> {
+export async function updateJob(userId: string, id: string, patch: { name?: string; factory?: string | null; metricName?: string | null; periodMinutes?: number; graceMinutes?: number; project?: string | null; owner?: string | null; alertMode?: AlertMode; maxRunMinutes?: number | null; minCount?: number | null; failRateThreshold?: number; failRateMinAttempts?: number; mode?: "total" | "count"; cap?: number | null; resetText?: string | null; dailyThreshold?: number | null; milestone?: number | null; schedule?: string | null; timeZone?: string | null; probe?: Probe | null; fallback?: Fallback | null; paused?: boolean; pausedUntil?: Date | null; retired?: boolean }, actor: string): Promise<JobView | null> {
   const db = getDb();
   const [cur] = await db.select().from(schema.checkinJobs).where(and(eq(schema.checkinJobs.userId, userId), eq(schema.checkinJobs.id, id))).limit(1);
   if (!cur) return null;
@@ -380,6 +415,8 @@ export async function updateJob(userId: string, id: string, patch: { name?: stri
   if (patch.alertMode !== undefined) set.alertMode = patch.alertMode === "normal" ? null : patch.alertMode;
   if (patch.maxRunMinutes !== undefined) set.maxRunMinutes = patch.maxRunMinutes;
   if (patch.minCount !== undefined) set.minCount = patch.minCount;
+  if (patch.failRateThreshold !== undefined) set.failRateThreshold = patch.failRateThreshold;
+  if (patch.failRateMinAttempts !== undefined) set.failRateMinAttempts = patch.failRateMinAttempts;
   if (patch.mode !== undefined) set.valueMode = patch.mode;
   if (patch.cap !== undefined) set.valueCap = patch.cap;
   if (patch.resetText !== undefined) set.valueReset = patch.resetText;
@@ -420,7 +457,7 @@ export async function updateJob(userId: string, id: string, patch: { name?: stri
   }
   const [j] = await db.update(schema.checkinJobs).set(set).where(and(eq(schema.checkinJobs.userId, userId), eq(schema.checkinJobs.id, id))).returning();
   await appendAudit({ actor, userId, action: "checkin.updated", target: `checkin:${id}`, before: { status: cur.status, alertMode: cur.alertMode ?? "normal", pausedUntil: cur.pausedUntil }, after: { ...patch } });
-  return view(j);
+  return view(j, Date.now(), (await loadCountSummaries([j.id], Date.now(), db)).get(j.id) ?? null);
 }
 
 /** The job pauses itself through its own link: sets paused_until only. No ping, no status change. Null for an unknown token. */
@@ -470,14 +507,15 @@ export type PingMetadata = {
 };
 
 export type PingLabels = { factory: string | null; metricName: string | null };
+export type PingCounts = { ok: number | null; failed: number | null };
 
-export async function recordPing(token: string, kind: PingKind, note: string | null, nowMs = Date.now(), count: number | null = null, value: number | null = null, metadata: PingMetadata = {}, labels: PingLabels = { factory: null, metricName: null }): Promise<PingResult> {
+export async function recordPing(token: string, kind: PingKind, note: string | null, nowMs = Date.now(), count: number | null = null, value: number | null = null, metadata: PingMetadata = {}, labels: PingLabels = { factory: null, metricName: null }, counts: PingCounts = { ok: null, failed: null }): Promise<PingResult> {
   const db = getDb();
   const [cur] = await db.select().from(schema.checkinJobs).where(eq(schema.checkinJobs.token, token)).limit(1);
   if (!cur) return { ok: false, reason: "unknown" };
   // Spooky runs a probe job itself (recordPingById); its link records nothing, so holding it cannot keep a broken check green.
   if (cur.probe) return { ok: false, reason: "probe" };
-  return recordPingForJob(cur, kind, note, nowMs, count, value, metadata, labels);
+  return recordPingForJob(cur, kind, note, nowMs, count, value, metadata, labels, counts);
 }
 
 export async function recordPingById(id: string, kind: PingKind, note: string | null, nowMs = Date.now()): Promise<PingResult> {
@@ -486,7 +524,7 @@ export async function recordPingById(id: string, kind: PingKind, note: string | 
   return recordPingForJob(cur, kind, note, nowMs, null, null);
 }
 
-async function recordPingForJob(cur: typeof schema.checkinJobs.$inferSelect, kind: PingKind, note: string | null, nowMs: number, count: number | null, value: number | null, metadata: PingMetadata = {}, labels: PingLabels = { factory: null, metricName: null }): Promise<PingResult> {
+async function recordPingForJob(cur: typeof schema.checkinJobs.$inferSelect, kind: PingKind, note: string | null, nowMs: number, count: number | null, value: number | null, metadata: PingMetadata = {}, labels: PingLabels = { factory: null, metricName: null }, counts: PingCounts = { ok: null, failed: null }): Promise<PingResult> {
   const db = getDb();
   if (cur.status === "paused") return { ok: false, reason: "paused" };
   for (const [field, value] of [["factory", labels.factory], ["metricName", labels.metricName]] as const) {
@@ -497,6 +535,22 @@ async function recordPingForJob(cur: typeof schema.checkinJobs.$inferSelect, kin
     if (labeled) await appendAudit({ actor: "ping", userId: cur.userId, action: "checkin.labeled", target: `checkin:${cur.id}`, before: { [field]: before }, after: { [field]: value } });
   }
   const now = new Date(nowMs);
+  if (counts.ok !== null || counts.failed !== null) {
+    await db.insert(schema.checkinCountBuckets).values({ jobId: cur.id, bucketAt: countBucketAt(nowMs), okTotal: counts.ok ?? 0, failedTotal: counts.failed ?? 0 }).onConflictDoUpdate({
+      target: [schema.checkinCountBuckets.jobId, schema.checkinCountBuckets.bucketAt],
+      set: {
+        okTotal: sql`${schema.checkinCountBuckets.okTotal} + excluded.ok_total`,
+        failedTotal: sql`${schema.checkinCountBuckets.failedTotal} + excluded.failed_total`,
+      },
+    });
+  }
+  const countSummary = counts.ok !== null || counts.failed !== null || cur.failRateBreached
+    ? (await loadCountSummaries([cur.id], nowMs, db)).get(cur.id) ?? null
+    : null;
+  const rateState = countSummary ? failRateState(countSummary.ok, countSummary.failed, cur.failRateThreshold, cur.failRateMinAttempts) : null;
+  const rateBreached = rateState?.breached ?? false;
+  const rateTransition = failRateTransition(cur.failRateBreached, rateBreached);
+  const rateReason = rateBreached && countSummary ? failRateReason(countSummary, cur.failRateThreshold) : null;
   const decision = classifyPing(kind, count, cur.minCount, note ? note.replace(/\s+/g, " ").trim() : null);
   kind = decision.kind;
   const cleanNote = decision.note?.slice(0, 200) ?? null;
@@ -506,20 +560,30 @@ async function recordPingForJob(cur: typeof schema.checkinJobs.$inferSelect, kin
   await db.insert(schema.checkinPings).values({ jobId: cur.id, kind, note: cleanNote, count, value, ...metadata, at: now });
   const wasDown = cur.status === "down" || cur.status === "late";
   const wasRetired = cur.status === "retired";
-  const nextStatus: JobStatus = kind === "fail" ? "down" : "up";
-  const [j] = await db
+  const nextStatus: JobStatus = kind === "fail" || rateBreached ? "down" : "up";
+  const jobUpdate = {
+    status: nextStatus,
+    lastPingAt: now,
+    lastPingKind: kind,
+    lastNote: cleanNote,
+    failRateBreached: rateBreached,
+    failRateBreachedAt: rateBreached ? cur.failRateBreachedAt ?? now : null,
+    failRateReason: rateReason,
+    nextDueAt: new Date(pingDueAt(kind, cur.periodMinutes, cur.maxRunMinutes, nowMs, cur.schedule, cur.timeZone ?? "UTC", cur.source)),
+    missCount: kind === "fail" ? cur.missCount : 0,
+    updatedAt: now,
+  };
+  const markingRateBreach = rateTransition === "breach";
+  let [j] = await db
     .update(schema.checkinJobs)
-    .set({
-      status: nextStatus,
-      lastPingAt: now,
-      lastPingKind: kind,
-      lastNote: cleanNote,
-      nextDueAt: new Date(pingDueAt(kind, cur.periodMinutes, cur.maxRunMinutes, nowMs, cur.schedule, cur.timeZone ?? "UTC", cur.source)),
-      missCount: kind === "fail" ? cur.missCount : 0,
-      updatedAt: now,
-    })
-    .where(eq(schema.checkinJobs.id, cur.id))
+    .set(jobUpdate)
+    .where(markingRateBreach ? and(eq(schema.checkinJobs.id, cur.id), eq(schema.checkinJobs.failRateBreached, false)) : eq(schema.checkinJobs.id, cur.id))
     .returning();
+  const claimedRateBreach = !markingRateBreach || Boolean(j);
+  if (!j && markingRateBreach) {
+    const { failRateBreached: _breached, failRateBreachedAt: _breachedAt, failRateReason: _reason, ...pingUpdate } = jobUpdate;
+    [j] = await db.update(schema.checkinJobs).set(pingUpdate).where(eq(schema.checkinJobs.id, cur.id)).returning();
+  }
   if (wasRetired) {
     await appendAudit({ actor: "system:checkins", userId: cur.userId, action: "checkin.revived", target: `checkin:${cur.id}`, before: { status: cur.status }, after: { status: nextStatus, kind } });
   }
@@ -554,12 +618,20 @@ async function recordPingForJob(cur: typeof schema.checkinJobs.$inferSelect, kin
       key: plan.key,
       firstEpisode,
     });
-  } else if (wasDown && cur.status === "down") {
+  } else if (rateTransition === "breach" && claimedRateBreach && rateReason) {
+    await notifyJob(j, "job_failed", {
+      subject: `${j.name}: fail rate too high`,
+      text: `${j.name} ${rateReason}.${j.project ? ` Project: ${j.project}.` : ""}${j.owner ? ` Owner: ${j.owner}.` : ""}`,
+      priority: "high",
+      key: `job_fail_rate:${j.id}:${(cur.failRateBreachedAt ?? now).toISOString().slice(0, 16)}`,
+      firstEpisode: cur.status !== "down",
+    });
+  } else if (wasDown && cur.status === "down" && rateTransition !== "breach" && !rateBreached) {
     // "Back" goes to the person only when they were told it broke. A break the agent heard alone
     // (or the GitHub fix job took) closes quietly: the row is kept so Today pairs it.
     // Told means any alert since the last good run: a collapsed repeat has no alert of its own.
     const lastOk = await lastOkPingMs(cur.id, nowMs);
-    const since = lastOk ?? (cur.lastPingAt?.getTime() ?? 0);
+    const since = cur.failRateBreached ? cur.failRateBreachedAt?.getTime() ?? 0 : lastOk ?? (cur.lastPingAt?.getTime() ?? 0);
     const told = await db
       .select({ id: schema.alerts.id })
       .from(schema.alerts)
@@ -569,12 +641,12 @@ async function recordPingForJob(cur: typeof schema.checkinJobs.$inferSelect, kin
     await notifyJob(j, "job_recovered", {
       silent: told.length === 0,
       subject: `${j.name}: back`,
-      text: failedFor !== null ? `${j.name} passed again at ${now.toUTCString()} after failing for ${ago(nowMs - failedFor)}.${j.owner ? ` Owner: ${j.owner}.` : ""}` : `${j.name} checked in again at ${now.toUTCString()} after ${cur.missCount} missed ${cur.missCount === 1 ? "check-in" : "check-ins"}.${j.owner ? ` Owner: ${j.owner}.` : ""}`,
+      text: cur.failRateBreached ? `${j.name}'s 24h fail rate is back within its ${j.failRateThreshold}% limit.${j.owner ? ` Owner: ${j.owner}.` : ""}` : failedFor !== null ? `${j.name} passed again at ${now.toUTCString()} after failing for ${ago(nowMs - failedFor)}.${j.owner ? ` Owner: ${j.owner}.` : ""}` : `${j.name} checked in again at ${now.toUTCString()} after ${cur.missCount} missed ${cur.missCount === 1 ? "check-in" : "check-ins"}.${j.owner ? ` Owner: ${j.owner}.` : ""}`,
       priority: "low",
       key: `job_recovered:${j.id}:${now.toISOString().slice(0, 16)}`,
     });
   }
-  return { ok: true, job: view(j), recovered: wasDown && kind !== "fail" };
+  return { ok: true, job: view(j, nowMs, countSummary), recovered: wasDown && kind !== "fail" && !rateBreached };
 }
 
 /** The last good run before `beforeMs`, or null when none is kept (pings are pruned after 30 days). */
@@ -627,12 +699,72 @@ export function shouldRealert(missCount: number, periodMinutes: number): boolean
   return Math.floor(now / 1440) > Math.floor(before / 1440);
 }
 
+/** Re-evaluate count windows even when no ping arrives, since old hourly buckets age out. */
+export async function reevaluateFailRates(nowMs = Date.now()): Promise<void> {
+  const db = getDb();
+  const now = new Date(nowMs);
+  await db.delete(schema.checkinCountBuckets).where(lt(schema.checkinCountBuckets.bucketAt, new Date(nowMs - FAIL_RATE_PRUNE_MS)));
+  const cutoff = countBucketAt(nowMs - FAIL_RATE_WINDOW_MS);
+  const jobs = await db.select().from(schema.checkinJobs).where(and(
+    inArray(schema.checkinJobs.status, ["up", "late", "down"]),
+    or(isNull(schema.checkinJobs.pausedUntil), lte(schema.checkinJobs.pausedUntil, now)),
+    or(sql`${schema.checkinJobs.id} in (select ${schema.checkinCountBuckets.jobId} from ${schema.checkinCountBuckets} where ${schema.checkinCountBuckets.bucketAt} >= ${cutoff} group by ${schema.checkinCountBuckets.jobId})`, eq(schema.checkinJobs.failRateBreached, true)),
+  ));
+  const summaries = await loadCountSummaries(jobs.map((job) => job.id), nowMs, db);
+  for (const job of jobs) {
+    const summary = summaries.get(job.id) ?? null;
+    const next = summary ? failRateState(summary.ok, summary.failed, job.failRateThreshold, job.failRateMinAttempts) : null;
+    const breached = next?.breached ?? false;
+    const reason = breached && summary ? failRateReason(summary, job.failRateThreshold) : null;
+    const transition = failRateTransition(job.failRateBreached, breached);
+    if (transition === null) {
+      if (breached && reason !== job.failRateReason) {
+        await db.update(schema.checkinJobs).set({ status: "down", failRateReason: reason, updatedAt: now }).where(eq(schema.checkinJobs.id, job.id));
+      }
+      continue;
+    }
+    if (transition === "breach" && reason) {
+      const [changed] = await db.update(schema.checkinJobs).set({ status: "down", failRateBreached: true, failRateBreachedAt: now, failRateReason: reason, updatedAt: now }).where(and(eq(schema.checkinJobs.id, job.id), eq(schema.checkinJobs.failRateBreached, false))).returning();
+      if (!changed) continue;
+      await notifyJob(changed, "job_failed", {
+        subject: `${changed.name}: fail rate too high`,
+        text: `${changed.name} ${reason}.${changed.project ? ` Project: ${changed.project}.` : ""}${changed.owner ? ` Owner: ${changed.owner}.` : ""}`,
+        priority: "high",
+        key: `job_fail_rate:${changed.id}:${now.toISOString().slice(0, 16)}`,
+        firstEpisode: job.status !== "down",
+      });
+      continue;
+    }
+    const due = job.nextDueAt?.getTime() ?? nowMs + 1;
+    const dueNow = dueState(due, job.graceMinutes, nowMs);
+    const status: StoredJobStatus = job.lastPingKind === "fail" || dueNow === "quiet" ? "down" : dueNow === "late" ? "late" : "up";
+    const [changed] = await db.update(schema.checkinJobs).set({ status, failRateBreached: false, failRateBreachedAt: null, failRateReason: null, updatedAt: now }).where(and(eq(schema.checkinJobs.id, job.id), eq(schema.checkinJobs.failRateBreached, true))).returning();
+    if (!changed) continue;
+    if (status === "down") continue;
+    const told = await db.select({ id: schema.alerts.id }).from(schema.alerts).where(and(
+      eq(schema.alerts.userId, job.userId),
+      eq(schema.alerts.kind, "job_failed"),
+      sql`${schema.alerts.payload}->>'jobId' = ${job.id}`,
+      isNotNull(schema.alerts.sentAt),
+      gte(schema.alerts.createdAt, job.failRateBreachedAt ?? new Date(0)),
+    )).limit(1);
+    await notifyJob(changed, "job_recovered", {
+      silent: told.length === 0,
+      subject: `${changed.name}: back`,
+      text: summary ? `${changed.name}'s 24h fail rate is ${summary.rate}%, back within its ${changed.failRateThreshold}% limit.${changed.owner ? ` Owner: ${changed.owner}.` : ""}` : `${changed.name} has no counted runs left in its 24h fail rate window.${changed.owner ? ` Owner: ${changed.owner}.` : ""}`,
+      priority: "low",
+      key: `job_recovered:${changed.id}:${now.toISOString().slice(0, 16)}`,
+    });
+  }
+}
+
 /**
  * Called by the watcher every few minutes. A job past its due time but inside the grace is
  * "late" (no alert). Past the grace it is "down": one alert, then repeats on the back-off in
  * shouldRealert until it recovers. Jobs that never checked in stay "new" and never alert.
  */
 export async function sweepQuietJobs(nowMs = Date.now(), onlyJobIds?: string[], skipJobIds?: ReadonlySet<string>): Promise<{ late: number; down: number }> {
+  if (!onlyJobIds) await reevaluateFailRates(nowMs);
   const db = getDb();
   const now = new Date(nowMs);
   const candidates = await db

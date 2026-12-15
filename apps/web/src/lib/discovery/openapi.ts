@@ -29,6 +29,9 @@ type JsonSchema = {
   description?: string;
   enum?: readonly (string | number | boolean)[];
   format?: string;
+  minimum?: number;
+  maximum?: number;
+  default?: number;
   properties?: Readonly<Record<string, JsonSchema>>;
   required?: readonly string[];
   items?: JsonSchema;
@@ -224,7 +227,7 @@ export const PUBLIC_API_REGISTRY = {
   },
   "/api/v1/catches": { get: operation("List problems caught by Spooky.") },
   "/api/v1/checkins": {
-    get: operation("List watched jobs, including alertMode (normal, fixer_only or log_only).", [query("status", { type: "string", description: "Comma-separated job statuses or issues." })]),
+    get: operation("List watched jobs, including failRateThreshold, failRateMinAttempts, and rolling okCount24h, failedCount24h and failRate24h fields. Count fields are null when no counted pings are in the window.", [query("status", { type: "string", description: "Comma-separated job statuses or issues." })]),
     post: bodyOperation("Create a watched job.", jsonBody({
       name: string,
       periodMinutes: integer,
@@ -241,6 +244,8 @@ export const PUBLIC_API_REGISTRY = {
       maxRunMinutes: integer,
       fallback: { type: "object", description: FALLBACK_DESCRIPTION },
       minCount: integer,
+      failRateThreshold: { type: "integer", minimum: 1, maximum: 100, default: 10, description: "Alert when the rolling 24h failed percentage is strictly over this limit." },
+      failRateMinAttempts: { type: "integer", minimum: 1, default: 5, description: "Minimum counted attempts in the rolling 24h window before fail rate alerts." },
       mode: { type: "string", enum: ["total", "count"] },
       resetText: string,
       cap: number,
@@ -258,7 +263,7 @@ export const PUBLIC_API_REGISTRY = {
     client: string,
   }, ["name"], [["periodMinutes"], ["schedule"]]), 201) },
   "/api/v1/checkins/{id}": {
-    get: operation("Read a watched job, including alertMode (normal, fixer_only or log_only)."),
+    get: operation("Read a watched job, including failRateThreshold, failRateMinAttempts, okCount24h, failedCount24h and failRate24h."),
     patch: bodyOperation("Update a watched job.", jsonBody({
       name: string,
       periodMinutes: integer,
@@ -274,6 +279,8 @@ export const PUBLIC_API_REGISTRY = {
       maxRunMinutes: integer,
       fallback: { type: "object", description: FALLBACK_DESCRIPTION },
       minCount: integer,
+      failRateThreshold: { type: "integer", minimum: 1, maximum: 100, description: "Alert when the rolling 24h failed percentage is strictly over this limit." },
+      failRateMinAttempts: { type: "integer", minimum: 1, description: "Minimum counted attempts in the rolling 24h window before fail rate alerts." },
       mode: { type: "string", enum: ["total", "count"] },
       resetText: string,
       cap: number,

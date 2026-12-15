@@ -80,6 +80,16 @@ export async function updateJobFromBody(actor: Actor, id: string, body: Record<s
     if (body.minCount !== null && count === null) throw new ApiError(400, "min_count", "minCount: whole count, 0 to 1000000000");
     patch.minCount = count;
   }
+  if (body.failRateThreshold !== undefined) {
+    const threshold = cleanCount(body.failRateThreshold, 100);
+    if (threshold === null || threshold < 1) throw new ApiError(400, "fail_rate_threshold", "failRateThreshold: whole percent, 1 to 100");
+    patch.failRateThreshold = threshold;
+  }
+  if (body.failRateMinAttempts !== undefined) {
+    const attempts = cleanCount(body.failRateMinAttempts);
+    if (attempts === null || attempts < 1) throw new ApiError(400, "fail_rate_min_attempts", "failRateMinAttempts: whole count, at least 1");
+    patch.failRateMinAttempts = attempts;
+  }
   if (body.mode !== undefined) {
     if (body.mode !== "total" && body.mode !== "count") throw new ApiError(400, "mode", "mode: total or count");
     patch.mode = body.mode;

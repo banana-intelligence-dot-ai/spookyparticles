@@ -15,6 +15,10 @@ export type CheckinOptions = {
   note?: string;
   /** Number of items this run processed. Only non-negative integers are sent. */
   count?: number;
+  /** Successful attempts in this run. Only whole numbers from 0 to 100000 are sent. */
+  ok?: number;
+  /** Failed attempts in this run. Only whole numbers from 0 to 100000 are sent. */
+  failed?: number;
   /** How long to wait for Spooky on each try. Default 5000. */
   timeoutMs?: number;
   /** Extra tries after a network error or a server error. Default 2. */
@@ -82,6 +86,8 @@ export async function checkin(status: CheckinStatus = "ok", options: CheckinOpti
   const url = pingUrl(options.url ?? envUrl(), status);
   if (!url) return false;
   if (Number.isSafeInteger(options.count) && options.count! >= 0) url.searchParams.set("count", String(options.count));
+  if (Number.isSafeInteger(options.ok) && options.ok! >= 0 && options.ok! <= 100_000) url.searchParams.set("ok", String(options.ok));
+  if (Number.isSafeInteger(options.failed) && options.failed! >= 0 && options.failed! <= 100_000) url.searchParams.set("failed", String(options.failed));
   const send = options.fetch ?? globalThis.fetch;
   const tries = 1 + Math.max(0, Math.floor(options.retries ?? 2));
   const body = options.note ? options.note.slice(0, NOTE_MAX) : "";

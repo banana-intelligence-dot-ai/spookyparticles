@@ -28,7 +28,7 @@ const makeRow = (fallback: Fb) => ({
   nextDueAt: new Date(T0 + 3_600_000), missCount: 0, createdAt: new Date(T0), updatedAt: new Date(T0), pausedUntil: null, fallback,
 });
 const db = {
-  select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve([row]), { limit: async () => [row] }) }) }),
+  select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve([row]), { limit: async () => [row], groupBy: async () => [] }) }) }),
   update: () => ({ set: (v: Record<string, unknown>) => ({ where: () => ({ returning: async () => { row = { ...row, ...v }; return [row]; } }) }) }),
   insert: () => ({ values: (v: Record<string, unknown>) => { inserted = v; row = { ...makeRow(null), ...v }; return { returning: async () => [row], onConflictDoNothing: () => ({ returning: async () => [row] }) }; } }),
 };

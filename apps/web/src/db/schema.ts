@@ -13,6 +13,7 @@
  */
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   date,
@@ -661,6 +662,11 @@ export const checkinJobs = pgTable(
     alertMode: text("alert_mode").$type<"normal" | "fixer_only" | "log_only">(),
     maxRunMinutes: integer("max_run_minutes"),
     minCount: integer("min_count"),
+    failRateThreshold: integer("fail_rate_threshold").notNull().default(10),
+    failRateMinAttempts: integer("fail_rate_min_attempts").notNull().default(5),
+    failRateBreached: boolean("fail_rate_breached").notNull().default(false),
+    failRateBreachedAt: timestamp("fail_rate_breached_at", { withTimezone: true }),
+    failRateReason: text("fail_rate_reason"),
     valueMode: text("value_mode").$type<"total" | "count">().notNull().default("total"),
     valueCap: doublePrecision("value_cap"),
     valueReset: text("value_reset"),
@@ -717,6 +723,8 @@ export const unclaimedCheckins = pgTable(
     createdAt: now("created_at"),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     pingCount: integer("ping_count").notNull().default(0),
+    okTotal: integer("ok_total").notNull().default(0),
+    failedTotal: integer("failed_total").notNull().default(0),
     dayPings: integer("day_pings").notNull().default(0),
     dayStartedAt: timestamp("day_started_at", { withTimezone: true }),
     lastPingAt: timestamp("last_ping_at", { withTimezone: true }),
@@ -731,6 +739,18 @@ export const unclaimedCheckins = pgTable(
     index("unclaimed_checkins_expires_idx").on(t.expiresAt),
     index("unclaimed_checkins_created_idx").on(t.createdAt),
   ],
+);
+
+/** Hourly pass and failure counts used for each check-in's rolling 24 hour fail rate. */
+export const checkinCountBuckets = pgTable(
+  "checkin_count_buckets",
+  {
+    jobId: uuid("job_id").notNull().references(() => checkinJobs.id, { onDelete: "cascade" }),
+    bucketAt: timestamp("bucket_at", { withTimezone: true }).notNull(),
+    okTotal: bigint("ok_total", { mode: "number" }).notNull().default(0),
+    failedTotal: bigint("failed_total", { mode: "number" }).notNull().default(0),
+  },
+  (t) => [uniqueIndex("checkin_count_buckets_job_hour_uq").on(t.jobId, t.bucketAt), index("checkin_count_buckets_bucket_idx").on(t.bucketAt)],
 );
 
 /** One row per fallback dispatch attempt. The unique (job, window) index is the once-per-window guard. */

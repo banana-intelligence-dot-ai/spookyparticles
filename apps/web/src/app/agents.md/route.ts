@@ -76,6 +76,8 @@ Every API answer is live and needs the person's Spooky key, except these keyless
 
 A check-in can send \`?value=123\` or POST JSON \`{"value":123}\`. Create or update a job with optional \`mode\` (\`total\` by default, or \`count\`), \`cap\`, \`resetText\`, \`dailyThreshold\`, and \`milestone\`. A cap warns at 80% and pages at 100%. The daily threshold alerts once per UTC day; a milestone alerts at each multiple. In \`total\` mode the latest value wins. In \`count\` mode values add up during the UTC day.
 
+\`curl "$SPOOKY_PING_URL?ok=12&failed=3"\` records pass and failure counts. It alerts when more than 10% fail over 24h, after at least 5 runs; change this with \`failRateThreshold\` and \`failRateMinAttempts\`.
+
 Report an agent station run: create a check-in, then ping its link with \`factory\` and \`metric_name\`. The first ping carrying each valid label sets it on that job. No PATCH or write key is needed. Later pings cannot change a label; \`station\` is compared with the check-in's name and never renames it. The JSON fields also work as query parameters.
 
 \`\`\`bash

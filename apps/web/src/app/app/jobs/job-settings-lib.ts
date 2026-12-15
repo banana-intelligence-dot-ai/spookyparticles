@@ -18,6 +18,8 @@ export type JobSettingsValue = {
   /** Kept as stored: this form edits the three fields only, so inputs set through the API survive a save. */
   fallbackInputs?: Record<string, string>;
   minCount: string;
+  failRateThreshold: string;
+  failRateMinAttempts: string;
   schedule: string;
   timeZone: string;
   probeUrl: string;
@@ -30,6 +32,8 @@ export type StoredJobSettings = {
   maxRunMinutes: number | null;
   fallback?: FallbackSetting | null;
   minCount: number | null;
+  failRateThreshold: number;
+  failRateMinAttempts: number;
   schedule: string | null;
   timeZone: string | null;
   probe: Probe | null;
@@ -41,6 +45,8 @@ export type JobSettingsPatch = Partial<{
   maxRunMinutes: number | null;
   fallback: FallbackSetting | null;
   minCount: number | null;
+  failRateThreshold: number;
+  failRateMinAttempts: number;
   schedule: string | null;
   timeZone: string | null;
   probe: Probe | null;
@@ -55,6 +61,8 @@ export function emptyJobSettings(timeZone = ""): JobSettingsValue {
     fallbackWorkflow: "",
     fallbackRef: "",
     minCount: "",
+    failRateThreshold: "10",
+    failRateMinAttempts: "5",
     schedule: "",
     timeZone,
     probeUrl: "",
@@ -72,6 +80,8 @@ export function settingsFromJob(job: StoredJobSettings): JobSettingsValue {
     fallbackRef: job.fallback?.ref ?? "",
     fallbackInputs: job.fallback?.inputs,
     minCount: job.minCount?.toString() ?? "",
+    failRateThreshold: job.failRateThreshold.toString(),
+    failRateMinAttempts: job.failRateMinAttempts.toString(),
     schedule: job.schedule ?? "",
     timeZone: job.timeZone ?? "",
     probeUrl: job.probe?.url ?? "",
@@ -127,6 +137,8 @@ export function buildSettingsInput(value: JobSettingsValue): JobSettingsPatch {
   if (value.owner.trim()) input.owner = value.owner.trim();
   if (value.maxRunMinutes !== "") input.maxRunMinutes = Number(value.maxRunMinutes);
   if (value.minCount !== "") input.minCount = Number(value.minCount);
+  if (value.failRateThreshold !== "10") input.failRateThreshold = Number(value.failRateThreshold);
+  if (value.failRateMinAttempts !== "5") input.failRateMinAttempts = Number(value.failRateMinAttempts);
   const fallback = fallbackFrom(value);
   if (fallback) input.fallback = fallback;
   if (value.schedule.trim()) {
@@ -148,9 +160,13 @@ export function buildSettingsPatch(original: StoredJobSettings, value: JobSettin
   const owner = value.owner.trim() || null;
   const maxRunMinutes = value.maxRunMinutes === "" ? null : Number(value.maxRunMinutes);
   const minCount = value.minCount === "" ? null : Number(value.minCount);
+  const failRateThreshold = Number(value.failRateThreshold);
+  const failRateMinAttempts = Number(value.failRateMinAttempts);
   if (owner !== original.owner) patch.owner = owner;
   if (maxRunMinutes !== original.maxRunMinutes) patch.maxRunMinutes = maxRunMinutes;
   if (minCount !== original.minCount) patch.minCount = minCount;
+  if (failRateThreshold !== original.failRateThreshold) patch.failRateThreshold = failRateThreshold;
+  if (failRateMinAttempts !== original.failRateMinAttempts) patch.failRateMinAttempts = failRateMinAttempts;
   const fallback = fallbackFrom(value);
   if (JSON.stringify(fallback) !== JSON.stringify(original.fallback ?? null)) patch.fallback = fallback;
   if (!manual) return patch;

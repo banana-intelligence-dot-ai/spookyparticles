@@ -16,8 +16,39 @@ import { pingUnavailable } from "@/lib/ping-unavailable";
 import { recordUnclaimedPing, unclaimedDisabled } from "@/lib/unclaimed-checkins";
 
 const KINDS = new Set<string>(["ok", "start", "fail"]);
+const MAX_BODY_BYTES = 4 * 1024;
 /** The answer on any ending of a probe job's link (ping, /fail, /<code>, /pause, /stats): Spooky runs that check itself. */
 export const PROBE_REFUSAL = JSON.stringify({ ok: false, reason: "spooky_runs_this_check", message: "Spooky runs this check itself; it takes no check-ins." });
+
+/** Reads at most 4 KB of the body, then stops reading. `truncated` says the body was longer. */
+async function readPingBody(req: Request): Promise<{ text: string; truncated: boolean }> {
+  if (!req.body) return { text: "", truncated: false };
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let length = 0;
+  let truncated = false;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    const room = MAX_BODY_BYTES - length;
+    if (value.byteLength > room) {
+      if (room > 0) chunks.push(value.subarray(0, room));
+      length = MAX_BODY_BYTES;
+      truncated = true;
+      await reader.cancel();
+      break;
+    }
+    chunks.push(value);
+    length += value.byteLength;
+  }
+  const body = new Uint8Array(length);
+  let offset = 0;
+  for (const chunk of chunks) {
+    body.set(chunk, offset);
+    offset += chunk.byteLength;
+  }
+  return { text: new TextDecoder().decode(body), truncated };
+}
 
 /** Pure: what a healthchecks-style ending means. Null for an ending we do not know. */
 export function pingSuffixKind(suffix: string): { kind: PingKind; note: string | null } | null {
@@ -39,21 +70,25 @@ export async function handlePing(req: Request, token: string, forced: { kind: Pi
   let bodyError: string | null = null;
   let rawBody = "";
   if (req.method === "POST") {
-    let body = "";
     try {
-      body = (await req.text()).trim();
-      rawBody = body;
-      if (body && req.headers.get("content-type")?.includes("application/json")) {
-        const json = JSON.parse(body) as unknown;
-        if (json && typeof json === "object" && !Array.isArray(json)) parsedBody = json as Record<string, unknown>;
-        else bodyError = "JSON object required";
-      } else if (!note && body) note = body.slice(0, 2_000);
+      const read = await readPingBody(req);
+      const body = read.text.trim();
+      const isJson = req.headers.get("content-type")?.includes("application/json") ?? false;
+      if (read.truncated && isJson) bodyError = "body over 4 KB";
+      else {
+        rawBody = body;
+        if (body && isJson) {
+          const json = JSON.parse(body) as unknown;
+          if (json && typeof json === "object" && !Array.isArray(json)) parsedBody = json as Record<string, unknown>;
+          else bodyError = "JSON object required";
+        } else if (!note && body) note = body.slice(0, 2_000);
+      }
     } catch { bodyError = "invalid JSON"; }
   }
   const statusRaw = url.searchParams.get("status") ?? parsedBody.status ?? "ok";
   const status = typeof statusRaw === "string" ? statusRaw.toLowerCase() : "";
   const kind: PingKind = forced?.kind ?? (KINDS.has(status) ? status as PingKind : "ok");
-  const { count, value, metadata, labels, ignored } = parsePingFields(url.searchParams, parsedBody);
+  const { count, okCount, failedCount, value, metadata, labels, ignored } = parsePingFields(url.searchParams, parsedBody);
   if (!note && rawBody && req.headers.get("content-type")?.includes("application/json")) {
     if (Object.keys(parsedBody).some(isKnownPingField)) {
       if (typeof parsedBody.note === "string") note = parsedBody.note.slice(0, 2_000);
@@ -67,9 +102,11 @@ export async function handlePing(req: Request, token: string, forced: { kind: Pi
   const headers = { "content-type": "application/json", "cache-control": "no-store" };
   let r: Awaited<ReturnType<typeof recordPing>>;
   try {
-    r = await recordPing(token, kind, note, Date.now(), count, value, metadata, labels);
+    r = okCount === null && failedCount === null
+      ? await recordPing(token, kind, note, Date.now(), count, value, metadata, labels)
+      : await recordPing(token, kind, note, Date.now(), count, value, metadata, labels, { ok: okCount, failed: failedCount });
     if (!r.ok && r.reason === "unknown" && !unclaimedDisabled()) {
-      const unclaimed = await recordUnclaimedPing(token, kind, new Date());
+      const unclaimed = await recordUnclaimedPing(token, kind, new Date(), { ok: okCount, failed: failedCount });
       if (unclaimed.ok) {
         const notKept = [...ignored];
         const add = (field: string) => notKept.push({ field, reason: "not kept for an unclaimed link" });

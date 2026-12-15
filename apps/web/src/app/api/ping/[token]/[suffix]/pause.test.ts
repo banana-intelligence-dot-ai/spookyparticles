@@ -20,7 +20,7 @@ let sets: Record<string, unknown>[];
 let inserts: unknown[];
 
 const db = {
-  select: () => ({ from: () => ({ where: () => ({ limit: async () => (row ? [row] : []) }) }) }),
+  select: () => ({ from: () => ({ where: () => ({ limit: async () => (row ? [row] : []), groupBy: async () => [] }) }) }),
   insert: (table: unknown) => ({ values: (v: unknown) => { inserts.push({ table, v }); return { returning: async () => [] }; } }),
   update: (table: unknown) => ({ set: (v: Record<string, unknown>) => ({ where: () => ({ returning: async () => {
     if (table !== schema.checkinJobs || !row) return [];

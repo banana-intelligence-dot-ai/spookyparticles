@@ -90,6 +90,17 @@ test("sends a non-negative integer count only", async () => {
   assert.deepEqual(f.calls.map((c) => c.count), ["0", "12", null, null]);
 });
 
+test("sends pass and failure counts only inside the per-ping cap", async () => {
+  const urls: URL[] = [];
+  const fetch = (async (input: URL | string) => { urls.push(new URL(String(input))); return okAnswer(); }) as typeof globalThis.fetch;
+  await checkin("ok", { url: URL_, fetch, ok: 12, failed: 3 });
+  await checkin("ok", { url: URL_, fetch, ok: -1, failed: 100_001 });
+  assert.equal(urls[0]!.searchParams.get("ok"), "12");
+  assert.equal(urls[0]!.searchParams.get("failed"), "3");
+  assert.equal(urls[1]!.searchParams.has("ok"), false);
+  assert.equal(urls[1]!.searchParams.has("failed"), false);
+});
+
 test("a visit that is not from Vercel's scheduler does not count, unless only is all", async () => {
   const f = fakeFetch([okAnswer()]);
   const browser = new Request("https://app.example.com/api/cron/nightly", { headers: { "user-agent": "Mozilla/5.0" } });
