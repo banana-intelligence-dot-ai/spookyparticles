@@ -60,12 +60,12 @@ describe("inbox text with claims and evidence", () => {
 });
 
 describe("header chip claims", () => {
-  it("lists both visible strings, and the chip renders exactly them", () => {
-    expect(LOOP_CHIP_CLAIMS.map((c) => c.text)).toEqual(["{n} loops closed", "{n} closed"]);
-    const feed = { fixed: 22, loopClosed: 22, medianMinutes: 20, since: "2026-11-10T00:00:00.000Z", fixes: [], more: false, checkedAt: "2026-12-09T12:00:00.000Z" };
+  it("sources the visible count and the accessible closed-loop label", () => {
+    expect(LOOP_CHIP_CLAIMS.map((c) => c.text)).toEqual(["{n} fixed", "{n} loops closed"]);
+    const feed = { fixed: 245, loopClosed: 22, medianMinutes: 20, since: "2026-11-10T00:00:00.000Z", fixes: [], more: false, checkedAt: "2026-12-09T12:00:00.000Z" };
     const html = renderToStaticMarkup(createElement(LiveCountView, { feed }));
-    const visible = /data-loop-chip="true">(\d+)<span class="max-\[400px\]:hidden"> loops<\/span> closed</.exec(html);
-    expect(visible?.[1]).toBe("22");
-    expect(html).toContain("22 loops closed since");
+    expect(html.replace(/<[^>]+>/g, "")).toBe("22 fixed");
+    expect(html).toContain('aria-label="22 loops closed since Nov 10');
+    expect(html).toContain('class="pair-glyph"');
   });
 });

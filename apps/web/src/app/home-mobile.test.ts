@@ -17,6 +17,6 @@ describe("homepage first screen on phones", () => {
   });
 
   it("keeps the top bar's way in at every width and drops only the count below 360 px", () => {
-    expect(page).toMatch(/<div className="max-\[359px\]:hidden max-\[400px\]:\[&_\.pair-glyph\]:hidden">\s*<LiveCount initial=\{initial\} \/>\s*<\/div>\s*\}\s*action=\{<NavSignIn/);
+    expect(page).toMatch(/<div className="max-\[359px\]:hidden">\s*<LiveCount initial=\{initial\} \/>\s*<\/div>\s*\}\s*action=\{<NavSignIn/);
   });
 });

@@ -66,7 +66,7 @@ const feedOf = (fixes: PublicFix[], loopClosed?: number): Feed => ({
 });
 
 const state = (feed: Feed | null, all: PublicFix[]) => ({ feed, all, complete: true, updating: false, loading: false, failed: false });
-const headerNumber = (html: string) => /data-loop-chip="true">(\d+)<span/.exec(html)?.[1];
+const headerNumber = (html: string) => /data-loop-chip="true">(\d+) fixed<\/span>/.exec(html)?.[1];
 const stripNumber = (html: string) => /tabular-nums">(\d+)<\/span> loops closed/.exec(html)?.[1];
 
 describe("closed-loop rows", () => {
@@ -155,6 +155,18 @@ describe("the strip leads with the closed loop", () => {
   const many = Array.from({ length: 8 }, (_, i) => row(i + 1, "both"));
   const other = [row(20, "agent"), row(21, "neither")];
   const all = mergeFixes(many, other);
+
+  it("names the chart and describes the feed without repeating their text", () => {
+    const feed = feedOf(all, 8);
+    const html = renderToStaticMarkup(createElement(LiveFixesView, state(feed, all)));
+    expect(html).toContain('role="img" aria-label="An agent got it. Spooky checked it live"');
+    expect(html).toContain('aria-label="Fix feed summary"');
+    const id = /aria-describedby="([^"]+)"/.exec(html)?.[1];
+    expect(id).toBeTruthy();
+    const description = `<p hidden="" id="${id}">${feedSummary(feed, all, false)} The feed is anonymous: a time, the kind of break, and how long the fix took.</p>`;
+    expect(html).toContain(description);
+    expect(html.replace(description, "").replace(/<[^>]+>/g, "")).not.toMatch(/An agent got it|Latest fix:/);
+  });
 
   it("shows at most three closed-loop rows, newest first", () => {
     const top = stripRows(all);

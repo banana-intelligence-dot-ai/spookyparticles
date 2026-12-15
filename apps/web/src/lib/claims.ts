@@ -70,8 +70,8 @@ export async function claimBreak(actor: Actor, project: string, nowMs = Date.now
   return { claimed: true, yours: true, claim, message: `Claimed ${name} until ${claim.until}. Other sessions will see it is yours. A fix check that answers "fixed" ends the claim; asking again renews it.` };
 }
 
-/** The header chip's visible words (live source: /api/v1/public/fixes loopClosed, via closedLoopCount). {n} is that number. */
+/** The header chip's visible text and accessible label (live source: /api/v1/public/fixes loopClosed, via closedLoopCount). {n} is that number. */
 export const LOOP_CHIP_CLAIMS = [
-  { text: "{n} loops closed", shownAbove: 400, source: "/api/v1/public/fixes loopClosed" },
-  { text: "{n} closed", shownAbove: 0, source: "/api/v1/public/fixes loopClosed" },
+  { text: "{n} fixed", shownAbove: 359, source: "/api/v1/public/fixes loopClosed" },
+  { text: "{n} loops closed", shownAbove: 359, source: "/api/v1/public/fixes loopClosed" },
 ] as const;

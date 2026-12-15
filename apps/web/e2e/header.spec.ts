@@ -71,7 +71,7 @@ function measure(page: Page): Promise<Metrics> {
     for (const el of controls) {
       const label = (el.textContent ?? "").trim();
       // The text's own height against its line height, so a 44 px touch target does not count as a second line.
-      // Skip screen-reader-only text (the home count carries a long hidden sentence).
+      // Skip screen-reader-only text.
       const range = document.createRange();
       const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
       let first: Node | null = null;
@@ -192,9 +192,9 @@ test("the homepage bar is the wordmark, the count and one sign-in button below 7
   for (const width of [390, 767]) {
     await open(page, "/", width);
     // The count chip renders only after the feed loads in the browser, after first paint; measuring before it shows a bar without it.
-    await page.waitForSelector("header [data-loop-chip]", { state: "attached" });
+    await expect(page.locator("header [data-loop-chip]")).toHaveText(`${FEED.loopClosed} fixed`);
     const m = await measure(page);
-    expect(m.visible).toEqual(["spooky particles", expect.stringContaining("loops"), "Get started"]);
+    expect(m.visible).toEqual(["spooky particles", `${FEED.loopClosed} fixed`, "Get started"]);
     expect(m.actions).toEqual(["Get started"]);
     await expect(page.getByRole("button", { name: "Menu" })).toHaveCount(0);
   }

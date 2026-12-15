@@ -6,8 +6,8 @@ free with your own agent. || free with your own agent
 nothing you ship breaks quietly. || nothing you ship breaks quietly
 spooky automatically catches the break, hands it to your agent, and checks the fix went live. || checks the fix went live
 spooky automatically sends failed deploys and missed jobs to your agent, then checks the fix went live. || when a deploy fails or a scheduled job misses, spooky hands the failure to your own coding agent
-{n} loops closed || {n} loops closed, or {n} closed
-{n} closed || {n} loops closed, or {n} closed
+{n} fixed || live count of closed loops
+{n} loops closed || live count of closed loops
 when an app you shipped quietly stops, spooky particles tells your phone and gives your coding agent the evidence. || tells your phone and gives your coding agent the evidence
 run spooky's show-check.mjs after publishing a video. || show-check.mjs checks a published video
 run spooky's show-check.mjs after each publish and give it a check-in link so a failed video reaches your coding agent. || a failed video reaches your coding agent

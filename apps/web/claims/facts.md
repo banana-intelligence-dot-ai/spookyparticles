@@ -10,7 +10,7 @@ claims/claims.txt maps each public sentence to a phrase that must appear in this
 - Spooky works for apps on Vercel, or any URL.
 - Set it up once. Spooky runs on its own.
 - The homepage headline is Nothing you ship breaks quietly. That is the idea behind Spooky Particles.
-- The header chip shows a live count of closed loops, written {n} loops closed, or {n} closed when space is short.
+- The header chip shows a live count of closed loops from loopClosed in /api/v1/public/fixes. It displays {n} fixed and its accessible label starts with {n} loops closed.
 - Spooky never deletes anything in connected accounts and never changes your code itself. It never merges.
 - Alerts reach your phone through an ntfy channel or by email. Email is the default.
 - Fixes run as a GitHub workflow in your repo: connect Vercel and GitHub, then add one workflow per repo.

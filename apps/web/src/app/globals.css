@@ -513,8 +513,7 @@ body {
 .trace-mark,
 .trace-note,
 .trace-gap,
-.trace-head,
-.trace-readout {
+.trace-head {
   position: absolute;
 }
 .trace-line {
@@ -681,25 +680,6 @@ body {
   /* Clear of the count: the line stops above it and picks up below it. */
   background: linear-gradient(rgb(242 242 239 / 0.5) 0 76px, transparent 76px 212px, rgb(242 242 239 / 0.5) 212px);
   pointer-events: none;
-}
-.trace-readout {
-  top: 0;
-  translate: -50% 0;
-  padding: 3px 10px;
-  border: 1px solid var(--line-3);
-  border-radius: 9999px;
-  background: var(--bg-deep);
-  font: 400 var(--t-1) / 1.5 var(--font-mono);
-  color: var(--fg-2);
-  white-space: nowrap;
-  pointer-events: none;
-}
-.trace-readout > span {
-  margin-left: 1ch;
-  color: var(--fg);
-}
-.trace-readout.tone-green > span {
-  color: var(--live);
 }
 .trace-caption {
   width: min(1136px, calc(100% - 40px));
@@ -916,7 +896,7 @@ body {
 
 /* Section two: every fix, newest first, in the trace's marks. */
 .since {
-  padding-top: 96px;
+  padding-top: 48px;
 }
 .since-h {
   font-size: 32px;
@@ -1089,13 +1069,13 @@ body {
   }
 }
 
-/* The close: the price, one way in. */
+/* The closing link sits just below the fixes. */
 .close {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 16px 24px;
-  padding: 88px 0 112px;
+  padding: 24px 0 32px;
 }
 .close-copy {
   display: grid;
@@ -1114,103 +1094,19 @@ body {
 }
 @media (min-width: 821px) {
   .close {
-    padding: 120px 0 136px;
+    padding-bottom: 64px;
   }
   .close-free {
     font-size: 24px;
   }
 }
 
-/* The trace's rule over the footer: grey in, one small break and its fix, green out. */
-.trace-rule {
-  position: relative;
-  height: 1px;
-  background: linear-gradient(90deg, var(--line-2) 0 calc(50% - min(568px, 50% - 20px)), color-mix(in oklch, var(--live) 35%, transparent) calc(50% - min(568px, 50% - 20px) + 40px) 100%);
-}
-.trace-rule > span {
-  position: absolute;
-  top: -2.5px;
-  left: calc(50% - min(568px, 50% - 20px));
-  width: 46px;
-  height: 6px;
-  background:
-    radial-gradient(circle at 3px 3px, var(--red) 2.5px, transparent 3px),
-    linear-gradient(var(--red), var(--red)) 6px 2.5px / 34px 1px no-repeat,
-    radial-gradient(circle at 43px 3px, var(--live) 2.5px, transparent 3px);
-}
-@media (min-width: 821px) {
-  .trace-rule {
-    background: linear-gradient(90deg, var(--line-2) 0 calc(50% - min(568px, 50% - 32px)), color-mix(in oklch, var(--live) 35%, transparent) calc(50% - min(568px, 50% - 32px) + 40px) 100%);
-  }
-  .trace-rule > span {
-    left: calc(50% - min(568px, 50% - 32px));
-  }
-}
-
-/* Footer: three quiet columns, then the studio line. */
+/* Homepage footer. */
 .foot {
-  padding: 56px 0 32px;
+  padding: 16px 0 32px;
   font-size: var(--t-2);
   color: var(--fg-2);
 }
-.foot-cols {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 40px 24px;
-}
-.foot-col {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-.foot-h {
-  margin-bottom: 8px;
-  font-size: var(--t-1);
-  color: var(--fg-3);
-}
-.foot-col a {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  color: var(--fg-2);
-  transition: color 0.15s;
-}
-.foot-col a:hover {
-  color: var(--fg);
-}
-/* The watched-jobs links keep their own markup; in the footer they stack like the rest. */
-.foot-col nav,
-.foot-col ul {
-  margin: 0;
-  max-width: none;
-  font: inherit;
-  letter-spacing: 0;
-  color: inherit;
-}
-.foot-col ul {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-}
-.foot-col li a {
-  min-height: 44px;
-  padding: 0;
-}
-.foot-studio {
-  margin-top: 48px;
-  padding-top: 20px;
-  border-top: 1px solid var(--line-1);
-}
-@media (min-width: 821px) {
-  .foot-col a,
-  .foot-col li a {
-    min-height: 32px;
-  }
-  .foot-cols {
-    grid-template-columns: 1fr 1fr;
-  }
-}
-
 /* The pair glyph beside the live count. */
 .pair-glyph {
   flex: none;

@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import { logTailAndCause } from "@/lib/providers/vercel";
 import { renderDeployFailed } from "@/lib/alerts/deploy-failed";
 import { BUILD_LOG, INCIDENT, REPLAY_BUILD_LOG } from "./incident";
-import { at, clock, elapsed, readout, shouldSweep, Trace, TRACE } from "./trace";
+import { at, clock, elapsed, shouldSweep, Trace, TRACE } from "./trace";
 
 const s = (t: string) => t.split(":").map(Number).reduce((a, v) => a * 60 + v, 0);
 
@@ -57,12 +57,12 @@ describe("the trace", () => {
     expect(elapsed(5)).toBe("0m 05s");
   });
 
-  it("reads only the real states as the head moves; inside the span the count says it", () => {
-    expect(readout(TRACE.t0).state).toBe("before the push");
-    expect(readout(TRACE.start).state).toBe(`building ${INCIDENT.failed.commit}`);
-    expect(readout(TRACE.fail + 257)).toEqual({ time: "22:35:12 UTC", state: "", tone: "fg" });
-    expect(readout(TRACE.commit).state).toBe(`fix ${INCIDENT.fixed.commit} building`);
-    expect(readout(TRACE.live)).toMatchObject({ state: "fix live", tone: "green" });
+  it("draws no time-axis tick labels and no third timestamp: only the failed and live times", () => {
+    const text = renderToStaticMarkup(createElement(Trace)).replace(/<[^>]+>/g, " ");
+    expect(text).not.toMatch(/before the push/i);
+    expect(text.match(/\d{1,2}:\d{2}/g) ?? []).toHaveLength(4); // two layouts, each: failed, live
+    expect(text.match(/UTC/g) ?? []).toHaveLength(4);
+    expect(text).not.toMatch(/(?<![\d:])\d{1,2}:\d{2}(?!:?\d)/); // no hh:mm axis ticks (the two real times carry seconds)
   });
 
   it("does not sweep under reduced motion", () => {
@@ -77,10 +77,18 @@ describe("the trace", () => {
 
   it("server renders the finished frame with the real values", () => {
     const html = renderToStaticMarkup(createElement(Trace));
-    for (const text of ["Production deploy failed", "Fix live", INCIDENT.cause, INCIDENT.failed.commit, INCIDENT.fixed.commit, `fix committed ${INCIDENT.fixed.committedAt}`]) {
-      expect(html).toContain(text);
+    const text = html.replace(/<[^>]+>/g, "");
+    expect(text.match(/\d{2}:\d{2}(?::\d{2})?/g)).toEqual([
+      INCIDENT.failed.failedAt, INCIDENT.fixed.readyAt, // wide
+      INCIDENT.failed.failedAt, INCIDENT.fixed.readyAt, // tall
+    ]);
+    for (const hash of [INCIDENT.failed.commit, INCIDENT.fixed.commit]) {
+      expect(text).not.toContain(hash);
+      expect(html).toContain(hash);
     }
-    expect(html.replace(/<[^>]+>/g, "")).toContain("9m48s");
+    for (const label of ["Production deploy failed", "Fix live", INCIDENT.cause, "9m48s", "Read from Vercel and git."]) {
+      expect(text).toContain(label);
+    }
     expect(html).not.toContain("trace-head");
     expect(html).toContain(`aria-label="Our production deploy of ${INCIDENT.failed.commit} failed`);
   });

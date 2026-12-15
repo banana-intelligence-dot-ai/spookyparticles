@@ -1,6 +1,5 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
-import { FOOTER_LINKS } from "@/components/brand";
 import { SiteHeader } from "@/components/site-header";
 import { LiveCount, LiveFixes, type Feed } from "./_landing/live-fixes";
 import { cacheLife } from "next/cache";
@@ -9,7 +8,7 @@ import { RECENT_FIXES, STRIP_ROWS, stripRows } from "./_landing/feed-window";
 import { Watch } from "./_landing/watch";
 import { Reveal } from "./_landing/reveal";
 import "./_landing/home.css";
-import { HeroJobLinks } from "./_landing/hero-job-links";
+import { HomeFooterLinks } from "./_landing/home-footer-links";
 import { PastePrompt } from "./_landing/paste-prompt";
 import { SignInNotice } from "./_landing/signin-notice";
 import { Trace } from "./_landing/trace";
@@ -106,7 +105,7 @@ export default async function Landing() {
         <SiteHeader
           className="wrap flex items-center py-2.5 max-[400px]:gap-2 sm:py-3.5"
           status={
-            <div className="max-[359px]:hidden max-[400px]:[&_.pair-glyph]:hidden">
+            <div className="max-[359px]:hidden">
               <LiveCount initial={initial} />
             </div>
           }
@@ -132,43 +131,16 @@ export default async function Landing() {
         <LiveFixes initial={initial} />
 
         <section id="get-started" aria-label="Get started" className="wrap close">
-          <a id="closing-sign-in" href="#sign-in" data-reveal className={buttonStyles.ink + " max-sm:w-full sm:h-11! sm:px-5! sm:text-t3!"}>Get started</a>
+          <a id="closing-sign-in" href="#sign-in" className={buttonStyles.ink + " max-sm:w-full sm:h-11! sm:px-5! sm:text-t3!"}>Get started</a>
         </section>
       </main>
 
-      <footer className="relative z-[1] mt-auto">
-        <div className="trace-rule" aria-hidden>
-          <span />
-        </div>
+      <footer className="relative z-[1] mt-auto border-t border-line-2">
         <div className="wrap foot">
-          <div className="foot-cols home-links">
-            <nav aria-label="Site" className="foot-col">
-              <p className="foot-h">Spooky Particles</p>
-              <a href="/automate-fixes">Automate fixes</a>
-              <a href="/releases">Releases</a>
-              <a href="/vercel-errors">Vercel error guides</a>
-            </nav>
-            <div className="foot-col">
-              <p className="foot-h">What it watches</p>
-              <HeroJobLinks />
-            </div>
-            <nav className="foot-col home-agents" aria-label="For agents">
-              <a className="foot-h" href="/setup.md">For agents</a>
-              <a href="/docs/mcp-server">MCP tools</a>
-              <a href="/ai-agent-skipped-tests">Test guard</a>
-              <a href="/github-actions-schedule-not-running">Check-in Action</a>
-            </nav>
-            <nav className="foot-col home-company" aria-label="Company">
-              <a className="foot-h" href="https://bananaintelligence.ai/?ct=spookyparticles">A Banana Intelligence product</a>
-              {FOOTER_LINKS.filter(({ label }) => ["GitHub", "Privacy", "Terms", "Security"].includes(label)).map(({ label, href }) => (
-                <a key={href} href={href}>{label}</a>
-              ))}
-            </nav>
-          </div>
-          <p className="mt-8 flex flex-wrap items-center gap-x-4 text-label text-fg-3">
-            © 2026 Banana Intelligence, LLC
-            <a className="inline-flex min-h-11 items-center hover:text-fg" href="mailto:hello@spookyparticles.com">hello@spookyparticles.com</a>
-            Not affiliated with Vercel.
+          <HomeFooterLinks />
+          <p className="mt-4 flex flex-wrap gap-x-4 text-label text-fg-3">
+            <span>© 2026 Banana Intelligence, LLC</span>
+            <span>Not affiliated with Vercel.</span>
           </p>
         </div>
       </footer>

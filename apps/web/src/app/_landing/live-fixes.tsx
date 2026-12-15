@@ -4,7 +4,7 @@
  * the public, anonymized feed (/api/v1/public/fixes) and refreshes every minute; the list pages
  * back through the same feed with a time and id cursor until it has every fix.
  */
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useId, useState, type CSSProperties } from "react";
 import type { PublicFix } from "@/lib/public-fixes";
 import { isClosedLoop, newestFirst, RECENT_FIXES, STRIP_ROWS, stripRows } from "./feed-window";
 
@@ -195,13 +195,13 @@ export function LiveCountView({ feed, rows = [] }: { feed: Feed | null; rows?: P
   const closed = closedLoopCount(feed, rows);
   if (!feed || closed < 1) return null;
   return (
-    <a href="#live-fixes" className="ml-auto inline-flex min-h-11 items-center gap-2 whitespace-nowrap font-mono max-[400px]:tracking-tighter text-t1 text-fg-2 tabular-nums hover:text-fg">
+    <a
+      href="#live-fixes"
+      aria-label={`${closed} loops closed since ${shortDate(feed.since ?? feed.checkedAt)}. An agent got the alert and a live check confirmed the fix.`}
+      className="ml-auto inline-flex min-h-11 items-center gap-2 whitespace-nowrap font-mono max-[400px]:gap-1 max-[400px]:tracking-tighter text-t1 text-fg-2 tabular-nums hover:text-fg"
+    >
       <PairGlyph />
-      <span aria-hidden data-loop-chip>
-        {closed}
-        <span className="max-[400px]:hidden"> loops</span> closed
-      </span>
-      <span className="sr-only">{closed} loops closed since {shortDate(feed.since ?? feed.checkedAt)}: an agent got the alert and a live check confirmed the fix</span>
+      <span data-loop-chip>{closed} fixed</span>
     </a>
   );
 }
@@ -248,7 +248,11 @@ export function JobTally({ rows }: { rows: PublicFix[] }) {
         ))}
         {quiet > 0 && <path d={`M4 38v5h${quiet * 16 - 8}v-5`} fill="none" stroke="var(--amber)" opacity=".65" />}
       </svg>
-      {latest && latestDate && <figcaption>{latestDate} · fixed in {waitLabel(latest.minutes)}</figcaption>}
+      <div className="flex gap-4 font-mono text-label text-code">
+        <span className="before:mr-1.5 before:inline-block before:h-2.5 before:w-1.5 before:bg-amber">quiet jobs</span>
+        <span className="before:mr-1.5 before:inline-block before:h-2.5 before:w-1.5 before:bg-fg-3">other fixes</span>
+      </div>
+      {latest && latestDate && <figcaption>{latestDate}, fixed in {waitLabel(latest.minutes)}</figcaption>}
     </figure>
   );
 }
@@ -306,20 +310,23 @@ export function collapseFixRows(rows: PublicFix[]): CollapsedFixRow[] {
 function FixRow({ fix, count, length, preview = false }: CollapsedFixRow & { length: number; preview?: boolean }) {
   const row = formatFixRow(fix);
   if (!row) return null;
+  const status = [fix.agent && "An agent got it", fix.checked && "Spooky checked it live"].filter(Boolean).join(". ");
   return (
     <li className="fix-row" data-fix-count={count} data-reveal={preview || undefined}>
       <span className="fix-what">{fix.what}{count > 1 ? <span className="font-mono text-fg-2"> ×{count}</span> : null}</span>
       <span className="fix-at">{row.label}</span>
-      <span className="fix-pair" data-checked={fix.checked ? "" : undefined} style={{ "--len": length.toFixed(4) } as CSSProperties} aria-hidden>
+      <span
+        className="fix-pair"
+        data-checked={fix.checked ? "" : undefined}
+        style={{ "--len": length.toFixed(4) } as CSSProperties}
+        role={status ? "img" : undefined}
+        aria-label={status || undefined}
+      >
         {!preview && fix.agent ? <span className="fix-agent" /> : null}
       </span>
       <span className="fix-times">
         <time dateTime={row.caughtAt}>caught {row.caught}</time>
         <time dateTime={fix.at}>fixed {row.fixed} UTC</time>
-        <span className="sr-only">
-          {fix.agent ? ", an agent got it" : null}
-          {fix.checked ? ", Spooky checked it live" : null}
-        </span>
       </span>
     </li>
   );
@@ -333,6 +340,7 @@ export type LiveFixesState = { feed: Feed | null; all: PublicFix[]; strip?: Publ
  */
 export function LiveFixesView({ feed, all, strip, complete, updating, loading }: LiveFixesState) {
   const [listOpen, setListOpen] = useState(false);
+  const summaryId = useId();
   const closed = closedLoopCount(feed, all);
   const top = stripRows(strip ?? all).filter((fix) => formatFixRow(fix) !== null);
   if (!feed || closed < 1 || !top.length) return null;
@@ -357,7 +365,17 @@ export function LiveFixesView({ feed, all, strip, complete, updating, loading }:
         {listOpen && <span><span className="leg leg-agent" aria-hidden />agent got it</span>}
         <span><span className="leg leg-checked" aria-hidden />checked live</span>
       </p>
-      <div aria-busy={loading} className="mt-12 min-[821px]:mt-14">
+      <p hidden id={summaryId}>
+        {feedSummary(feed, all, updating)} The feed is anonymous: a time, the kind of break, and how long the fix took.
+      </p>
+      <div
+        role="group"
+        tabIndex={0}
+        aria-label="Fix feed summary"
+        aria-describedby={summaryId}
+        aria-busy={loading}
+        className="mt-6 min-[821px]:mt-14"
+      >
         <ol className="fix-list" aria-label="Newest closed loops">
           {topRows.map(({ fix, count }) => (
             <FixRow key={fix.id} fix={fix} count={count} length={scale(fix.minutes)} preview />
@@ -385,9 +403,6 @@ export function LiveFixesView({ feed, all, strip, complete, updating, loading }:
           </>
         ) : null}
         {!complete ? <p className="strip-status">Showing {all.length} of {feed.fixed}. Updating.</p> : null}
-        <p className="sr-only" tabIndex={0} aria-label="Fix feed summary">
-          {feedSummary(feed, all, updating)} The feed is anonymous: a time, the kind of break, and how long the fix took.
-        </p>
       </div>
     </section>
   );

@@ -6,8 +6,8 @@
  * edge once the fix is live. Every value comes from incident.ts (Vercel's API and the git log).
  *
  * It answers the visitor: a write head sweeps the axis once when the trace comes into view (the red
- * span draws and the number counts up), and on wide screens the pointer moves the head and reads the
- * time and state at that minute. Reduced motion, or no JavaScript: the finished frame, at once.
+ * span draws and the number counts up), and on wide screens the pointer moves the head and scrubs
+ * the elapsed time. Reduced motion, or no JavaScript: the finished frame, at once.
  */
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type PointerEvent } from "react";
 import { INCIDENT } from "./incident";
@@ -18,18 +18,6 @@ import { at, clock, elapsed, SPAN, TRACE } from "./trace-math";
 export { at, clock, elapsed, TRACE };
 
 const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
-
-export type Readout = { time: string; state: string; tone: "fg" | "green" };
-
-/** What the record says at time t. Only the four real events change it. */
-export function readout(t: number): Readout {
-  const time = `${clock(t)} UTC`;
-  if (t < TRACE.start) return { time, state: "before the push", tone: "fg" };
-  if (t < TRACE.fail) return { time, state: `building ${INCIDENT.failed.commit}`, tone: "fg" };
-  if (t < TRACE.commit) return { time, state: "", tone: "fg" };
-  if (t < TRACE.live) return { time, state: `fix ${INCIDENT.fixed.commit} building`, tone: "fg" };
-  return { time, state: "fix live", tone: "green" };
-}
 
 type MatchMedia = (query: string) => Pick<MediaQueryList, "matches">;
 /** Sweep only where the CSS holds the frame back (min-width 768 px, motion allowed): phones and reduced motion get the finished frame at once. */
@@ -126,7 +114,6 @@ export function Trace() {
   };
 
   const shown = pointer ?? (head < TRACE.t1 ? head : null);
-  const reading = shown === null ? null : readout(shown);
   const on = (t: number) => head >= t;
   /** A mark that lands as the head passes it. */
   const dyn = (t: number) => `trace-dyn${on(t) ? " on" : ""}`;
@@ -164,7 +151,7 @@ export function Trace() {
           <TraceLine kind="green" style={x(TRACE.live)} />
 
           {TICKS.map((t, i) => (
-            <TraceTick key={t} left={at(t)} major={i % 2 === 1} label={i % 2 && Math.abs(t - TRACE.commit) > 30 ? clock(t).slice(0, 5) : null} />
+            <TraceTick key={t} left={at(t)} major={i % 2 === 1} />
           ))}
 
           <TraceStem dir="up" tone="red" left={at(TRACE.fail)} on={on(TRACE.fail)} />
@@ -178,33 +165,21 @@ export function Trace() {
 
           <TraceNote left={at(TRACE.fail)} className={`trace-note-top ${dyn(TRACE.fail)}`}>
             <p className="trace-title">Production deploy failed</p>
-            <p className="trace-meta">{INCIDENT.failed.failedAt} UTC <span>{INCIDENT.failed.commit}</span></p>
+            <p className="trace-meta">{INCIDENT.failed.failedAt} UTC</p>
           </TraceNote>
           <TraceNote as="p" left={at(TRACE.fail)} className={`trace-note-low trace-cause ${dyn(TRACE.fail)}`}>
             {INCIDENT.cause}
           </TraceNote>
           <TraceNote left={at(TRACE.live)} className={`trace-note-top trace-note-end ${dyn(TRACE.live)}`}>
             <p className="trace-title">Fix live</p>
-            <p className="trace-meta trace-meta-green">{INCIDENT.fixed.readyAt} UTC <span>{INCIDENT.fixed.commit}</span></p>
+            <p className="trace-meta trace-meta-green">{INCIDENT.fixed.readyAt} UTC</p>
           </TraceNote>
-          <TraceNote as="p" left={at(TRACE.commit)} className={`trace-note-low trace-note-end trace-meta ${dyn(TRACE.commit)}`}>
-            fix committed {INCIDENT.fixed.committedAt}
-          </TraceNote>
-
           <div className={`trace-gap trace-dyn${on(TRACE.fail) ? " on" : ""}`} style={{ left: `${mid}%` }}>
             <p className="trace-meta">{gapLabel}</p>
             <Count seconds={count} />
           </div>
 
-          {shown !== null && reading ? (
-            <>
-              <span className="trace-head" style={x(shown)} />
-              <p className={`trace-readout tone-${reading.tone}`} style={x(shown)}>
-                {reading.time}
-                {reading.state ? <span>{reading.state}</span> : null}
-              </p>
-            </>
-          ) : null}
+          {shown !== null && <span className="trace-head" style={x(shown)} />}
         </div>
       </div>
 
@@ -216,7 +191,7 @@ export function Trace() {
           <TraceDot tone="red" className={dyn(TRACE.fail)} />
           <div className={`trace-dyn${on(TRACE.fail) ? " on" : ""}`}>
             <p className="trace-title">Production deploy failed</p>
-            <p className="trace-meta">{INCIDENT.failed.failedAt} UTC <span>{INCIDENT.failed.commit}</span></p>
+            <p className="trace-meta">{INCIDENT.failed.failedAt} UTC</p>
             <p className="trace-cause">{INCIDENT.cause}</p>
             <Count seconds={count} />
           </div>
@@ -226,12 +201,12 @@ export function Trace() {
           <TraceDot tone="green" className={dyn(TRACE.live)} />
           <div className={`trace-dyn${on(TRACE.live) ? " on" : ""}`}>
             <p className="trace-title">Fix live</p>
-            <p className="trace-meta trace-meta-green">{INCIDENT.fixed.readyAt} UTC <span>{INCIDENT.fixed.commit}</span></p>
+            <p className="trace-meta trace-meta-green">{INCIDENT.fixed.readyAt} UTC</p>
           </div>
         </div>
       </div>
 
-      <figcaption className="trace-caption">Our production, {INCIDENT.date}. Spooky caught the failed build on its own and emailed the log. Read from Vercel and git.</figcaption>
+      <figcaption className="trace-caption">{INCIDENT.date}. Read from Vercel and git.</figcaption>
     </figure>
   );
 }

@@ -21,6 +21,7 @@ function ExpiryRuler() {
           </span>
         ))}
       </div>
+      <figcaption>Days until expiry</figcaption>
     </figure>
   );
 }
@@ -35,7 +36,7 @@ export function Watch({ recent }: { recent: Feed | null }) {
   return (
     <section className="since wrap watch-section" aria-labelledby="watch-h">
       <h2 id="watch-h" className="since-h" data-reveal>What Spooky watches</h2>
-      <ol className="watch mt-10 border-t border-line-2 min-[821px]:mt-14">
+      <ol className="watch mt-6 border-t border-line-2 min-[821px]:mt-14">
         <li data-reveal>
           <h3 className="text-heading">Scheduled jobs</h3>
           <JobTally rows={fixes} />
@@ -52,6 +53,7 @@ export function Watch({ recent }: { recent: Feed | null }) {
               <span className="watch-grace"><span className="bg-bg-deep px-2">silence</span></span>
               <span className="text-red">alert</span>
             </div>
+            <figcaption>Alert after the grace period</figcaption>
           </figure>
         </li>
         <li data-reveal>
@@ -64,7 +66,7 @@ export function Watch({ recent }: { recent: Feed | null }) {
               </p>
               <code className="font-mono text-small text-cause">caught {deployRow.caught} UTC</code>
             </div>
-            <figcaption>{shortDate(deploy.at)} · fixed in {waitLabel(deploy.minutes)}</figcaption>
+            <figcaption>{shortDate(deploy.at)}, fixed in {waitLabel(deploy.minutes)}</figcaption>
           </figure>}
         </li>
         <li data-reveal>
@@ -100,6 +102,7 @@ export function Watch({ recent }: { recent: Feed | null }) {
               </svg>
               GitHub workflow
             </div>
+            <figcaption>Starts backup workflow, if set up</figcaption>
           </figure>
         </li>
       </ol>

@@ -84,7 +84,7 @@ describe("the recent feed and closed-loop query", () => {
     expect(html).toContain('aria-label="Quiet jobs: 19/25"');
     expect(visibleRows(html)).toBe(1);
     expect(html).toContain("×3");
-    expect(/data-loop-chip="true">(\d+)<span/.exec(html)?.[1]).toBe("22");
+    expect(/data-loop-chip="true">(\d+) fixed<\/span>/.exec(html)?.[1]).toBe("22");
     expect(/tabular-nums">(\d+)<\/span> loops closed/.exec(html)?.[1]).toBe("22");
   });
 });
@@ -108,7 +108,7 @@ describe("ssr-query-fails", () => {
     expect(html).not.toContain("live-fixes");
     expect(html).not.toContain("data-example");
     expect(html).toContain('id="watch-interval"');
-    expect(html.split('<ol class="watch ')[1].split("</ol>")[0]).not.toContain("<figcaption");
+    expect(html.split('<ol class="watch ')[1].split("</ol>")[0]).not.toMatch(/fixed in|checked live/);
     expect(html).not.toContain("watch-card");
     expect(html).not.toContain("Quiet jobs");
     expect(html).not.toContain("loops closed");
@@ -141,25 +141,27 @@ describe("watch visuals", () => {
     expect(watch).not.toMatch(/149449c|d0c7f6c|WorkflowBuildError|22:40:43/);
     const rows = watch.split("</li>").slice(0, -1);
     expect(rows).toHaveLength(6);
+    expect(rows[0]).toContain(">quiet jobs</span>");
+    expect(rows[0]).toContain(">other fixes</span>");
+    expect(rows[5]).toContain(">Backup runs</h3>");
     expect(rows[2]).toContain("caught Nov 12 00:50 UTC");
     expect(rows[3]).toContain("Fix live · Nov 12 00:00 UTC");
     const proofs = rows.map((row) => {
       expect(row).toContain("<figure");
       const captions = [...row.matchAll(/<figcaption[^>]*>(.*?)<\/figcaption>/g)];
-      if (!captions.length) return null;
       expect(captions).toHaveLength(1);
       const proof = captions[0][1].replace(/<[^>]+>/g, "").trim();
-      expect(proof.split(/\s+/).filter((word) => word !== "·").length).toBeLessThanOrEqual(6);
+      expect(proof.split(/\s+/).length).toBeLessThanOrEqual(6);
       return proof;
     });
     expect(proofs).toMatchInlineSnapshot(`
       [
-        "Nov 12 · fixed in 8h 21m",
-        null,
-        "Nov 12 · fixed in 1h 10m",
+        "Nov 12, fixed in 8h 21m",
+        "Alert after the grace period",
+        "Nov 12, fixed in 1h 10m",
         "Nov 12 · checked live",
-        null,
-        null,
+        "Days until expiry",
+        "Starts backup workflow, if set up",
       ]
     `);
   });

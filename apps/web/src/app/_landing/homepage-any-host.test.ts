@@ -21,13 +21,11 @@ const html = renderToStaticMarkup(await Landing());
 const t = text(html);
 
 describe("homepage for any host", () => {
-  it("moves the tools and extras to the agent footer", () => {
-    const [body, footer] = html.split("<footer");
-    expect(body).not.toMatch(/MCP tools|Free extras|Test guard|Check-in Action/);
-    const agents = footer.split('aria-label="For agents"')[1].split("</nav>")[0];
-    for (const href of ["/setup.md", "/docs/mcp-server", "/ai-agent-skipped-tests", "/github-actions-schedule-not-running"]) {
-      expect(agents).toContain(`href="${href}"`);
-    }
+  it("keeps the agent setup link and drops the extra lists", () => {
+    const footer = html.slice(html.indexOf("<footer"));
+    expect(t).not.toMatch(/MCP tools|Free extras|Test guard|Check-in Action/);
+    expect(footer).toContain('href="/setup.md"');
+    expect(text(footer).trim()).toBe("GitHub Privacy Terms Security For agents Error guides Contact © 2026 Banana Intelligence, LLC Not affiliated with Vercel.");
   });
 
   it("says Vercel or any URL", () => {

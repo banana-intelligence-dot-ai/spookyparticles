@@ -20,7 +20,7 @@ async function open(page: Page, width: number, height: number, loopClosed = FEED
   await page.goto("/", { waitUntil: "domcontentloaded" });
   await page.waitForSelector("header a[href='#live-fixes']", { state: "attached" });
   // The server HTML already has a count; wait for the client refresh to bring the mocked one.
-  await expect(page.locator("header a[href='#live-fixes']")).toContainText(String(loopClosed));
+  await expect(page.locator("header a[href='#live-fixes']")).toHaveText(`${loopClosed} fixed`);
 }
 
 const redFill = (page: Page) => page.evaluate(() => Number.parseFloat(getComputedStyle(document.querySelector(".trace")!).getPropertyValue("--p-red")));
@@ -55,7 +55,7 @@ test("360: a five-digit count shows in full and the header still fits", async ({
   });
   console.log(`360 count 12345: wrapper ${m.sw}/${m.cw}, link ${m.aw}/${m.acw}, right ${Math.round(m.right)}`);
   expect(m.shown).toBe(true);
-  expect(m.text).toContain("12345");
+  expect(m.text).toBe("12345 fixed");
   expect(m.sw).toBeLessThanOrEqual(m.cw);
   expect(m.aw).toBeLessThanOrEqual(m.acw);
   expect(m.right).toBeLessThanOrEqual(360);

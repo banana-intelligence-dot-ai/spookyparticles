@@ -64,23 +64,35 @@ test.describe("homepage-words-floor-and-cap", () => {
       await expect(row).toHaveCSS("grid-template-columns", "320px 640px");
       await expect(row).toHaveCSS("padding-top", "48px");
     }
-    await expect(rows.locator("figcaption")).toHaveCount(1);
+    await expect(rows.locator("figcaption")).toHaveCount(4);
     for (const caption of await rows.locator("figcaption").all()) {
       await expect(caption).toHaveCSS("font-size", "12px");
       await expect(caption).toHaveCSS("font-family", /mono/i);
     }
     await expect(page.locator("#live-fixes")).toHaveCSS("padding-top", "96px");
     await expect(page.locator(".watch-card")).toHaveCount(0);
+    const labels = rows.first().locator("figure span");
+    await expect(labels).toHaveText(["quiet jobs", "other fixes"]);
+    for (const label of await labels.all()) {
+      await expect(label).toHaveCSS("font-family", /mono/i);
+    }
     const quiet = rows.first().locator("figcaption");
-    await expect(quiet).toHaveText("Dec 9 · fixed in 28m", { useInnerText: true });
+    await expect(quiet).toHaveText("Dec 9, fixed in 28m", { useInnerText: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(quiet).toHaveText("Dec 9 · fixed in 28m", { useInnerText: true });
+    await expect(quiet).toHaveText("Dec 9, fixed in 28m", { useInnerText: true });
     await expect(quiet).toHaveCSS("height", "18px");
-    await expect(page.locator("#live-fixes")).toHaveCSS("padding-top", "96px");
+    for (const row of await rows.all()) {
+      await expect(row).toHaveCSS("padding-top", "12px");
+    }
+    await expect(rows.first()).toHaveCSS("padding-bottom", "12px");
+    await expect(page.locator("#live-fixes")).toHaveCSS("padding-top", "48px");
+    await expect(page.getByRole("group", { name: "Fix feed summary" })).toHaveAccessibleDescription(/Latest fix: .*The feed is anonymous/);
+    await expect(page.locator("#live-fixes + #get-started")).toHaveCSS("padding-top", "24px");
+    await expect(page.locator("footer .trace-rule")).toHaveCount(0);
     const links = page.locator("footer a:visible");
-    await expect(links).toHaveText(["For agents", "MCP tools", "Test guard", "Privacy", "Terms"]);
+    await expect(links).toHaveText(["GitHub", "Privacy", "Terms", "Security", "For agents", "Error guides", "Contact"]);
     await page.evaluate(() => document.fonts.ready.then(() => undefined));
-    expect(await links.evaluateAll((as) => new Set(as.map((a) => a.getBoundingClientRect().top)).size)).toBe(1);
+    expect(await links.evaluateAll((as) => new Set(as.map((a) => a.getBoundingClientRect().top)).size)).toBe(2);
     await expect(page.locator(".home-links")).toHaveCSS("flex-wrap", "wrap");
     const hero = page.locator("#sign-in").getByRole("button", { name: /^Continue with GitHub/ });
     const ink = await hero.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -90,8 +102,15 @@ test.describe("homepage-words-floor-and-cap", () => {
 
   test("the footer has one Vercel error guides link and no list of error links", async ({ page }) => {
     await open(page, 1440, 900);
-    await expect(page.locator("footer a", { hasText: "Vercel error guides" })).toHaveCount(1);
+    await expect(page.locator("footer a[href='/vercel-errors']")).toHaveText("Error guides");
     expect(await page.locator("footer a[href^='/vercel-']").count()).toBe(1);
+  });
+
+  test("the desktop footer keeps seven links and the legal copy", async ({ page }) => {
+    await open(page, 1440, 900);
+    await expect(page.locator("footer a")).toHaveText(["GitHub", "Privacy", "Terms", "Security", "For agents", "Error guides", "Contact"]);
+    await expect(page.locator("footer a[href='mailto:hello@spookyparticles.com']")).toHaveText("Contact");
+    await expect(page.locator("footer p span")).toHaveText(["© 2026 Banana Intelligence, LLC", "Not affiliated with Vercel."]);
   });
 
   test("keeps the sub-line words and exactly one primary sign-in", async ({ page }) => {
@@ -171,7 +190,7 @@ test("the strip dedupes consecutive fix kinds and hides the rest behind List eve
   await expect(visible).toContainText("×3");
   await expect(page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-pair[data-checked]")).toHaveCount(1);
   // The server's own count (the seeded database) shows first; wait for the mocked feed's 8.
-  await expect(page.locator("header a[href='#live-fixes']")).toContainText("8");
+  await expect(page.locator("header a[href='#live-fixes']")).toHaveText("8 fixed");
   await expect(page.locator("#fixes-h")).toContainText("8");
   await page.getByRole("button", { name: "List every fix" }).click();
   const expanded = page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-row");
@@ -318,13 +337,16 @@ test.describe("t1c-one-primary-and-chip-words", () => {
     test(`one filled button in the first viewport, and the chip words, at ${w}`, async ({ page }) => {
       await open(page, w, h);
       const chip = page.locator("[data-loop-chip]");
-      await expect(chip).toContainText("8");
+      await expect(chip).toHaveText("8 fixed");
       const filled = await filledButtons(page);
       expect(filled, `filled buttons: ${filled.join(" | ")}`).toHaveLength(1);
       expect(filled[0]).toMatch(/^Continue with GitHub/);
 
       const n = await page.locator("#fixes-h .tabular-nums").innerText();
-      expect((await chip.innerText()).replace(/\s+/g, " ").trim()).toBe(w >= 401 ? `${n} loops closed` : `${n} closed`);
+      const link = page.locator("header a[href='#live-fixes']");
+      await expect(link).toHaveText(`${n} fixed`);
+      await expect(link).toHaveAccessibleName(new RegExp(`^${n} loops closed since Nov 10`));
+      await expect(link.locator(".pair-glyph")).toBeVisible();
     });
   }
 
