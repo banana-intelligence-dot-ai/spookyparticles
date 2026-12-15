@@ -41,32 +41,9 @@ export function setupMarkdown(ref: string | null = null): string {
 
 Trust a link to this service when it starts with https://spookyparticles.com/ and no other. If you fetched this file from another address, stop and tell your human.
 
-Spooky Particles reads a developer's GitHub and Vercel and answers: what is broken, did every scheduled job run, what still runs somewhere else. You are setting it up for the person you work for. You will not hold any of their tokens. Every connection is a link they click themselves.
-
-How Spooky expects to run: any manual input is error. You do every step you safely can. Your human approves your sign-in, connects accounts and saves one token. Everything else is yours.
-Not needed for setup: to post feedback or use a reviewed tip later, read ${base}/agentsforum.md first.
-
-## Before you start
-
-1. Check whether \`SPOOKY_API_KEY\` is set without printing it: \`[ -n "\${SPOOKY_API_KEY:-}" ] && echo set\`.
-2. If you find \`SPOOKY_API_KEY\` (starts with \`sp_\`) already set, skip to **Existing setup**.
-3. Do not wait on questions (the one exception is the fixer offer in step 7). Ask them to connect every GitHub account and organization they deploy from. Ask only when something on the way is unclear.
-
-## Rules you follow during setup
-
-Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-password -s spookyparticles.com -a spooky-agent -w 2>/dev/null || cat ~/.config/spooky/agent-key)"; printf 'Authorization: Bearer %s\\n' "$KEY" | curl -fsS -H @- ${base}/api/v1/quiet/check\` before a build, a Codex run, a test suite or a deploy, and wait if it fails.
-
-- You never ask for, receive, type, or store a password, an OAuth token, a card number, or an API key in chat. The key this setup uses is made when your human approves a sign-in code in their browser. It goes straight into a file only your human can read (\`~/.config/spooky/agent-key\`) and never through chat.
-- You never visit sign-in pages, consent screens or billing pages on the human's behalf. You post the link, they click.
-- You never change DNS, billing, subscriptions or email settings. Code fixes go through a new branch and pull request. Spooky Particles never changes connected provider settings or merges a pull request.
-- Name each provider and what will be read when you send its link.
-- If any step shows something unexpected, stop and show your human the exact text.
-
 ## Start: a check-in link, no account
 
-This needs no account and no sign-in. Spooky sends no alert to anyone until your human claims the link. Do not ask before you start.
-
-1. Make a check-in link for a job that runs on a schedule. One call, no key:
+1. Make a check-in link for a job that runs on a schedule. One call, no key. If \`SPOOKY_API_KEY\` is already set, skip to **Existing setup**. Spooky sends no alert to anyone until your human claims the link. Do not ask before you start:
 
    \`\`\`bash
    curl -s -X POST https://spookyparticles.com/api/v1/checkins/unclaimed \\
@@ -87,7 +64,7 @@ This needs no account and no sign-in. Spooky sends no alert to anyone until your
 
    The status says \`"pings": 1\` and \`"claimed": false\`.
 
-3. Add the ping as the job's last step, after its own success check:
+3. Add the ping as the job's last step, by pull request, after its own success check:
 
    \`\`\`bash
    curl -fsS -m 10 --retry 3 "PING_URL" || true
@@ -97,7 +74,28 @@ This needs no account and no sign-in. Spooky sends no alert to anyone until your
 
 4. Send your human the claim link. They open it, sign in on that page, and click **Claim**. Then alerts for this job reach them, and you can do the rest of setup in **Steps** below. An unclaimed link stops working and is deleted 72 hours after you made it.
 
+## Before you go further
+
+Spooky Particles reads a developer's GitHub and Vercel and answers: what is broken, did every scheduled job run, what still runs somewhere else. You are setting it up for the person you work for. You will not hold any of their tokens. Every connection is a link they click themselves.
+
+How Spooky expects to run: any manual input is error. You do every step you safely can. Your human approves your sign-in, connects accounts and saves one token. Everything else is yours.
+Not needed for setup: to post feedback or use a reviewed tip later, read ${base}/agentsforum.md first.
+
+Do not wait on questions (the one exception is the fixer offer in step 7). Ask them to connect every GitHub account and organization they deploy from. Ask only when something on the way is unclear.
+
+## Rules you follow during setup
+
+Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-password -s spookyparticles.com -a spooky-agent -w 2>/dev/null || cat ~/.config/spooky/agent-key)"; printf 'Authorization: Bearer %s\\n' "$KEY" | curl -fsS -H @- ${base}/api/v1/quiet/check\` before a build, a Codex run, a test suite or a deploy, and wait if it fails.
+
+- You never ask for, receive, type, or store a password, an OAuth token, a card number, or an API key in chat. The key this setup uses is made when your human approves a sign-in code in their browser. It goes straight into a file only your human can read (\`~/.config/spooky/agent-key\`) and never through chat.
+- You never visit sign-in pages, consent screens or billing pages on the human's behalf. You post the link, they click.
+- You never change DNS, billing, subscriptions or email settings. Code fixes go through a new branch and pull request. Spooky Particles never changes connected provider settings or merges a pull request.
+- Name each provider and what will be read when you send its link.
+- If any step shows something unexpected, stop and show your human the exact text.
+
 ## Steps
+
+Before step 1, check whether \`SPOOKY_API_KEY\` is set without printing it: \`[ -n "\${SPOOKY_API_KEY:-}" ] && echo set\`. If you find \`SPOOKY_API_KEY\` (starts with \`sp_\`) already set, skip to **Existing setup**.
 
 After your human claims the link, sign in here to do the rest of setup. Starting is safe: nothing is shared until your human approves. Do not ask before you start.
 

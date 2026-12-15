@@ -39,6 +39,45 @@ describe("setup markdown", () => {
     expect(body.match(/Trust a link to this service when it starts with https:\/\/spookyparticles\.com\/ and no other\./g)).toHaveLength(1);
   });
 
+  it("the first curl call is within the first 15 lines", () => {
+    const lines = setupMarkdown().split("\n");
+    const curl = lines.findIndex((l) => l.trim().startsWith("curl "));
+    expect(curl).toBeGreaterThanOrEqual(0);
+    expect(curl + 1).toBeLessThanOrEqual(10);
+    expect(lines[curl]).toContain("/checkins/unclaimed");
+    expect(lines[0]).toBe("# Set up Spooky Particles");
+    expect(lines.findIndex((l) => l.startsWith("## Start: a check-in link, no account"))).toBeLessThanOrEqual(5);
+  });
+
+  it("every rule moved below Start still appears exactly once", () => {
+    const body = setupMarkdown();
+    const rules = [
+      "You never ask for, receive, type, or store a password, an OAuth token, a card number, or an API key in chat.",
+      "It goes straight into a file only your human can read (`~/.config/spooky/agent-key`) and never through chat.",
+      "You never visit sign-in pages, consent screens or billing pages on the human's behalf. You post the link, they click.",
+      "You never change DNS, billing, subscriptions or email settings.",
+      "Spooky Particles never changes connected provider settings or merges a pull request.",
+      "Name each provider and what will be read when you send its link.",
+      "If any step shows something unexpected, stop and show your human the exact text.",
+      "You will not hold any of their tokens. Every connection is a link they click themselves.",
+      "any manual input is error.",
+      "Do not wait on questions (the one exception is the fixer offer in step 7).",
+      "before a build, a Codex run, a test suite or a deploy, and wait if it fails.",
+      "Code fixes go through a new branch and pull request.",
+      "Spooky sends no alert to anyone until your human claims the link.",
+    ];
+    const steps = body.indexOf("## Steps");
+    for (const r of rules) {
+      expect(body.split(r).length - 1, r).toBe(1);
+      expect(body.indexOf(r), r).toBeLessThan(steps);
+    }
+    expect(body.split("If you find `SPOOKY_API_KEY` (starts with `sp_`) already set, skip to **Existing setup**.").length - 1).toBe(1);
+    expect(body).toContain("\n## Existing setup");
+    expect(body).toContain("by pull request, after its own success check:");
+    expect(body.indexOf("If you find `SPOOKY_API_KEY`")).toBeGreaterThan(body.indexOf("## Steps"));
+    expect(body.indexOf("You never ask for, receive")).toBeGreaterThan(body.indexOf("## Start: a check-in link, no account"));
+  });
+
   it("the step 2 pipeline saves the key at mode 600 and never prints it", () => {
     const body = setupMarkdown();
     const cmd = body.match(/curl -s -X POST https:\/\/spookyparticles\.com\/api\/v1\/device\/token[\s\S]*?cat; \}/)![0];
