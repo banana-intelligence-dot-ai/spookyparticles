@@ -136,6 +136,17 @@ describe("Settings", () => {
     expect(html.match(/<details[^>]*open=""/g)).toHaveLength(1);
   });
 
+  it("lists Gmail right after Cloudflare, with its one promise line and nothing to fold", () => {
+    const html = settings("");
+    const order = ["github", "vercel", "cloudflare", "gmail"].map((id) => html.indexOf(`id="${id}"`));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((x, y) => x - y)).toEqual(order);
+    const gmail = html.slice(order[3], html.indexOf('id="data-title"'));
+    expect(gmail).toContain(PROMISES.gmailScope);
+    expect(gmail).toContain("Add Gmail inbox");
+    expect(gmail).not.toContain("<details");
+  });
+
   it("shows a paused or stopped sync as the section status word", () => {
     expect(providerStatus("github", [{ status: "active", sync: { paused: true, finishedAt: "x" } }] as never)).toBe("paused");
     expect(providerStatus("vercel", [{ status: "active", sync: { error: "x", finishedAt: "x" } }] as never)).toBe("stopped");

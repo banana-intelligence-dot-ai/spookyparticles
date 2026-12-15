@@ -168,7 +168,7 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
       {conns.data ? (
         <ConnectionsList
           list={list}
-          providers={MAIN}
+          providers={[...MAIN, "gmail"]}
           integration={integrationEnabled}
           unfolded={{ vercel: vercelOpen, cloudflare: cloudflareOpen }}
           now={now ?? 0}
@@ -225,6 +225,11 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
                 {hasCloudflare ? "Add another token" : "Add Cloudflare token"}
               </button>
             ),
+            gmail: (
+              <a href="/api/connect/gmail/start" className={buttonStyles.secondary}>
+                {hasInbox ? "Add another inbox" : "Add Gmail inbox"}
+              </a>
+            ),
           }}
           panels={{
             vercel: (
@@ -260,28 +265,6 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
       ) : null}
       {me.data?.signInIdentities && (vercelSignInEnabled || me.data.signInIdentities.length > 0) ? (
         <SignInWays identities={me.data.signInIdentities.filter((identity) => identity.provider !== "vercel" || vercelSignInEnabled)} now={now ?? 0} vercelEnabled={vercelSignInEnabled} />
-      ) : null}
-      {conns.data ? (
-        <div className="mt-14">
-          <ConnectionsList
-            list={list}
-            providers={["gmail"]}
-            summary={false}
-            now={now ?? 0}
-            busy={busy}
-            confirming={confirming}
-            onConfirm={setConfirming}
-            onRevoke={revoke}
-            onSync={sync}
-            actions={{
-              gmail: (
-                <a href="/api/connect/gmail/start" className={buttonStyles.secondary}>
-                  {hasInbox ? "Add another inbox" : "Add Gmail inbox"}
-                </a>
-              ),
-            }}
-          />
-        </div>
       ) : null}
       {conns.data ? <YourData /> : null}
       {conns.data ? (
@@ -399,7 +382,7 @@ const ORDER: Connection["provider"][] = [
   "cloudflare",
   "gmail",
 ];
-/** The accounts Spooky watches projects through. Gmail is an optional extra, listed last on its own. */
+/** The accounts Spooky watches projects through. Gmail is an optional extra, listed after Cloudflare. */
 export const MAIN: Connection["provider"][] = ["github", "vercel", "supabase", "cloudflare"];
 /** Providers that get a section even before anything is connected: the way in lives beside the rows. */
 const ALWAYS: Connection["provider"][] = ["github", "gmail", "vercel", "cloudflare"];
