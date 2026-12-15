@@ -1,7 +1,7 @@
 /**
  * Test-only harness for the fresh-user e2e (#109). Started by playwright.config.ts before `next start`.
  *
- * 1. A tiny fake OAuth server on 127.0.0.1 with GitHub's and Google's authorize, token and user
+ * 1. A tiny fake OAuth server on 127.0.0.1 with GitHub's, Google's and Vercel's authorize, token and user
  *    endpoints. The app reaches it only with SPOOKY_E2E=1 (src/lib/auth-e2e.ts). The test picks who
  *    signs in next with POST /__next.
  * 2. A WebSocket-to-TCP proxy so the app's Neon serverless driver can talk to the throwaway Postgres
@@ -21,7 +21,7 @@ import { SignJWT } from "jose";
 import { WebSocketServer } from "ws";
 import { E2E } from "./ports";
 
-type Identity = { provider: "github" | "google"; id: string; login: string; name: string; email: string };
+type Identity = { provider: "github" | "google" | "vercel"; id: string; login: string; name: string; email: string };
 
 const databaseUrl = process.env.E2E_DATABASE_URL;
 if (!databaseUrl) throw new Error("E2E_DATABASE_URL is not set (the throwaway Postgres).");
@@ -62,7 +62,7 @@ const oauth = createServer(async (req, res) => {
     }
     if (req.method === "GET" && path === "/__health") return json(res, migrated ? 200 : 503, { migrated });
 
-    const authorize = /^\/(github|google)\/authorize$/.exec(path);
+    const authorize = /^\/(github|google|vercel)\/authorize$/.exec(path);
     if (req.method === "GET" && authorize) {
       const provider = authorize[1] as Identity["provider"];
       const who = next[provider];
@@ -77,7 +77,7 @@ const oauth = createServer(async (req, res) => {
       return res.end();
     }
 
-    const token = /^\/(github|google)\/token$/.exec(path);
+    const token = /^\/(github|google|vercel)\/token$/.exec(path);
     if (req.method === "POST" && token) {
       const form = new URLSearchParams(await body(req));
       const who = codes.get(form.get("code") ?? "");
@@ -86,6 +86,7 @@ const oauth = createServer(async (req, res) => {
       const access = `fake-${randomUUID()}`;
       tokens.set(access, who);
       if (token[1] === "github") return json(res, 200, { access_token: access, token_type: "bearer", scope: "read:user,user:email" });
+      if (token[1] === "vercel") return json(res, 200, { access_token: access, token_type: "Bearer", expires_in: 3600, scope: "openid email profile" });
       const now = Math.floor(Date.now() / 1000);
       const idToken = await new SignJWT({ email: who.email, email_verified: true, name: who.name, picture: "" })
         .setProtectedHeader({ alg: "HS256" })
@@ -102,6 +103,11 @@ const oauth = createServer(async (req, res) => {
       const who = bearer(req);
       if (!who) return json(res, 401, { message: "Bad credentials" });
       return json(res, 200, { id: Number(who.id), login: who.login, name: who.name, email: null, avatar_url: "" });
+    }
+    if (req.method === "GET" && path === "/vercel/userinfo") {
+      const who = bearer(req);
+      if (!who) return json(res, 401, { message: "Bad credentials" });
+      return json(res, 200, { sub: who.id, name: who.name, preferred_username: who.login, email: who.email, email_verified: true, picture: "" });
     }
     if (req.method === "GET" && path === "/github/user/emails") {
       const who = bearer(req);

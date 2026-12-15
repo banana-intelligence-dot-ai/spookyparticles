@@ -8,7 +8,7 @@
  *   Actions job (CI=true) is the one production-mode place it runs.
  * - The fake OAuth server and the database proxy must be on this machine (127.0.0.1 or localhost).
  *
- * When on, GitHub and Google sign-in run Better Auth's real providers and real /callback/:id route;
+ * When on, GitHub, Google and Vercel sign-in run Better Auth's real providers and real /callback/:id route;
  * only their server-to-server endpoints are pointed at the local fake server (authorize through the
  * provider's own authorizationEndpoint option, token and user info through a fetch rewrite of those
  * exact URLs). No sign-in bypass route and no seeded session exist.
@@ -63,9 +63,27 @@ export function e2eRewrites(origin: string): Record<string, string> {
   };
 }
 
+const VERCEL_SIGN_IN_PATHS: Record<string, string> = { "/login/oauth/token": "/vercel/token", "/login/oauth/userinfo": "/vercel/userinfo" };
+
+/**
+ * The fake server's URL for Vercel's two sign-in endpoints (token, userinfo), or null. Matched by host and exact path
+ * rather than a full URL, so this file names no Vercel API address: the claims proof allows only providers/ to do that.
+ * Every other Vercel URL (the real API) goes out untouched.
+ */
+export function e2eVercelSignInRewrite(origin: string, href: string): string | null {
+  let u: URL;
+  try {
+    u = new URL(href);
+  } catch {
+    return null;
+  }
+  const to = u.protocol === "https:" && u.hostname.endsWith(".vercel.com") ? VERCEL_SIGN_IN_PATHS[u.pathname] : undefined;
+  return to ? `${origin}${to}${u.search}` : null;
+}
+
 /** Browser-side authorize pages, set through each provider's own authorizationEndpoint option. */
 export function e2eAuthorizeEndpoints(origin: string) {
-  return { github: `${origin}/github/authorize`, google: `${origin}/google/authorize` };
+  return { github: `${origin}/github/authorize`, google: `${origin}/google/authorize`, vercel: `${origin}/vercel/authorize` };
 }
 
 const PATCHED = Symbol.for("spooky.e2e.fetch");
@@ -81,8 +99,9 @@ export function installE2EFetchRewrite(env: Env): void {
   globalThis.fetch = ((input: RequestInfo | URL, init?: RequestInit) => {
     const href = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
     const to = map[href.split("?")[0]];
-    if (!to) return real(input, init);
-    const target = to + (href.includes("?") ? href.slice(href.indexOf("?")) : "");
+    const vercel = to ? null : e2eVercelSignInRewrite(origin, href);
+    if (!to && !vercel) return real(input, init);
+    const target = vercel ?? to + (href.includes("?") ? href.slice(href.indexOf("?")) : "");
     return input instanceof Request ? real(new Request(target, input), init) : real(target, init);
   }) as typeof fetch;
   g[PATCHED] = true;

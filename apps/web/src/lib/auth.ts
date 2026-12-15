@@ -72,6 +72,7 @@ function createAuth() {
           ...vercelConfig,
           disableDefaultScope: true,
           scope: ["openid", "email", "profile"],
+          ...(e2eAuthorize ? { authorizationEndpoint: e2eAuthorize.vercel } : {}),
         },
       } : {}),
     },

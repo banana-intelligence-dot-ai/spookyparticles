@@ -1,5 +1,5 @@
 /**
- * #109: a brand-new person signs in with GitHub (then Google) through Better Auth's real callback,
+ * #109: a brand-new person signs in with GitHub (then Google, then Vercel) through Better Auth's real callback,
  * lands on /app, sees the setup card, and has a users row with no connections. Signing in again as
  * the same person reuses that account. The provider is the fake OAuth server in e2e/harness.ts.
  */
@@ -15,11 +15,11 @@ neonConfig.pipelineConnect = false;
 const pool = new Pool({ connectionString: process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgres@127.0.0.1:5432/spooky_e2e" });
 test.afterAll(() => pool.end());
 
-type Provider = "github" | "google";
+type Provider = "github" | "google" | "vercel";
 const run = Date.now().toString().slice(-9);
 const person = (provider: Provider, tag = "") => ({
   provider,
-  id: provider === "github" ? `7${tag === "" ? "" : tag === "arrival" ? 8 : 9}${run}` : `10${run}`,
+  id: provider === "github" ? `7${tag === "" ? "" : tag === "arrival" ? 8 : 9}${run}` : provider === "vercel" ? `vc${run}` : `10${run}`,
   login: `fresh-${provider}${tag}-${run}`,
   name: `Fresh ${provider}${tag} ${run}`,
   email: `fresh-${provider}${tag}-${run}@e2e.spookyparticles.test`,
@@ -56,10 +56,12 @@ async function signIn(page: Page, provider: Provider) {
   lastStart = Date.now();
   // D41: the homepage leads with GitHub; Google and Vercel sit behind "Other ways to sign in".
   if (provider !== "github") await page.getByRole("button", { name: "Other ways to sign in" }).first().click();
-  const label = provider === "github" ? "Continue with GitHub" : "Continue with Google";
+  const label = { github: "Continue with GitHub", google: "Continue with Google", vercel: "Continue with Vercel" }[provider];
   await page.getByRole("button", { name: label }).first().click();
   await page.waitForURL((u) => u.pathname === "/app", { timeout: 30_000 });
 }
+
+const CONNECT_FIRST_HEADLINE = "Spooky watches your Vercel crons and deploys.";
 
 test.setTimeout(90_000);
 
@@ -83,6 +85,7 @@ for (const provider of ["github", "google"] as const) {
     await signIn(page, provider);
     // T5: the lead card, in the words onboarding.tsx renders, with the one green button above the fold at both sizes.
     await expect(page.getByText("Watch any URL").first()).toBeVisible();
+    await expect(page.getByText(CONNECT_FIRST_HEADLINE)).toHaveCount(0);
     await firstScreen(page, `no-arrival-${provider}`, "Add a URL");
     await otherWaysReachable(page);
     await tabsFitAndScroll(page);
@@ -353,41 +356,48 @@ test("B14: arriving on /monitor-json-endpoint, then signing in, shows the JSON g
   await ctx.close();
 });
 
-test("B16: a Vercel sign-in with no Vercel connection puts Connect Vercel in Setup row 1, as the one primary", async ({ browser }) => {
-  const who = person("github", "vercel");
+test("connect-first: a brand-new Vercel sign-in lands on one screen with one action, Connect Vercel", async ({ browser }) => {
+  const who = person("vercel");
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await queue(who);
-  await signIn(page, "github");
-  // The fake server cannot be Vercel's sign-in, so record this account's provider as vercel directly. No
-  // connection row exists, which is the case the row is for.
-  const changed = await pool.query(`update account set provider_id = 'vercel' where user_id in (select id from "user" where email = $1)`, [who.email]);
-  expect(changed.rowCount).toBe(1);
-  expect((await rows(who.email)).connections).toBe(0);
-  await page.reload();
-  const line = page.getByText("Signing in with Vercel doesn't link your projects. Connect it and Spooky finds your crons.");
-  await expect(line).toBeVisible({ timeout: 20_000 });
-  await expect(page.getByRole("heading", { name: "Connect Vercel to find your crons" })).toHaveCount(0);
-  await page.setViewportSize({ width: 390, height: 844 });
-  const connect = page.getByRole("link", { name: "Connect Vercel", exact: true });
-  await expect(connect).toBeVisible();
-  const row = page.getByRole("heading", { name: "Connect a host" });
-  for (const el of [row, line, connect]) {
-    const box = await el.boundingBox();
-    expect(box).not.toBeNull();
-    expect(box!.y).toBeGreaterThanOrEqual(0);
-    expect(box!.y + box!.height).toBeLessThanOrEqual(844);
+  await signIn(page, "vercel");
+  const after = await rows(who.email);
+  expect(after.users).toHaveLength(1);
+  expect(after.accounts).toBe(1);
+  expect(after.connections).toBe(0);
+  expect((await pool.query(`select provider_id from account where user_id = any($1)`, [after.users])).rows).toEqual([{ provider_id: "vercel" }]);
+  await expect(page.getByRole("heading", { name: CONNECT_FIRST_HEADLINE })).toBeVisible({ timeout: 20_000 });
+  mkdirSync(SHOTS, { recursive: true });
+  for (const [w, h] of SIZES) {
+    await page.setViewportSize({ width: w, height: h });
+    // Exactly one primary button, "Connect Vercel", into the install path.
+    const primary = page.locator(".is-primary:visible");
+    await expect(primary).toHaveCount(1);
+    await expect(primary).toHaveText("Connect Vercel");
+    await expect(primary).toHaveAttribute("href", "/api/connect/vercel/start?ref=cf1");
+    await expect(page.getByRole("link", { name: "Paste a token instead" })).toHaveAttribute("href", "/app/settings?vercel=open#vercel");
+    // Nothing else above the fold: today's cards and the agent banner stay away.
+    for (const gone of ["Watch any URL", "Add a URL", "Connect your coding agent", "Other ways to set up"]) await expect(page.getByText(gone)).toHaveCount(0);
+    await expect(page.getByRole("group", { name: /not your data/ })).toHaveCount(0);
+    await expect(page.getByText("mock, not shipped")).toHaveCount(0);
+    for (const el of [page.getByRole("heading", { name: CONNECT_FIRST_HEADLINE }), primary]) {
+      const box = await el.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.y + box!.height).toBeLessThanOrEqual(h);
+    }
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await page.screenshot({ path: `${SHOTS}connect-first-vercel-${w}x${h}.png` });
+    shots.push(`connect-first-vercel-${w}x${h}.png`);
   }
-  await expect(page.locator(".is-primary:visible")).toHaveCount(1);
-  await expect(connect).toHaveClass(/\bis-primary\b/);
-  await firstScreen(page, "connect-vercel-card", "Connect Vercel");
+  expect(await catches(who.email)).toEqual({ incidents: 0, findings: 0, jobs: 0, checks: 0, alerts: 0 });
   await ctx.close();
 });
 
 // arrival-matrix-floor (REVIEW.md, Dec 9: a gate that can pass while checking nothing is not a gate). The arrivals are
 // JSON goal, Vercel sign-in, GitHub and Google, each photographed at two sizes. Last in the file, so it runs after them.
 test("arrival-matrix-floor: 4 arrivals at 2 sizes made 8 photographed first screens", async () => {
-  const names = ["arrival-json-goal", "connect-vercel-card", "no-arrival-github", "no-arrival-google"];
+  const names = ["arrival-json-goal", "connect-first-vercel", "no-arrival-github", "no-arrival-google"];
   const want = names.flatMap((n) => SIZES.map(([w, h]) => `${n}-${w}x${h}.png`));
   const made = [...new Set(shots)];
   const onDisk = want.filter((f) => existsSync(`${SHOTS}${f}`));

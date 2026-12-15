@@ -93,6 +93,8 @@ describe("fetch rewrite", () => {
     await fetch("https://api.github.com/user");
     await fetch("https://api.github.com/user/emails");
     await fetch("https://oauth2.googleapis.com/token", { method: "POST" });
+    await fetch("https://api.vercel.com/login/oauth/token", { method: "POST" });
+    await fetch("https://api.vercel.com/login/oauth/userinfo");
     await fetch("https://api.github.com/user/installations");
     await fetch("https://api.vercel.com/v2/user");
     expect(seen).toEqual([
@@ -100,6 +102,8 @@ describe("fetch rewrite", () => {
       "http://127.0.0.1:4580/github/user",
       "http://127.0.0.1:4580/github/user/emails",
       "http://127.0.0.1:4580/google/token",
+      "http://127.0.0.1:4580/vercel/token",
+      "http://127.0.0.1:4580/vercel/userinfo",
       "https://api.github.com/user/installations",
       "https://api.vercel.com/v2/user",
     ]);
