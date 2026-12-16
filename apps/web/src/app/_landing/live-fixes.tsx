@@ -248,27 +248,18 @@ export function JobTally({ rows }: { rows: PublicFix[] }) {
   }
   const isQuiet = (f: PublicFix) => f.what === "Scheduled job went quiet";
   const quiet = fixes.filter(isQuiet).length;
-  // Each bar is its own fix: amber for a quiet job, gray for any other kind, in feed order. The bracket marks each run of quiet bars.
-  const runs: [number, number][] = [];
-  fixes.forEach((f, i) => {
-    if (!isQuiet(f)) return;
-    const last = runs.at(-1);
-    if (last && last[1] === i - 1) last[1] = i;
-    else runs.push([i, i]);
-  });
+  // Each bar is its own fix: amber for a quiet job, gray for any other kind, in feed order.
   return (
     <figure>
       <div className="watch-box"><svg className="watch-art watch-wide h-12 w-full" viewBox={`0 0 ${RECENT_FIXES * 16} 48`} preserveAspectRatio="none" role="img" aria-label={`Quiet jobs: ${quiet}/${fixes.length}`}>
         {fixes.map((fix, i) => (
           <rect key={fix.id} x={i * 16 + 4} y="5" width="8" height="28" rx="1.5" fill={isQuiet(fix) ? "var(--amber)" : "var(--fg-3)"} />
         ))}
-        {runs.map(([s, e]) => <path key={s} d={`M${s * 16 + 4} 38v5h${(e - s) * 16 + 8}v-5`} fill="none" stroke="var(--amber)" opacity=".65" />)}
       </svg>
-      <svg className="watch-art watch-phone" width={fixes.length * 20 - 8} height="52" viewBox={`0 0 ${fixes.length * 20 - 8} 52`} preserveAspectRatio="none" role="img" aria-label={`Quiet jobs: ${quiet}/${fixes.length}`}>
+      <svg className="watch-art watch-phone" width={fixes.length * 20 - 8} height="40" viewBox={`0 0 ${fixes.length * 20 - 8} 40`} preserveAspectRatio="none" role="img" aria-label={`Quiet jobs: ${quiet}/${fixes.length}`}>
         {fixes.map((fix, i) => (
           <rect key={fix.id} x={i * 20} y="0" width="12" height="40" rx="2" fill={isQuiet(fix) ? "var(--amber)" : "var(--fg-3)"} />
         ))}
-        {runs.map(([s, e]) => <path key={s} d={`M${s * 20} 46v5h${(e - s) * 20 + 12}v-5`} fill="none" stroke="var(--amber)" opacity=".65" />)}
       </svg></div>
       <div className="watch-wide flex gap-4 font-mono text-label text-code">
         <span className="before:mr-1.5 before:inline-block before:h-2.5 before:w-1.5 before:bg-amber">quiet jobs</span>

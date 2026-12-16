@@ -138,8 +138,8 @@ describe("watch visuals", () => {
     const watch = (await render()).split('<ol class="watch ')[1].split("</ol>")[0];
     const phone = watch.match(/<svg[^>]*watch-phone[^>]*>(.*?)<\/svg>/)![1];
     expect([...phone.matchAll(/<rect[^>]*fill="var\(--(amber|fg-3)\)"/g)].map((m) => m[1])).toEqual(["amber", "fg-3", "amber"]);
-    // One bracket per run of quiet bars, so the two separated quiet bars get two.
-    expect(phone.match(/<path /g)).toHaveLength(2);
+    // No brackets under the bars: the caption says what they count.
+    expect(phone.match(/<path /g)).toBeNull();
   });
 
   it("shows the latest matching event per visual and omits unsupported kinds", async () => {
@@ -180,7 +180,7 @@ describe("watch visuals", () => {
         "Nov 12, fixed in 1h 8m",
         "Nov 12 · checked live",
         "Days until expiry",
-        "Starts backup workflow, if set up",
+        "Runs backup workflow, if set up",
       ]
     `);
   });

@@ -116,7 +116,7 @@ export function Watch({ recent }: { recent: Feed | null }) {
               </svg>
               GitHub workflow
             </div></div>
-            <figcaption>Starts backup workflow, if set up</figcaption>
+            <figcaption>Runs backup workflow, if set up</figcaption>
           </figure>
         </li>
       </ol>
