@@ -33,7 +33,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: banana-intelligence-dot-ai/spookyparticles/packages/test-guard@__PUBLISHED_SHA__
+      - uses: banana-intelligence-dot-ai/spookyparticles/packages/test-guard@5364e1b6151aa28ded66c94d54468249aa766f7b
 ```
 
 Pin the full commit sha, not a branch. `fetch-depth: 0` is needed so the base and head commits are both present. Use `pull_request`, never `pull_request_target`. The runner needs Node 20 or newer, which `ubuntu-latest` has.
