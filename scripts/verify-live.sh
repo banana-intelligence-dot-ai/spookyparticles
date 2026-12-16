@@ -30,9 +30,9 @@ check /api/health/watch 200 '"ok":true'
 # The sha the test-guard page tells people to pin has the Action on the public mirror.
 sha=$(curl -s --max-time 15 -A "$mon" -H 'X-Spooky-Monitor: 1' "$base/ai-agent-skipped-tests" | grep -o 'packages/test-guard@[0-9a-f]\{40\}' | head -1 | cut -d@ -f2)
 if [ -n "$sha" ] && curl -fsS --max-time 15 -o /dev/null "https://raw.githubusercontent.com/banana-intelligence-dot-ai/spookyparticles/$sha/packages/test-guard/action.yml"; then echo "ok   test-guard pinned sha ${sha%"${sha#???????}"} has action.yml"; else echo "FAIL /ai-agent-skipped-tests: pinned sha \"$sha\" has no packages/test-guard/action.yml on the mirror"; fails=$((fails + 1)); fi
-# The MCP endpoint answers, and refuses a call with no key.
-code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -A "$mon" -H 'X-Spooky-Monitor: 1' -X POST "$base/api/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}')
-if [ "$code" = 401 ]; then echo "ok   /api/mcp refuses no key"; else echo "FAIL /api/mcp: http $code, want 401"; fails=$((fails + 1)); fi
+# The MCP endpoint answers, and refuses a tool call with no key. (Describing itself, tools/list, may be keyless.)
+code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -A "$mon" -H 'X-Spooky-Monitor: 1' -X POST "$base/api/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"list_jobs","arguments":{}}}')
+if [ "$code" = 401 ]; then echo "ok   /api/mcp refuses a tool call with no key"; else echo "FAIL /api/mcp tools/call: http $code, want 401"; fails=$((fails + 1)); fi
 # B21b: saving a fallback on the paused house check-in is never refused and warns of nothing when its workflow is active. The key goes in on stdin; skips without it.
 if [ -n "${SPOOKY_WRITE_KEY:-}" ]; then
   body=$(mktemp)
