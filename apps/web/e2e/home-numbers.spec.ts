@@ -53,8 +53,17 @@ for (const n of [1, 25, 250]) {
     await expect(page.locator("#fixes-h")).toHaveText(new RegExp(`^${closed} ${word} since [A-Z][a-z]{2} \\d+\\.$`));
     // The list is complete once every page has loaded.
     await expect(page.getByRole("group", { name: "Fix feed summary" })).toHaveAttribute("aria-busy", "false");
-    await expect(page.locator(".since-sub")).toHaveText(new RegExp(`^${all.length} breaks fixed after an alert, median 39m$`));
+    // closed loops are a subset of all fixes; the line says so, with both numbers the feed gives.
+    const breaks = all.length === 1 ? "break" : "breaks";
+    await expect(page.locator(".since-sub")).toHaveText(`${all.length} ${breaks} fixed after an alert, median 39m; ${closed} reached an agent and a live check.`);
+    expect(closed).toBeLessThanOrEqual(all.length);
     await expect(page.locator(".since-sub")).not.toContainText("fixes");
+
+    // The jobs caption says what the bars count: quiet jobs among the newest 25 fixes, singular-safe.
+    const newest = all.slice(0, 25);
+    const quiet = newest.filter((f) => f.what === "Scheduled job went quiet").length;
+    const noun = quiet === 1 ? "was a quiet job" : "were quiet jobs";
+    await expect(page.locator("ol.watch > li").first().locator("figcaption")).toHaveText(new RegExp(`^${quiet} of ${newest.length} ${noun}(, latest fixed in .+)?$`));
 
     // Push checks draws from the newest closed Deploy failed, the same source as master (kind Deploy failed, checked live), never another kind.
     const deploy = all.find((f) => f.what === "Deploy failed" && f.agent && f.checked);
@@ -69,16 +78,16 @@ for (const n of [1, 25, 250]) {
     }
 
     // Every watch caption date comes from a closed loop the strip or the list shows.
-    const fixAt = await page.locator(".fix-row .fix-at").evaluateAll((els) => els.map((e) => (e.textContent ?? "").split(" · ")[0]));
+    const fixAt = await page.locator(".fix-row .fix-times").evaluateAll((els) => els.map((e) => e.textContent ?? ""));
     const caption = (li: number) => page.locator("ol.watch > li").nth(li).locator("figcaption").first();
     if (closed > 0) {
       const dates: string[] = [];
-      for (const li of [0, 2]) {
+      for (const li of [2]) {
         if ((await page.locator("ol.watch > li").nth(li).locator("figcaption").count()) === 0) continue; // no closed loop of that kind: no caption
         const text = await caption(li).textContent();
         if (text) dates.push(text.split(",")[0]);
       }
-      for (const d of dates) expect(fixAt, `caption date ${d}`).toContain(d);
+      for (const d of dates) expect(fixAt.some((t) => t.includes(d)), `caption date ${d}`).toBe(true);
     }
   });
 }

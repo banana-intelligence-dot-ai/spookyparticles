@@ -70,10 +70,12 @@ test.describe("homepage-words-floor-and-cap", () => {
       await expect(label).toHaveCSS("font-family", /mono/i);
     }
     const quiet = rows.first().locator("figcaption");
-    await expect(quiet).toHaveText("Dec 9, fixed in 28m", { useInnerText: true });
+    // The feed has 10 fixes, all quiet jobs; the newest closed one landed Dec 9, 28 minutes.
+    const jobsCaption = "10 of 10 were quiet jobs, latest fixed in 28m";
+    await expect(quiet).toHaveText(jobsCaption, { useInnerText: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(quiet).toHaveText("Dec 9, quiet job fixed in 28m", { useInnerText: true });
-    await expect(quiet).toHaveCSS("height", "18px");
+    await expect(quiet).toHaveText(jobsCaption, { useInnerText: true });
+    expect((await quiet.boundingBox())!.height).toBeLessThanOrEqual(54); // at most three lines at 390
     for (const row of await rows.all()) {
       await expect(row).toHaveCSS("padding-top", "24px");
     }
@@ -216,12 +218,13 @@ test.describe("strip-legend", () => {
     [390, 100],
     [312, 125],
   ]) {
-    test(`the legend reads caught and checked live and wraps with no sideways scroll at ${w}, text ${scale}%`, async ({ page }) => {
+    test(`the legend is two dots with a spoken label and wraps with no sideways scroll at ${w}, text ${scale}%`, async ({ page }) => {
       await open(page, w, 844);
       if (scale !== 100) await page.evaluate((x) => void (document.documentElement.style.fontSize = `${x}%`), scale);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const legend = page.locator("#live-fixes .fix-legend");
-      await expect(legend.locator("> span")).toHaveText(["caught", "checked live"]);
+      await expect(legend).toHaveAttribute("aria-label", /caught.*checked live/);
+      await expect(legend).toHaveText("");
       const m = await legend.evaluate((el) => ({
         sw: document.documentElement.scrollWidth,
         cw: document.documentElement.clientWidth,

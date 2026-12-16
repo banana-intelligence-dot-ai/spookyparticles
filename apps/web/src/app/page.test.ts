@@ -131,6 +131,17 @@ describe("watch visuals", () => {
     expect(watch).toContain("Fix live ·");
   });
 
+  it("colors each job bar by its own fix: quiet is amber, anything else gray, in feed order", async () => {
+    const quiet = (n: number) => fix(n, true);
+    const deploy = { ...fix(2, true), what: "Deploy failed" };
+    mocks.publicFeed.mockResolvedValue(serverFeed([quiet(3), deploy, quiet(1)]));
+    const watch = (await render()).split('<ol class="watch ')[1].split("</ol>")[0];
+    const phone = watch.match(/<svg[^>]*watch-phone[^>]*>(.*?)<\/svg>/)![1];
+    expect([...phone.matchAll(/<rect[^>]*fill="var\(--(amber|fg-3)\)"/g)].map((m) => m[1])).toEqual(["amber", "fg-3", "amber"]);
+    // One bracket per run of quiet bars, so the two separated quiet bars get two.
+    expect(phone.match(/<path /g)).toHaveLength(2);
+  });
+
   it("shows the latest matching event per visual and omits unsupported kinds", async () => {
     const deploy = { ...fix(48, true), what: "Deploy failed" };
     const recent = [
@@ -152,20 +163,20 @@ describe("watch visuals", () => {
     expect(rows[3]).toContain("Fix live · Nov 12 00:00 UTC");
     // Push checks draws from the newest closed Deploy failed (fix 48), never from the newer closed Project check failed (fix 60, Nov 12 12:00).
     expect(rows[3]).not.toContain("Nov 12 12:00");
-    expect(rows[0]).toContain('<span class="watch-kind">quiet job </span>fixed in');
-    const proofs = rows.map((row) => {
+    // The jobs caption says what the bars count: quiet jobs among the newest fixes, then the latest closed one.
+    expect(rows[0]).toMatch(/\d+ of \d+ were <span class="watch-kind">quiet jobs<\/span>, latest fixed in \d/);
+    const proofs = rows.map((row, index) => {
       expect(row).toContain("<figure");
       const captions = [...row.matchAll(/<figcaption[^>]*>(.*?)<\/figcaption>/g)];
       expect(captions).toHaveLength(1);
-      // The amber kind word shows on phones only (display:none on desktop), so it is outside the 6-word cap.
-      const proof = captions[0][1].replace(/<span class="watch-kind">.*?<\/span>/g, "").replace(/<[^>]+>/g, "").trim();
-      expect(proof.split(/\s+/).length).toBeLessThanOrEqual(6);
+      const proof = captions[0][1].replace(/<[^>]+>/g, "").trim();
+      if (index > 0) expect(proof.split(/\s+/).length).toBeLessThanOrEqual(6); // row 0 is the jobs count sentence
       return proof;
     });
     expect(proofs).toMatchInlineSnapshot(`
       [
-        "Nov 11, fixed in 1h",
-        "Alert after the grace period",
+        "2 of 5 were quiet jobs, latest fixed in 1h",
+        "Alert after grace",
         "Nov 12, fixed in 1h 8m",
         "Nov 12 · checked live",
         "Days until expiry",

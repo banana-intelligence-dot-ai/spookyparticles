@@ -58,7 +58,7 @@ export function Watch({ recent }: { recent: Feed | null }) {
               <span className="watch-grace"><span className="bg-bg-deep px-2">silence</span></span>
               <span className="text-red">alert</span>
             </div></div>
-            <figcaption>Alert after the grace period</figcaption>
+            <figcaption>Alert after grace</figcaption>
           </figure>
         </li>
         <li data-reveal>

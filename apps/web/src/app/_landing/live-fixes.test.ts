@@ -76,11 +76,11 @@ describe("closed-loop rows", () => {
       caughtAt: "2026-11-21T14:00:00.000Z",
       caught: "Nov 21 14:00",
       fixed: "Dec 10 14:00",
-      label: "Dec 10 · 19d to fix",
+      label: "19d to fix",
     });
     expect(formatFixRow({ ...fix, minutes: fix.minutes + 1 })).toMatchObject({
       caught: "Nov 21 13:59",
-      label: "Dec 10 · 19d to fix",
+      label: "19d to fix",
     });
   });
 

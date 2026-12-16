@@ -52,8 +52,7 @@
 .watch-box {
   display: contents;
 }
-.watch-phone,
-.watch-kind {
+.watch-phone {
   display: none;
 }
 @media (max-width: 820px) {
@@ -88,7 +87,6 @@
     max-width: 100%;
   }
   .watch .watch-kind {
-    display: inline;
     color: var(--amber);
   }
   /* Check-ins: the hatched grace band and the dashed window are 40px. */

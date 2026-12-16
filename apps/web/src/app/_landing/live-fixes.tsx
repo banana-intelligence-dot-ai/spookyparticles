@@ -16,6 +16,9 @@ export { isClosedLoop, STRIP_ROWS, stripRows };
 /** 1 fix, 2 fixes. */
 export const fixesWord = (n: number) => (n === 1 ? "fix" : "fixes");
 
+/** 1 break, 2 breaks. */
+const breaksWord = (n: number) => (n === 1 ? "break" : "breaks");
+
 /** The one closed-loop number. The top bar and the strip both read it. The feed counts every account; the rows are the fallback. */
 export function closedLoopCount(feed: Feed | null, rows: PublicFix[] = []): number {
   if (!feed) return 0;
@@ -243,26 +246,37 @@ export function JobTally({ rows }: { rows: PublicFix[] }) {
       </figure>
     );
   }
-  const quiet = fixes.filter((f) => f.what === "Scheduled job went quiet").length;
+  const isQuiet = (f: PublicFix) => f.what === "Scheduled job went quiet";
+  const quiet = fixes.filter(isQuiet).length;
+  // Each bar is its own fix: amber for a quiet job, gray for any other kind, in feed order. The bracket marks each run of quiet bars.
+  const runs: [number, number][] = [];
+  fixes.forEach((f, i) => {
+    if (!isQuiet(f)) return;
+    const last = runs.at(-1);
+    if (last && last[1] === i - 1) last[1] = i;
+    else runs.push([i, i]);
+  });
   return (
     <figure>
       <div className="watch-box"><svg className="watch-art watch-wide h-12 w-full" viewBox={`0 0 ${RECENT_FIXES * 16} 48`} preserveAspectRatio="none" role="img" aria-label={`Quiet jobs: ${quiet}/${fixes.length}`}>
         {fixes.map((fix, i) => (
-          <rect key={fix.id} x={i * 16 + 4} y="5" width="8" height="28" rx="1.5" fill={i < quiet ? "var(--amber)" : "var(--fg-3)"} />
+          <rect key={fix.id} x={i * 16 + 4} y="5" width="8" height="28" rx="1.5" fill={isQuiet(fix) ? "var(--amber)" : "var(--fg-3)"} />
         ))}
-        {quiet > 0 && <path d={`M4 38v5h${quiet * 16 - 8}v-5`} fill="none" stroke="var(--amber)" opacity=".65" />}
+        {runs.map(([s, e]) => <path key={s} d={`M${s * 16 + 4} 38v5h${(e - s) * 16 + 8}v-5`} fill="none" stroke="var(--amber)" opacity=".65" />)}
       </svg>
       <svg className="watch-art watch-phone" width={fixes.length * 20 - 8} height="52" viewBox={`0 0 ${fixes.length * 20 - 8} 52`} preserveAspectRatio="none" role="img" aria-label={`Quiet jobs: ${quiet}/${fixes.length}`}>
         {fixes.map((fix, i) => (
-          <rect key={fix.id} x={i * 20} y="0" width="12" height="40" rx="2" fill={i < quiet ? "var(--amber)" : "var(--fg-3)"} />
+          <rect key={fix.id} x={i * 20} y="0" width="12" height="40" rx="2" fill={isQuiet(fix) ? "var(--amber)" : "var(--fg-3)"} />
         ))}
-        {quiet > 0 && <path d={`M0 46v5h${quiet * 20 - 8}v-5`} fill="none" stroke="var(--amber)" opacity=".65" />}
+        {runs.map(([s, e]) => <path key={s} d={`M${s * 20} 46v5h${(e - s) * 20 + 12}v-5`} fill="none" stroke="var(--amber)" opacity=".65" />)}
       </svg></div>
       <div className="watch-wide flex gap-4 font-mono text-label text-code">
         <span className="before:mr-1.5 before:inline-block before:h-2.5 before:w-1.5 before:bg-amber">quiet jobs</span>
         <span className="before:mr-1.5 before:inline-block before:h-2.5 before:w-1.5 before:bg-fg-3">other fixes</span>
       </div>
-      {latest && latestDate && <figcaption>{latestDate}, <span className="watch-kind">quiet job </span>fixed in {waitLabel(latest.minutes)}</figcaption>}
+      <figcaption>
+        {quiet} of {fixes.length} {quiet === 1 ? "was a" : "were"} <span className="watch-kind">quiet {quiet === 1 ? "job" : "jobs"}</span>{latest && latestDate ? <>, latest fixed in {waitLabel(latest.minutes)}</> : null}
+      </figcaption>
     </figure>
   );
 }
@@ -301,7 +315,7 @@ export function formatFixRow(fix: PublicFix) {
     caughtAt,
     caught,
     fixed,
-    label: `${date} · ${waitLabel(fix.minutes)} to fix`,
+    label: `${waitLabel(fix.minutes)} to fix`,
   };
 }
 
@@ -323,7 +337,7 @@ function FixRow({ fix, count, length, preview = false }: CollapsedFixRow & { len
   const status = [fix.agent && "An agent got it", fix.checked && "Spooky checked it live"].filter(Boolean).join(". ");
   return (
     <li className="fix-row" data-fix-count={count} data-reveal={preview || undefined}>
-      <span className="fix-what">{fix.what}{count > 1 ? <span className="font-mono text-fg-2"> ×{count}</span> : null}</span>
+      <span className="fix-what">{count > 1 && fix.what === "Deploy failed" ? `${count} ${count === 1 ? "deploy" : "deploys"} failed` : fix.what}{count > 1 && fix.what !== "Deploy failed" ? <span className="font-mono text-fg-2"> ×{count}</span> : null}</span>
       <span className="fix-at">{row.label}</span>
       <span
         className="fix-pair"
@@ -367,13 +381,17 @@ export function LiveFixesView({ feed, all, strip, complete, updating, loading }:
         <span className="font-mono tabular-nums">{closed}</span>{` ${fixesWord(closed)} since ${shortDate(feed.since ?? feed.checkedAt)}.`}
       </h2>
       <p className="since-sub" data-reveal>
-        <span className="font-mono tabular-nums">{feed.fixed}</span> breaks fixed after an alert
-        {feed.medianMinutes !== null && <>, median <span className="font-mono">{waitLabel(feed.medianMinutes)}</span></>}
+        <span className="font-mono tabular-nums">{feed.fixed}</span> {breaksWord(feed.fixed)} fixed after an alert
+        {feed.medianMinutes !== null && <>, median <span className="font-mono">{waitLabel(feed.medianMinutes)}</span></>}; <span className="font-mono tabular-nums">{closed}</span> reached an agent and a live check.
       </p>
-      <p className="fix-legend">
-        <span><span className="leg leg-caught" aria-hidden />caught</span>
-        {listOpen && <span><span className="leg leg-agent" aria-hidden />agent got it</span>}
-        <span><span className="leg leg-checked" aria-hidden />checked live</span>
+      <p
+        className="fix-legend"
+        role="img"
+        aria-label={`Legend: red dot, caught. ${listOpen ? "Hollow mark, an agent got it. " : ""}Green ring, checked live.`}
+      >
+        <span><span className="leg leg-caught" aria-hidden /></span>
+        {listOpen && <span><span className="leg leg-agent" aria-hidden /></span>}
+        <span><span className="leg leg-checked" aria-hidden /></span>
       </p>
       <p hidden id={summaryId}>
         {feedSummary(feed, all, updating)} The feed is anonymous: a time, the kind of break, and how long the fix took.
