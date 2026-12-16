@@ -873,12 +873,14 @@ body {
   color: var(--fg);
 }
 
-/* The sweep: what the head has not reached yet waits, then lands as it passes. */
+/* The sweep: what the head has not reached yet waits dimmed, then lands as it passes. Nothing is ever hidden:
+   with no script, no observer or no animation frames the finished frame stays on screen, and a waiting mark
+   keeps at least its 0.85 tint. */
 .trace-dyn {
   transition: opacity 0.45s cubic-bezier(0.23, 1, 0.32, 1);
 }
 .trace-dyn:not(.on) {
-  opacity: 0;
+  opacity: 0.85;
 }
 
 /* Section two: every fix, newest first, in the trace's marks. */

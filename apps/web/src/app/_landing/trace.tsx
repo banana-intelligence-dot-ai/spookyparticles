@@ -60,19 +60,18 @@ export function Trace() {
       return;
     }
     const began = performance.now();
+    // The first animation frame drops the finished frame to the start. If frames never run, it stays finished.
     const tick = (now: number) => {
       const x = clamp01((now - began) / SWEEP_MS);
       setHead(TRACE.t0 + ease(x) * SPAN);
       if (x < 1) frame.current = requestAnimationFrame(tick);
     };
-    setHead(TRACE.t0);
     frame.current = requestAnimationFrame(tick);
   }, []);
 
   useEffect(() => {
     setArmed(true);
     if (!shouldSweep(window.matchMedia)) return;
-    setHead(TRACE.t0);
     const el = root.current;
     if (!el || typeof IntersectionObserver === "undefined") {
       sweep();
@@ -145,7 +144,7 @@ export function Trace() {
       <div className="trace-wide" aria-hidden>
         <div ref={axis} className="trace-axis">
           <TraceLine kind="grey" style={{ right: `${100 - at(TRACE.start)}%` }} />
-          <TraceLine kind="build" style={{ ...x(TRACE.start), width: `${at(TRACE.fail) - at(TRACE.start)}%`, opacity: on(TRACE.start) ? 1 : 0 }} />
+          <TraceLine kind="build" style={{ ...x(TRACE.start), width: `${at(TRACE.fail) - at(TRACE.start)}%`, opacity: on(TRACE.start) ? 1 : 0.85 }} />
           <TraceWash style={{ ...x(TRACE.fail), width: `${at(TRACE.live) - at(TRACE.fail)}%` }} />
           <TraceLine kind="red" style={{ ...x(TRACE.fail), width: `${at(TRACE.live) - at(TRACE.fail)}%` }} />
           <TraceLine kind="green" style={x(TRACE.live)} />
