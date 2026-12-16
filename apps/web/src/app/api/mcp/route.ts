@@ -4,6 +4,8 @@ import { toolsFor } from "@/lib/mcp/tools";
 import { requireActor } from "@/lib/require-actor";
 import { recordAgentUse } from "@/lib/agent-use";
 import { connection } from "next/server";
+import { allowKeyless, describeTools, isKeylessBody } from "@/lib/mcp/keyless";
+import { clientIp } from "@/lib/ip-limit";
 
 export const GET = async (req: Request) => {
   await connection();
@@ -14,6 +16,18 @@ export const GET = async (req: Request) => {
 export const POST = api(async (req) => {
   // A cookie must never authenticate the MCP route. requireActor shares the REST key path.
   if (!/^Bearer\s+\S+$/i.test(req.headers.get("authorization")?.trim() ?? "")) {
+    // No key: describe the server only (initialize, ping, tools/list), so directory checks can read it. Anything else is 401.
+    const body = await req.text();
+    if (isKeylessBody(body)) {
+      if (!allowKeyless(clientIp(req))) {
+        return json({ error: "Too many requests without a key. Send a Bearer agent key, or try again in a minute." }, { status: 429, headers: { "retry-after": "60" } });
+      }
+      const response = await handleJsonRpc(body, describeTools());
+      if (response === null || (Array.isArray(response) && response.length === 0)) {
+        return new Response(null, { status: 202, headers: { "cache-control": "no-store" } });
+      }
+      return json(response);
+    }
     return json({ error: "A Bearer agent key is required" }, { status: 401, headers: { "WWW-Authenticate": "Bearer" } });
   }
   let actor;
