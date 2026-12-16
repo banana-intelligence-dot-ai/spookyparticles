@@ -24,10 +24,6 @@ test("homepage body word cap at 390px", async ({ page }) => {
 
   const words = await page.evaluate(() => document.body.innerText.split(/\s+/).filter(Boolean).length);
   console.log(`body innerText words = ${words}`);
-  // TODO: flip to blocking on 2026-12-16
-  if (process.env.WORD_CAP_ENFORCE === "1") {
-    expect(words).toBeLessThanOrEqual(250);
-  } else if (words > 250) {
-    console.warn(`Homepage exceeds the 250-word cap (${words} words)`);
-  }
+  // Blocking since 2026-12-16: the log-only week stayed at or under the cap (249 on master).
+  expect(words).toBeLessThanOrEqual(250);
 });
