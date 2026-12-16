@@ -539,6 +539,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
         minCount: { type: "integer", minimum: 0, maximum: 1000000000, description: "Optional smallest item count a good run reports" },
         failRateThreshold: { type: "integer", minimum: 1, maximum: 100, description: "Failed percent that the rolling 24 hour rate must exceed, default 10" },
         failRateMinAttempts: { type: "integer", minimum: 1, maximum: 1000000000, description: "Counted runs required before fail rate alerts, default 5" },
+        failRateWindow: { type: "string", enum: ["24h", "ping"], description: "24h (default) judges the rolling 24 hour sum. ping judges each ping on its own counts, for a job that sends one batch per day" },
         mode: { type: "string", enum: ["total", "count"], description: "Value is a running total or a per-ping count" },
         cap: { type: "number", exclusiveMinimum: 0, description: "Warn at 80 percent and page at 100 percent" },
         resetText: { type: "string", maxLength: 120, description: "Optional cap reset text shown in alerts" },
@@ -546,7 +547,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
         milestone: { type: "number", exclusiveMinimum: 0, description: "Alert at each multiple" },
         probe: { type: "object", description: "JSON outcome check: {url, expect: [{path, op, value, where?, cmp?}]}. List paths may use * for array elements." },
       }, required: ["name"] },
-      validate: (input) => validate(input, ["name"], ["name", "periodMinutes", "graceMinutes", "project", "ref", "factory", "metricName", "owner", "alertMode", "schedule", "timeZone", "maxRunMinutes", "fallback", "minCount", "failRateThreshold", "failRateMinAttempts", "mode", "cap", "resetText", "dailyThreshold", "milestone", "probe"])
+      validate: (input) => validate(input, ["name"], ["name", "periodMinutes", "graceMinutes", "project", "ref", "factory", "metricName", "owner", "alertMode", "schedule", "timeZone", "maxRunMinutes", "fallback", "minCount", "failRateThreshold", "failRateMinAttempts", "failRateWindow", "mode", "cap", "resetText", "dailyThreshold", "milestone", "probe"])
         ?? (input.alertMode !== undefined && input.alertMode !== "normal" && input.alertMode !== "fixer_only" && input.alertMode !== "log_only" ? "alertMode: normal, fixer_only or log_only" : null),
       run: async (input) => viaApi(async () => {
         let warnings: string[] = [];
@@ -623,6 +624,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
         minCount: { type: ["integer", "null"], minimum: 0, maximum: 1000000000 },
         failRateThreshold: { type: "integer", minimum: 1, maximum: 100 },
         failRateMinAttempts: { type: "integer", minimum: 1, maximum: 1000000000 },
+        failRateWindow: { type: "string", enum: ["24h", "ping"] },
         mode: { type: "string", enum: ["total", "count"] },
         cap: { type: ["number", "null"], exclusiveMinimum: 0 },
         resetText: { type: ["string", "null"], maxLength: 120 },
@@ -634,7 +636,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
         timeZone: { type: ["string", "null"], maxLength: 60 },
         probe: { type: ["object", "null"], description: "null, or {url, expect: [{path, op, value, where?, cmp?}]}, or {url, page: {links, answer}}. List paths may use * for array elements. A page that reads a database runs on the schedule: keep it no more often than the jobs it watches." },
       }, required: ["job_id"] },
-      validate: (input) => validate(input, ["job_id"], ["job_id", "name", "periodMinutes", "graceMinutes", "project", "factory", "metricName", "owner", "alertMode", "maxRunMinutes", "fallback", "minCount", "failRateThreshold", "failRateMinAttempts", "mode", "cap", "resetText", "dailyThreshold", "milestone", "paused", "pausedUntil", "schedule", "timeZone", "probe"])
+      validate: (input) => validate(input, ["job_id"], ["job_id", "name", "periodMinutes", "graceMinutes", "project", "factory", "metricName", "owner", "alertMode", "maxRunMinutes", "fallback", "minCount", "failRateThreshold", "failRateMinAttempts", "failRateWindow", "mode", "cap", "resetText", "dailyThreshold", "milestone", "paused", "pausedUntil", "schedule", "timeZone", "probe"])
         ?? (UUID.test(input.job_id as string) ? null : "job_id must be a job ID")
         ?? (input.alertMode !== undefined && input.alertMode !== "normal" && input.alertMode !== "fixer_only" && input.alertMode !== "log_only" ? "alertMode: normal, fixer_only or log_only" : null)
         ?? (input.paused !== undefined && typeof input.paused !== "boolean" ? "paused must be true or false" : null),

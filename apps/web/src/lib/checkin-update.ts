@@ -2,6 +2,7 @@ import type { Actor } from "@/lib/actor";
 import { cleanCount, cleanFactory, cleanPausedUntil, cleanMetricName, cleanMinutes, cleanName, cleanOwner, cleanRuleNumber, getJob, updateJob } from "@/lib/checkins";
 import { ApiError } from "@/lib/api-error";
 import { alertModeInput } from "@/lib/checkin-alert-mode";
+import { cleanFailRateWindow } from "@/lib/checkin-fail-rate";
 import { cleanFallback, fallbackRepoProblem, FallbackLimitError } from "@/lib/fallback";
 import { fallbackBlockMessage, recordFallbackCheck, runFallbackCheck, type FallbackCheck } from "@/lib/fallback-check";
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
@@ -97,6 +98,11 @@ export async function updateJobFromBody(actor: Actor, id: string, body: Record<s
     const attempts = cleanCount(body.failRateMinAttempts);
     if (attempts === null || attempts < 1) throw new ApiError(400, "fail_rate_min_attempts", "failRateMinAttempts: whole count, at least 1");
     patch.failRateMinAttempts = attempts;
+  }
+  if (body.failRateWindow !== undefined) {
+    const window = cleanFailRateWindow(body.failRateWindow);
+    if (window === null) throw new ApiError(400, "fail_rate_window", "failRateWindow: 24h or ping");
+    patch.failRateWindow = window;
   }
   if (body.mode !== undefined) {
     if (body.mode !== "total" && body.mode !== "count") throw new ApiError(400, "mode", "mode: total or count");

@@ -2,6 +2,7 @@ import type { Actor } from "@/lib/actor";
 import { cleanCount, cleanFactory, cleanMetricName, cleanMinutes, cleanName, cleanOwner, cleanRuleNumber, createJob, schedulePeriodMinutes } from "@/lib/checkins";
 import { ApiError } from "@/lib/api-error";
 import { alertModeInput } from "@/lib/checkin-alert-mode";
+import { cleanFailRateWindow } from "@/lib/checkin-fail-rate";
 import { cleanFallback, fallbackRepoProblem, FallbackLimitError } from "@/lib/fallback";
 import { fallbackBlockMessage, recordFallbackCheck, runFallbackCheck, type FallbackCheck } from "@/lib/fallback-check";
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput, type Probe } from "@/lib/probes";
@@ -50,6 +51,8 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
   if (failRateThreshold === null || failRateThreshold < 1) throw new ApiError(400, "fail_rate_threshold", "failRateThreshold: whole percent, 1 to 100");
   const failRateMinAttempts = body.failRateMinAttempts === undefined ? 5 : cleanCount(body.failRateMinAttempts);
   if (failRateMinAttempts === null || failRateMinAttempts < 1) throw new ApiError(400, "fail_rate_min_attempts", "failRateMinAttempts: whole count, at least 1");
+  const failRateWindow = body.failRateWindow === undefined ? "24h" : cleanFailRateWindow(body.failRateWindow);
+  if (failRateWindow === null) throw new ApiError(400, "fail_rate_window", "failRateWindow: 24h or ping");
   const mode = body.mode === undefined ? "total" : body.mode;
   const alertMode = alertModeInput(body.alertMode === undefined ? "normal" : body.alertMode);
   if (!alertMode) throw new ApiError(400, "alertMode", "alertMode: normal or fixer_only");
@@ -74,7 +77,7 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
       if (blocked) throw new Error(blocked);
     } catch (err) { throw new ApiError(err instanceof FallbackLimitError ? 422 : 400, "fallback", (err as Error).message); }
   }
-  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, failRateThreshold, failRateMinAttempts, mode, resetText, ...rules, schedule: options.unionSchedule ?? schedule, timeZone, probe, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, vercelProjectId: options.vercelProjectId, path: options.path, onInserted: options.onInserted });
+  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, failRateThreshold, failRateMinAttempts, failRateWindow, mode, resetText, ...rules, schedule: options.unionSchedule ?? schedule, timeZone, probe, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, vercelProjectId: options.vercelProjectId, path: options.path, onInserted: options.onInserted });
   if (check) { const warnings = await recordFallbackCheck(actor, job.id, check); options.onWarnings?.(warnings); options.onCheck?.(check); }
   if (ref) await recordUsage({ event: "checkin_created", userId: actor.userId, arrival: { ref } });
   return job;

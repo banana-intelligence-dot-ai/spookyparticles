@@ -22,7 +22,7 @@ import { insertJobAlert } from "./alerts/job-alert";
 import type { Probe } from "./probes";
 import type { AlertMode } from "./checkin-alert-mode";
 import { markIncident, startFallback, type Fallback } from "./fallback";
-import { countBucketAt, failRateReason, failRateState, failRateTransition, FAIL_RATE_PRUNE_MS, FAIL_RATE_WINDOW_MS, type CountSummary } from "./checkin-fail-rate";
+import { countBucketAt, summarizeCounts, type FailRateWindow, failRateReason, failRateState, failRateTransition, FAIL_RATE_PRUNE_MS, FAIL_RATE_WINDOW_MS, type CountSummary } from "./checkin-fail-rate";
 
 export { jobIssue, type JobIssue } from "./checkin-issue";
 
@@ -72,6 +72,8 @@ export type JobView = {
   minCount: number | null;
   failRateThreshold: number;
   failRateMinAttempts: number;
+  /** "24h" judges the rolling 24h sum; "ping" judges the latest counted ping alone. */
+  failRateWindow: FailRateWindow;
   failRateBreached: boolean;
   okCount24h: number | null;
   failedCount24h: number | null;
@@ -189,6 +191,7 @@ function view(j: typeof schema.checkinJobs.$inferSelect, nowMs = Date.now(), cou
     minCount: j.minCount,
     failRateThreshold: j.failRateThreshold,
     failRateMinAttempts: j.failRateMinAttempts,
+    failRateWindow: j.failRateWindow === "ping" ? "ping" : "24h",
     failRateBreached: j.failRateBreached,
     okCount24h: counts?.ok ?? null,
     failedCount24h: counts?.failed ?? null,
@@ -363,7 +366,7 @@ export async function getJob(userId: string, id: string): Promise<JobView | null
   return view(j, Date.now(), (await loadCountSummaries([j.id], Date.now())).get(j.id) ?? null);
 }
 
-export type CreateJobInput = { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; failRateThreshold?: number; failRateMinAttempts?: number; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; fallback?: Fallback | null; actor: string; externalRef?: string; vercelConnectionId?: string; vercelProjectId?: string; path?: string; onInserted?: (inserted: boolean) => void };
+export type CreateJobInput = { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; failRateThreshold?: number; failRateMinAttempts?: number; failRateWindow?: FailRateWindow; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; fallback?: Fallback | null; actor: string; externalRef?: string; vercelConnectionId?: string; vercelProjectId?: string; path?: string; onInserted?: (inserted: boolean) => void };
 
 type InitialJobState = Partial<Pick<typeof schema.checkinJobs.$inferInsert, "status" | "lastPingAt" | "lastPingKind" | "nextDueAt" | "missCount" | "updatedAt">>;
 
@@ -373,7 +376,7 @@ export function insertJobRow(input: CreateJobInput, options: { db?: Pick<Db, "in
   const createdAt = options.createdAt ?? new Date();
   return db
     .insert(schema.checkinJobs)
-    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token: options.token ?? randomToken(18), externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, vercelProjectId: input.vercelProjectId, path: input.path, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, failRateThreshold: input.failRateThreshold ?? 10, failRateMinAttempts: input.failRateMinAttempts ?? 5, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextOfSchedules(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC") ?? createdAt.getTime() + input.periodMinutes * 60_000) : null, ...options.initial });
+    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token: options.token ?? randomToken(18), externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, vercelProjectId: input.vercelProjectId, path: input.path, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, failRateThreshold: input.failRateThreshold ?? 10, failRateMinAttempts: input.failRateMinAttempts ?? 5, failRateWindow: input.failRateWindow === "ping" ? "ping" : null, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextOfSchedules(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC") ?? createdAt.getTime() + input.periodMinutes * 60_000) : null, ...options.initial });
 }
 
 export async function createJob(input: CreateJobInput): Promise<JobView> {
@@ -417,7 +420,7 @@ function isUniqueViolation(err: unknown): boolean {
   return code(err) === "23505" || code((err as { cause?: unknown } | null)?.cause) === "23505";
 }
 
-export async function updateJob(userId: string, id: string, patch: { name?: string; factory?: string | null; metricName?: string | null; periodMinutes?: number; graceMinutes?: number; project?: string | null; owner?: string | null; alertMode?: AlertMode; maxRunMinutes?: number | null; minCount?: number | null; failRateThreshold?: number; failRateMinAttempts?: number; mode?: "total" | "count"; cap?: number | null; resetText?: string | null; dailyThreshold?: number | null; milestone?: number | null; schedule?: string | null; timeZone?: string | null; probe?: Probe | null; fallback?: Fallback | null; paused?: boolean; pausedUntil?: Date | null; retired?: boolean }, actor: string): Promise<JobView | null> {
+export async function updateJob(userId: string, id: string, patch: { name?: string; factory?: string | null; metricName?: string | null; periodMinutes?: number; graceMinutes?: number; project?: string | null; owner?: string | null; alertMode?: AlertMode; maxRunMinutes?: number | null; minCount?: number | null; failRateThreshold?: number; failRateMinAttempts?: number; failRateWindow?: FailRateWindow; mode?: "total" | "count"; cap?: number | null; resetText?: string | null; dailyThreshold?: number | null; milestone?: number | null; schedule?: string | null; timeZone?: string | null; probe?: Probe | null; fallback?: Fallback | null; paused?: boolean; pausedUntil?: Date | null; retired?: boolean }, actor: string): Promise<JobView | null> {
   const db = getDb();
   const [cur] = await db.select().from(schema.checkinJobs).where(and(eq(schema.checkinJobs.userId, userId), eq(schema.checkinJobs.id, id))).limit(1);
   if (!cur) return null;
@@ -434,6 +437,7 @@ export async function updateJob(userId: string, id: string, patch: { name?: stri
   if (patch.minCount !== undefined) set.minCount = patch.minCount;
   if (patch.failRateThreshold !== undefined) set.failRateThreshold = patch.failRateThreshold;
   if (patch.failRateMinAttempts !== undefined) set.failRateMinAttempts = patch.failRateMinAttempts;
+  if (patch.failRateWindow !== undefined) set.failRateWindow = patch.failRateWindow === "ping" ? "ping" : null;
   if (patch.mode !== undefined) set.valueMode = patch.mode;
   if (patch.cap !== undefined) set.valueCap = patch.cap;
   if (patch.resetText !== undefined) set.valueReset = patch.resetText;
@@ -568,13 +572,22 @@ async function recordPingForJob(cur: typeof schema.checkinJobs.$inferSelect, kin
       },
     });
   }
-  const countSummary = counts.ok !== null || counts.failed !== null || cur.failRateBreached
-    ? (await loadCountSummaries([cur.id], nowMs, db)).get(cur.id) ?? null
-    : null;
+  const hasCounts = counts.ok !== null || counts.failed !== null;
+  const pingCounts = hasCounts ? { ok: counts.ok ?? 0, failed: counts.failed ?? 0 } : null;
+  // "ping" jobs judge only a ping that carries counts, on those counts alone. A ping without counts (say ?status=start)
+  // (or one under the minimum attempts) is no evidence either way, so it carries the breach state forward unchanged. Other jobs judge the rolling 24h sum.
+  const pingWindow = cur.failRateWindow === "ping";
+  const countSummary = pingWindow
+    ? pingCounts ? summarizeCounts(pingCounts.ok, pingCounts.failed) : null
+    : hasCounts || cur.failRateBreached
+      ? (await loadCountSummaries([cur.id], nowMs, db)).get(cur.id) ?? null
+      : null;
   const rateState = countSummary ? failRateState(countSummary.ok, countSummary.failed, cur.failRateThreshold, cur.failRateMinAttempts) : null;
-  const rateBreached = rateState?.breached ?? false;
+  // Too few counted attempts to judge is no evidence either: carry the state forward, so a small batch never clears a breach.
+  const carryRate = pingWindow && (!pingCounts || (rateState?.attempts ?? 0) < cur.failRateMinAttempts);
+  const rateBreached = carryRate ? cur.failRateBreached : rateState?.breached ?? false;
   const rateTransition = failRateTransition(cur.failRateBreached, rateBreached);
-  const rateReason = rateBreached && countSummary ? failRateReason(countSummary, cur.failRateThreshold) : null;
+  const rateReason = carryRate ? cur.failRateReason : rateBreached && countSummary ? failRateReason(countSummary, cur.failRateThreshold, cur.failRateWindow) : null;
   const decision = classifyPing(kind, count, cur.minCount, note ? note.replace(/\s+/g, " ").trim() : null);
   kind = decision.kind;
   const cleanNote = decision.note?.slice(0, 200) ?? null;
@@ -593,6 +606,7 @@ async function recordPingForJob(cur: typeof schema.checkinJobs.$inferSelect, kin
     failRateBreached: rateBreached,
     failRateBreachedAt: rateBreached ? cur.failRateBreachedAt ?? now : null,
     failRateReason: rateReason,
+    ...(pingCounts ? { lastOk: pingCounts.ok, lastFailed: pingCounts.failed } : {}),
     nextDueAt: new Date(pingDueAt(kind, cur.periodMinutes, cur.maxRunMinutes, nowMs, cur.schedule, cur.timeZone ?? "UTC", cur.source)),
     missCount: kind === "fail" ? cur.missCount : 0,
     updatedAt: now,
@@ -665,7 +679,7 @@ async function recordPingForJob(cur: typeof schema.checkinJobs.$inferSelect, kin
     await notifyJob(j, "job_recovered", {
       silent: told.length === 0,
       subject: `${j.name}: back`,
-      text: cur.failRateBreached ? `${j.name}'s 24h fail rate is back within its ${j.failRateThreshold}% limit.${j.owner ? ` Owner: ${j.owner}.` : ""}` : failedFor !== null ? `${j.name} passed again at ${now.toUTCString()} after failing for ${ago(nowMs - failedFor)}.${j.owner ? ` Owner: ${j.owner}.` : ""}` : `${j.name} checked in again at ${now.toUTCString()} after ${cur.missCount} missed ${cur.missCount === 1 ? "check-in" : "check-ins"}.${j.owner ? ` Owner: ${j.owner}.` : ""}`,
+      text: cur.failRateBreached ? `${j.name}'s ${cur.failRateWindow === "ping" ? "fail rate on the last ping" : "24h fail rate"} is back within its ${j.failRateThreshold}% limit.${j.owner ? ` Owner: ${j.owner}.` : ""}` : failedFor !== null ? `${j.name} passed again at ${now.toUTCString()} after failing for ${ago(nowMs - failedFor)}.${j.owner ? ` Owner: ${j.owner}.` : ""}` : `${j.name} checked in again at ${now.toUTCString()} after ${cur.missCount} missed ${cur.missCount === 1 ? "check-in" : "check-ins"}.${j.owner ? ` Owner: ${j.owner}.` : ""}`,
       priority: "low",
       key: `job_recovered:${j.id}:${now.toISOString().slice(0, 16)}`,
     });
@@ -731,6 +745,8 @@ export async function reevaluateFailRates(nowMs = Date.now()): Promise<void> {
   const cutoff = countBucketAt(nowMs - FAIL_RATE_WINDOW_MS);
   const jobs = await db.select().from(schema.checkinJobs).where(and(
     inArray(schema.checkinJobs.status, ["up", "late", "down"]),
+    // A "ping" job has no window to age out; it is judged only when a ping arrives.
+    or(isNull(schema.checkinJobs.failRateWindow), ne(schema.checkinJobs.failRateWindow, "ping")),
     or(isNull(schema.checkinJobs.pausedUntil), lte(schema.checkinJobs.pausedUntil, now)),
     or(sql`${schema.checkinJobs.id} in (select ${schema.checkinCountBuckets.jobId} from ${schema.checkinCountBuckets} where ${schema.checkinCountBuckets.bucketAt} >= ${cutoff} group by ${schema.checkinCountBuckets.jobId})`, eq(schema.checkinJobs.failRateBreached, true)),
   ));

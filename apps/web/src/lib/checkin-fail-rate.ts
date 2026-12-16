@@ -8,6 +8,16 @@ export type CountSummary = {
   rate: number;
 };
 
+export type FailRateWindow = "24h" | "ping";
+
+export function cleanFailRateWindow(raw: unknown): FailRateWindow | null {
+  return raw === "24h" || raw === "ping" ? raw : null;
+}
+
+export function summarizeCounts(ok: number, failed: number): CountSummary {
+  return { ok, failed, rate: ok + failed === 0 ? 0 : Math.round(failed / (ok + failed) * 1_000) / 10 };
+}
+
 export function failRatePercent(ok: number, failed: number): number | null {
   const attempts = ok + failed;
   return attempts === 0 ? null : Math.round(failed / attempts * 1_000) / 10;
@@ -26,9 +36,9 @@ export function failRateTransition(wasBreached: boolean, breached: boolean): "br
   return null;
 }
 
-export function failRateReason(summary: CountSummary, threshold: number): string {
+export function failRateReason(summary: CountSummary, threshold: number, window: FailRateWindow | null = null): string {
   const attempts = summary.ok + summary.failed;
-  return `fail rate ${summary.rate}% (${summary.failed} of ${attempts}) over 24h, limit ${threshold}%`;
+  return `fail rate ${summary.rate}% (${summary.failed} of ${attempts}) ${window === "ping" ? "on the last ping" : "over 24h"}, limit ${threshold}%`;
 }
 
 export function countBucketAt(nowMs: number): Date {

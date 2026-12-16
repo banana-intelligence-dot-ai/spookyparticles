@@ -281,6 +281,13 @@
       "when": 1797375034608,
       "tag": "0039_first_run_autowatch",
       "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1797412265785,
+      "tag": "0040_fail_rate_window",
+      "breakpoints": true
     }
   ]
 }

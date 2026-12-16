@@ -38,6 +38,7 @@ printf 'Authorization: Bearer %s\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H
 | `minCount` | Catches a run that processed too few items. |
 | `failRateThreshold` | Failed percent the rolling 24 hour rate must exceed. Default 10. |
 | `failRateMinAttempts` | Counted runs required before fail rate alerts. Default 5. |
+| `failRateWindow` | `24h` (default) judges the rolling 24 hour sum. `ping` judges each ping on its own counts, for a job that sends one batch a day. |
 
 ## Ping it
 
@@ -67,7 +68,7 @@ curl -fsS -m 10 --retry 3 "<pingUrl>?ok=12&failed=3"
 
 - Send `?status=start` before the work, and set `maxRunMinutes`, to catch a run that never finishes.
 - Send `?count=N` with an ok ping, and set `minCount`, to flag a run that processed too few items. A missing count does not fail the run.
-- Counted pings alert when more than 10% fail over 24h, after at least 5 runs. Change the rule with `failRateThreshold` and `failRateMinAttempts`.
+- Counted pings alert when more than 10% fail over 24h, after at least 5 runs. Change the rule with `failRateThreshold` and `failRateMinAttempts`. Set failRateWindow to "ping" when each ping sends a whole batch (say, once a day); the rate is then judged on that ping alone.
 
 The link also takes path endings, for tools that build the URL that way (resticprofile, backrest and Ofelia hooks, for example):
 

@@ -669,6 +669,11 @@ export const checkinJobs = pgTable(
     failRateBreached: boolean("fail_rate_breached").notNull().default(false),
     failRateBreachedAt: timestamp("fail_rate_breached_at", { withTimezone: true }),
     failRateReason: text("fail_rate_reason"),
+    /** Null or "24h": judge the rolling 24h sum. "ping": judge the latest counted ping alone. */
+    failRateWindow: text("fail_rate_window").$type<"24h" | "ping">(),
+    /** Counts of the latest ping that carried counts. Read only when failRateWindow is "ping". */
+    lastOk: integer("last_ok"),
+    lastFailed: integer("last_failed"),
     valueMode: text("value_mode").$type<"total" | "count">().notNull().default("total"),
     valueCap: doublePrecision("value_cap"),
     valueReset: text("value_reset"),

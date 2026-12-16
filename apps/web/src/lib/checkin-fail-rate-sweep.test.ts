@@ -46,7 +46,7 @@ const db = {
     if (table === schema.checkinJobs) {
       candidateSql = query.sql;
       const cutoff = queryDates(condition).find((value) => value.getTime() < now)!;
-      return Promise.resolve(jobs.filter((job) => job.failRateBreached === true || buckets.some((bucket) => bucket.jobId === job.id && bucket.bucketAt >= cutoff)));
+      return Promise.resolve(jobs.filter((job) => job.failRateWindow !== "ping" && (job.failRateBreached === true || buckets.some((bucket) => bucket.jobId === job.id && bucket.bucketAt >= cutoff))));
     }
     if (table === schema.checkinCountBuckets) return { groupBy: async () => {
       const dates = queryDates(condition);
@@ -99,6 +99,16 @@ describe("reevaluateFailRates", () => {
     expect(jobs[0]).toMatchObject({ status: "down", failRateBreached: true });
     expect(jobs[1]).toMatchObject({ status: "up", failRateBreached: false });
     expect(vi.mocked(insertJobAlert).mock.calls.map((call) => call[1].kind)).toEqual(["job_failed"]);
+  });
+
+  it("leaves a ping-window job to its own pings: the candidate query excludes it", async () => {
+    jobs = [{ ...baseJob, failRateWindow: "ping", status: "down", failRateBreached: true, failRateBreachedAt: new Date(now - 60_000), failRateReason: "fail rate 15% (3 of 20) on the last ping, limit 10%" }];
+
+    await reevaluateFailRates(now);
+
+    expect(candidateSql).toMatch(/"fail_rate_window" is null or "checkin_jobs"\."fail_rate_window" <> \$\d+/);
+    expect(jobs[0]).toMatchObject({ status: "down", failRateBreached: true, failRateReason: "fail rate 15% (3 of 20) on the last ping, limit 10%" });
+    expect(insertJobAlert).not.toHaveBeenCalled();
   });
 
   it("recovers a breached job after its counted buckets age out", async () => {
