@@ -3,8 +3,14 @@ import { pickShownRun } from "./connections";
 
 const done = (id: string) => ({ id, finishedAt: new Date("2026-11-12T21:36:00Z") });
 const running = (id: string) => ({ id, finishedAt: null });
+const failed = (id: string) => ({ id, finishedAt: new Date("2026-11-12T21:36:00Z"), error: "Vercel said no" });
 
 describe("pickShownRun", () => {
+  it("does not hide a run in flight behind an older failed run: only a run finished without an error is done", () => {
+    expect(pickShownRun("vercel", [running("new"), failed("old")])).toEqual({ run: running("new"), refreshing: false });
+    expect(pickShownRun("vercel", [running("new"), failed("mid"), done("old")])).toEqual({ run: done("old"), refreshing: true });
+  });
+
   it("shows a host's last finished run while a background refresh runs", () => {
     expect(pickShownRun("vercel", [running("new"), done("old")])).toEqual({ run: done("old"), refreshing: true });
     expect(pickShownRun("github", [running("new"), done("old")])).toEqual({ run: done("old"), refreshing: true });

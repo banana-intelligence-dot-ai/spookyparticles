@@ -272,7 +272,7 @@ export async function revokeConnection(c: Connection, actor: string, auditDetail
   return { id: c.id, provider: c.provider, providerRevoked, providerStatus };
 }
 
-type RunLike = { finishedAt: Date | null };
+type RunLike = { finishedAt: Date | null; error?: string | null };
 
 /**
  * Which run a connection shows. Hosts (Vercel, Cloudflare, GitHub) are re-read in the background every few
@@ -284,7 +284,8 @@ type RunLike = { finishedAt: Date | null };
 export function pickShownRun<R extends RunLike>(provider: string, runs: R[]): { run: R | null; refreshing: boolean } {
   const newest = runs[0] ?? null;
   if (!newest || newest.finishedAt || (provider !== "vercel" && provider !== "github" && provider !== "cloudflare")) return { run: newest, refreshing: false };
-  const done = runs.find((r) => r.finishedAt);
+  // Only a run that finished without an error counts as done: an older failed run must not hide a newer one in flight.
+  const done = runs.find((r) => r.finishedAt && !r.error);
   return done ? { run: done, refreshing: true } : { run: newest, refreshing: false };
 }
 
