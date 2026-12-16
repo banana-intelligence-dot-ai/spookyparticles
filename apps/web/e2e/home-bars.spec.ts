@@ -31,6 +31,9 @@ for (const width of [390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       await page.goto("/");
       await expect(page.locator("header a[href='#live-fixes']")).toHaveText(`${n} ${n === 1 ? "fix" : "fixes"}`);
+      // The header count comes from the first (closed-loop) read; the job bars wait for the second (all kinds) read
+      // and show the server seed until then (useWatchFixes). Wait for the bars' own data, not the header's.
+      await expect(page.locator("ol.watch > li svg.watch-phone[role='img'] rect")).toHaveCount(Math.min(n, 25));
       const m = await page.evaluate(() => {
         const svg = document.querySelector<SVGSVGElement>("ol.watch > li svg.watch-phone[role='img']")!;
         const col = svg.closest(".watch-box")!.getBoundingClientRect();
