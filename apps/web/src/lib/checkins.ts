@@ -4,7 +4,8 @@
  * every channel they set up; when it checks in again they hear it recovered. A job can also
  * report a failure outright (/fail) and is then down at once.
  */
-import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, or, sql } from "drizzle-orm";
+import { ApiError } from "@/lib/api-error";
+import { and, asc, desc, eq, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from "drizzle-orm";
 import { getDb, schema, type Db } from "@/db";
 import { track } from "@/lib/analytics/server";
 import { appendAudit } from "@/lib/audit";
@@ -15,6 +16,7 @@ import { deliverToPerson, markSuppressed, type PersonClass } from "./alerts/pers
 import { alertMuted } from "./mutes";
 import { pageGithub, pagerEnabled } from "./pager";
 import { nextRun } from "./vercel-schedules";
+import { nextOfSchedules, scheduleCount, scheduleList } from "./schedule-list";
 import { retireUrl } from "./alerts/job-links";
 import { insertJobAlert } from "./alerts/job-alert";
 import type { Probe } from "./probes";
@@ -83,6 +85,8 @@ export type JobView = {
   externalRef: string | null;
   path: string | null;
   schedule: string | null;
+  /** The same schedules as a list: one entry for most jobs, several for a Vercel path on more than one schedule. */
+  schedules: { cron: string; timeZone: string }[];
   timeZone: string | null;
   probe: Probe | null;
   evidenceState: "ok" | "not_readable" | "unavailable" | null;
@@ -198,6 +202,7 @@ function view(j: typeof schema.checkinJobs.$inferSelect, nowMs = Date.now(), cou
     externalRef: j.externalRef,
     path: j.path,
     schedule: j.schedule,
+    schedules: scheduleList(j.schedule, j.timeZone),
     timeZone: j.timeZone,
     probe: j.probe,
     evidenceState: j.evidenceState,
@@ -308,6 +313,8 @@ export function isHungRun(lastPingKind: string | null, maxRunMinutes: number | n
 export function pingDueAt(kind: PingKind, periodMinutes: number, maxRunMinutes: number | null, nowMs: number, schedule?: string | null, timeZone = "UTC", source = "manual"): number {
   // A run that reports a little early still counts for the occurrence it belongs to.
   const early = Math.min(5, Math.floor(periodMinutes / 2)) * 60_000;
+  // A Vercel path on several schedules is due at the earliest next run of any of them. One schedule keeps the period rule.
+  if (source === "vercel" && schedule && scheduleCount(schedule) > 1) return nextOfSchedules(schedule, nowMs + early, timeZone) ?? nowMs + periodMinutes * 60_000;
   if (source === "manual" && schedule && !(kind === "start" && maxRunMinutes !== null)) return nextRun(schedule, nowMs + early, timeZone) ?? nowMs + periodMinutes * 60_000;
   return nowMs + (kind === "start" && maxRunMinutes !== null ? maxRunMinutes : periodMinutes) * 60_000;
 }
@@ -354,7 +361,7 @@ export async function getJob(userId: string, id: string): Promise<JobView | null
   return view(j, Date.now(), (await loadCountSummaries([j.id], Date.now())).get(j.id) ?? null);
 }
 
-export type CreateJobInput = { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; failRateThreshold?: number; failRateMinAttempts?: number; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; fallback?: Fallback | null; actor: string; externalRef?: string; vercelConnectionId?: string; onInserted?: (inserted: boolean) => void };
+export type CreateJobInput = { userId: string; name: string; factory: string | null; metricName: string | null; periodMinutes: number; graceMinutes: number; project: string | null; owner: string | null; alertMode: AlertMode; maxRunMinutes: number | null; minCount: number | null; failRateThreshold?: number; failRateMinAttempts?: number; mode: "total" | "count"; cap: number | null; resetText: string | null; dailyThreshold: number | null; milestone: number | null; schedule: string | null; timeZone: string | null; probe: Probe | null; fallback?: Fallback | null; actor: string; externalRef?: string; vercelConnectionId?: string; vercelProjectId?: string; path?: string; onInserted?: (inserted: boolean) => void };
 
 type InitialJobState = Partial<Pick<typeof schema.checkinJobs.$inferInsert, "status" | "lastPingAt" | "lastPingKind" | "nextDueAt" | "missCount" | "updatedAt">>;
 
@@ -364,20 +371,22 @@ export function insertJobRow(input: CreateJobInput, options: { db?: Pick<Db, "in
   const createdAt = options.createdAt ?? new Date();
   return db
     .insert(schema.checkinJobs)
-    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token: options.token ?? randomToken(18), externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, failRateThreshold: input.failRateThreshold ?? 10, failRateMinAttempts: input.failRateMinAttempts ?? 5, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextRun(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC")!) : null, ...options.initial });
+    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token: options.token ?? randomToken(18), externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, vercelProjectId: input.vercelProjectId, path: input.path, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, failRateThreshold: input.failRateThreshold ?? 10, failRateMinAttempts: input.failRateMinAttempts ?? 5, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextRun(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC")!) : null, ...options.initial });
 }
 
 export async function createJob(input: CreateJobInput): Promise<JobView> {
   const token = randomToken(18);
   const createdAt = new Date();
   const insert = insertJobRow(input, { token, createdAt });
-  // A keyed create claims by insert: a second run with the same key returns the job the first one made.
-  const [j] = input.externalRef
-    ? await insert.onConflictDoNothing({ target: [schema.checkinJobs.userId, schema.checkinJobs.externalRef] }).returning()
-    : await insert.returning();
+  // A keyed create claims by insert: a second run with the same key, or with the same Vercel project and path
+  // (the partial unique index checkin_jobs_user_vercel_cron_uq), returns the job the first one made.
+  const identity = input.vercelProjectId && input.path ? { projectId: input.vercelProjectId, path: input.path } : null;
+  const [j] = input.externalRef || identity ? await insert.onConflictDoNothing().returning() : await insert.returning();
   input.onInserted?.(Boolean(j));
-  if (!j && input.externalRef) {
-    const [existing] = await getDb().select().from(schema.checkinJobs).where(and(eq(schema.checkinJobs.userId, input.userId), eq(schema.checkinJobs.externalRef, input.externalRef))).limit(1);
+  if (!j && (input.externalRef || identity)) {
+    const byRef = input.externalRef ? eq(schema.checkinJobs.externalRef, input.externalRef) : undefined;
+    const byIdentity = identity ? and(eq(schema.checkinJobs.vercelProjectId, identity.projectId), eq(schema.checkinJobs.path, identity.path), ne(schema.checkinJobs.status, "retired")) : undefined;
+    const [existing] = await getDb().select().from(schema.checkinJobs).where(and(eq(schema.checkinJobs.userId, input.userId), or(byRef, byIdentity))).limit(1);
     if (existing) {
       let current = existing;
       if (input.vercelConnectionId && existing.vercelConnectionId !== input.vercelConnectionId) {
@@ -398,6 +407,12 @@ export async function createJob(input: CreateJobInput): Promise<JobView> {
 const cleanCron = (schedule: string | null | undefined) => (schedule ?? "").trim().replace(/\s+/g, " ");
 function canonicalZone(zone: string | null | undefined): string {
   try { return new Intl.DateTimeFormat("en-US", { timeZone: zone ?? "UTC" }).resolvedOptions().timeZone; } catch { return zone ?? "UTC"; }
+}
+
+/** Postgres unique violation, bare or wrapped by the ORM. */
+function isUniqueViolation(err: unknown): boolean {
+  const code = (e: unknown) => (e && typeof e === "object" ? (e as { code?: unknown }).code : undefined);
+  return code(err) === "23505" || code((err as { cause?: unknown } | null)?.cause) === "23505";
 }
 
 export async function updateJob(userId: string, id: string, patch: { name?: string; factory?: string | null; metricName?: string | null; periodMinutes?: number; graceMinutes?: number; project?: string | null; owner?: string | null; alertMode?: AlertMode; maxRunMinutes?: number | null; minCount?: number | null; failRateThreshold?: number; failRateMinAttempts?: number; mode?: "total" | "count"; cap?: number | null; resetText?: string | null; dailyThreshold?: number | null; milestone?: number | null; schedule?: string | null; timeZone?: string | null; probe?: Probe | null; fallback?: Fallback | null; paused?: boolean; pausedUntil?: Date | null; retired?: boolean }, actor: string): Promise<JobView | null> {
@@ -455,7 +470,14 @@ export async function updateJob(userId: string, id: string, patch: { name?: stri
     set.nextDueAt = cur.source === "manual" && schedule ? new Date(nextRun(schedule, scheduleChanged ? Math.max(fromMs, Date.now()) : fromMs, zone ?? "UTC")!) : cur.lastPingAt ? new Date(pingDueAt(cur.lastPingKind as PingKind, patch.periodMinutes ?? cur.periodMinutes, patch.maxRunMinutes === undefined ? cur.maxRunMinutes : patch.maxRunMinutes, fromMs)) : null;
     if (cur.source === "manual" && schedule && patch.periodMinutes === undefined && (patch.schedule !== undefined || patch.timeZone !== undefined)) set.periodMinutes = schedulePeriodMinutes(schedule, zone ?? "UTC", Date.now());
   }
-  const [j] = await db.update(schema.checkinJobs).set(set).where(and(eq(schema.checkinJobs.userId, userId), eq(schema.checkinJobs.id, id))).returning();
+  let j: typeof schema.checkinJobs.$inferSelect;
+  try {
+    [j] = await db.update(schema.checkinJobs).set(set).where(and(eq(schema.checkinJobs.userId, userId), eq(schema.checkinJobs.id, id))).returning();
+  } catch (err) {
+    // checkin_jobs_user_vercel_cron_uq: bringing a retired job back onto a cron another live job already watches.
+    if (isUniqueViolation(err)) throw new ApiError(409, "cron_already_watched", "Another job already watches this cron. Retire that one first.");
+    throw err;
+  }
   await appendAudit({ actor, userId, action: "checkin.updated", target: `checkin:${id}`, before: { status: cur.status, alertMode: cur.alertMode ?? "normal", pausedUntil: cur.pausedUntil }, after: { ...patch } });
   return view(j, Date.now(), (await loadCountSummaries([j.id], Date.now(), db)).get(j.id) ?? null);
 }
@@ -792,7 +814,8 @@ export async function sweepQuietJobs(nowMs = Date.now(), onlyJobIds?: string[], 
     }
     // Past the grace. Alert once per missed period: the due time moves forward by one period each time.
     const missCount = j.missCount + 1;
-    const nextDue = new Date(j.source === "manual" && j.schedule ? nextRun(j.schedule, due, j.timeZone ?? "UTC")! : due + j.periodMinutes * 60_000);
+    const unionDue = j.source === "vercel" && j.schedule && scheduleCount(j.schedule) > 1 ? nextOfSchedules(j.schedule, due, j.timeZone ?? "UTC") : null;
+    const nextDue = new Date(unionDue ?? (j.source === "manual" && j.schedule ? nextRun(j.schedule, due, j.timeZone ?? "UTC")! : due + j.periodMinutes * 60_000));
     await db.update(schema.checkinJobs).set({ status: "down", missCount, nextDueAt: nextDue, updatedAt: now }).where(eq(schema.checkinJobs.id, j.id));
     down += 1;
     // After the alert: start the named fallback workflow once for this window. It has its own timeout and can never stop or delay the alert.

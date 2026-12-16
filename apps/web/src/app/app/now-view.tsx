@@ -8,18 +8,20 @@
  */
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { buttonStyles, Chevron, ErrorLine } from "@/components/ui";
 import { apiSend, useApi } from "@/components/use-api";
 import { signedInSaved } from "@/lib/analytics/client";
 import { duration } from "@/lib/fix-stats";
 import type { OpenItem, OpenReport, Prevent, RecentFix } from "@/lib/open-items";
 import { type Connection, isRunning } from "./connection-model";
+import { canCheckAgain, firstRunState, FIRST_RUN_POLL_MS, shouldPoll } from "@/lib/first-run-state";
+import type { FirstRunWatched } from "@/lib/first-run-autowatch";
 import { agentButton, CopyForAgent } from "./copy-for-agent";
 import { absoluteTime } from "./data-model";
 import { MarketingAsk } from "./marketing-emails";
 import { AgentBanner } from "./agent-banner";
-import { AGENT_START, arrivalCheckKind, Onboarding, onboardingComplete, type CheckKind } from "./onboarding";
+import { AGENT_START, arrivalCheckKind, FirstRunResult, Onboarding, onboardingComplete, type CheckKind } from "./onboarding";
 import { Pair, pairLength } from "./pair";
 import { ago, projectHref } from "./project-model";
 import { VercelCrons } from "./vercel-crons-card";
@@ -38,7 +40,7 @@ export type NowActions = {
 const err = (r: { ok: boolean; error?: string }) => (r.ok ? null : (r.error ?? "That didn't save. Try again."));
 
 /** `firstRef` and `hasJobs` are read on the server (page.tsx): the link tag or landing path they arrived with, and whether a watched, non-retired job exists. */
-export function NowView({ firstRef = null, firstPath = null, hasJobs = false, installUrl = null, signedInWithVercel = false, example = null }: { example?: React.ReactNode; firstRef?: string | null; firstPath?: string | null; hasJobs?: boolean; installUrl?: string | null; signedInWithVercel?: boolean }) {
+export function NowView({ firstRef = null, firstPath = null, hasJobs = false, watched = { count: 0, jobs: [], installId: null }, installUrl = null, signedInWithVercel = false, example = null }: { watched?: FirstRunWatched; example?: React.ReactNode; firstRef?: string | null; firstPath?: string | null; hasJobs?: boolean; installUrl?: string | null; signedInWithVercel?: boolean }) {
   const params = useSearchParams();
   const router = useRouter();
   // On the very first load the tag is saved a moment after render: read it again once the signed_in touch lands.
@@ -52,9 +54,42 @@ export function NowView({ firstRef = null, firstPath = null, hasJobs = false, in
       live = false;
     };
   }, [firstRef, firstPath, hasJobs, router]);
+  // First run (install path): ask again every 3 s while syncing, at most 40 polls per window and 3 windows (src/lib/first-run-state.ts).
+  const [win, setWin] = useState({ startedAt: 0, polls: 0, windows: 1 });
+  const winRef = useRef(win);
+  winRef.current = win;
+  const [clock, setClock] = useState(0);
+  const firstRunOf = (list: Connection[] | undefined, nowMs: number) => {
+    const c = watched.installId ? (list ?? []).find((x) => x.id === watched.installId && x.status === "active") : undefined;
+    return firstRunState({ watched: watched.count, connected: Boolean(c), run: c?.sync ?? null, elapsedMs: winRef.current.startedAt ? nowMs - winRef.current.startedAt : 0, nowMs });
+  };
   const conns = useApi<{ connections: Connection[] }>("/api/v1/connections", {
-    pollMs: (d) => (d?.connections.some((c) => isRunning(c.sync)) ? 5000 : null),
+    pollMs: (d) => {
+      // Syncing, stalled or failed: the first-run poll with its caps. State none (nothing to watch for) is the usual running-sync poll below.
+      const state = watched.installId && watched.count === 0 && d ? firstRunOf(d.connections, Date.now()) : "none";
+      if (state !== "none") return shouldPoll(state, winRef.current.polls) ? FIRST_RUN_POLL_MS : null;
+      return d?.connections.some((c) => isRunning(c.sync)) ? 5000 : null;
+    },
   });
+  useEffect(() => {
+    const t = Date.now();
+    setClock(t);
+    setWin((w) => ({ ...w, startedAt: w.startedAt || t, polls: w.polls + (conns.data ? 1 : 0) }));
+  }, [conns.data]);
+  const phase = watched.installId && watched.count === 0 && clock ? firstRunState({ watched: 0, connected: Boolean(conns.data?.connections.some((x) => x.id === watched.installId && x.status === "active")), run: conns.data?.connections.find((x) => x.id === watched.installId)?.sync ?? null, elapsedMs: clock - win.startedAt, nowMs: clock }) : "none";
+  const firstRunAction = phase === "failed" ? { label: "Retry", path: "sync?retry=first-run" } : phase === "stalled" && canCheckAgain(win.windows) ? { label: "Check again", path: "sync" } : null;
+  const [firstRunNote, setFirstRunNote] = useState<string | null>(null);
+  const runFirstRunAction = async () => {
+    if (!watched.installId || !firstRunAction) return;
+    const sent = await apiSend("POST", `/api/v1/connections/${watched.installId}/${firstRunAction.path}`);
+    // Three retries an hour is the server's cap: say so in a few words.
+    setFirstRunNote(sent.status === 429 ? "Try again in an hour." : null);
+    if (!sent.ok) return;
+    setWin((w) => ({ startedAt: Date.now(), polls: 0, windows: w.windows + 1 }));
+    await conns.reload();
+    // The result is read on the server: ask for it again so a Retry that worked shows the jobs.
+    router.refresh();
+  };
   const open = useApi<OpenReport>("/api/v1/open", { pollMs: () => 30_000 });
   const { reload } = open;
 
@@ -96,6 +131,9 @@ export function NowView({ firstRef = null, firstPath = null, hasJobs = false, in
       ask={<MarketingAsk />}
       goal={hasJobs ? null : arrivalCheckKind(firstRef, firstPath)}
       hasJobs={hasJobs}
+      watched={watched}
+      firstRunAction={firstRunAction ? { label: firstRunAction.label, run: runFirstRunAction } : null}
+      firstRunNote={firstRunNote}
       installUrl={installUrl}
       signedInWithVercel={signedInWithVercel}
       example={example}
@@ -142,6 +180,9 @@ export function NowScreen({
   ask,
   goal = null,
   hasJobs = false,
+  watched = { count: 0, jobs: [], installId: null },
+  firstRunAction = null,
+  firstRunNote = null,
   installUrl = null,
   signedInWithVercel = false,
   example = null,
@@ -161,6 +202,12 @@ export function NowScreen({
   goal?: CheckKind | null;
   /** A watched job that is not retired: setup is done with one, whatever the host (#90). */
   hasJobs?: boolean;
+  /** What the first Vercel install watched. With a count, the first screen is its result and its one button. */
+  watched?: FirstRunWatched;
+  /** A first read that failed or stalled: the one button that asks again. */
+  firstRunAction?: { label: string; run: () => void | Promise<void> } | null;
+  /** One short line beside that button, e.g. the hourly retry cap. */
+  firstRunNote?: string | null;
   installUrl?: string | null;
   /** They signed in with Vercel (the account row). Sign-in alone makes no connection, so this asks for one. */
   signedInWithVercel?: boolean;
@@ -206,8 +253,11 @@ export function NowScreen({
   const installOffer = connectionsReady && installUrl && !vercelRow && !connections.some((c) => c.provider === "vercel") ? installUrl : null;
   const onboarding = <Onboarding connections={connections} params={params} now={now} goal={goal} vercelSignIn={vercelRow} installUrl={setup ? installOffer : null} example={setup && empty ? example : null} />;
   // One primary on the first screen: the lead card's button. The agent banner is a row in Setup while it shows (T5).
-  const setupFirst = setup && empty;
-  const banner = bannerFor && !setup ? bannerFor(false) : null;
+  // The result and its button give way once an agent is connected (the same condition as the agent banner).
+  const showResult = ready && watched.count > 0 && (s?.agents ?? 0) === 0;
+  const setupFirst = setup && empty && !showResult;
+  // While the result shows, its button is the one primary: no banner with the same ask.
+  const banner = bannerFor && !setup && !showResult ? bannerFor(false) : null;
   const lead = s ? nowLead(s) : null;
   const held = Object.values(done);
   const [first, ...queue] = (report?.onYou ?? []).filter((i) => !done[i.id]);
@@ -219,6 +269,15 @@ export function NowScreen({
   return (
     <>
       <h1 className="sr-only">Now</h1>
+      {showResult ? <FirstRunResult count={watched.count} jobs={watched.jobs} /> : null}
+      {firstRunAction && !showResult ? (
+        <p className="mb-6 text-[14px] text-fg-2">
+          <button type="button" onClick={() => void firstRunAction.run()} className="text-fg underline decoration-line-3 underline-offset-4 hover:decoration-fg">
+            {firstRunAction.label}
+          </button>
+          {firstRunNote ? <span className="ml-3">{firstRunNote}</span> : null}
+        </p>
+      ) : null}
       {setupFirst ? onboarding : null}
       {banner}
       {installOffer && !setup ? (
@@ -231,7 +290,7 @@ export function NowScreen({
       {connectionsReady && connections.some((c) => c.provider === "vercel" && c.status === "active") ? <VercelCrons /> : null}
       {error ? <ErrorLine message={error} /> : null}
       {!ready && !error ? <p className="text-[16px] text-fg-2">Loading…</p> : null}
-      {setup && empty && !setupFirst ? onboarding : null}
+      {setup && empty && !setupFirst && !showResult ? onboarding : null}
       {/* The email ask waits until the first setup step is done (T5): it is not a ninth thing on the first screen. */}
       {ready && empty && !setup && ask ? <div className="mt-12">{ask}</div> : null}
 
@@ -251,7 +310,7 @@ export function NowScreen({
             <Calm headline={lead.headline} sub={lead.sub} last={report.recentFixes[0] ?? null} now={now} />
           )}
 
-          {setup ? <div className="mb-12 sm:mb-14">{onboarding}</div> : null}
+          {setup && !showResult ? <div className="mb-12 sm:mb-14">{onboarding}</div> : null}
 
           {queue.length ? (
             <Group id="on-you" title="Then, on you" count={queue.length}>

@@ -12,6 +12,7 @@ import type { RunHistory } from "@/lib/run-history";
 import { JobSettingsFields, INPUT } from "./job-settings";
 import { RunHistoryChart } from "./run-history";
 import { buildSettingsPatch, submitAddJob, type AddKind, describeFeedCheck, describePageCheck, describeProbeRule, emptyJobSettings, fixedProbeText, settingsFromJob, type JobSettingsValue, type Probe } from "./job-settings-lib";
+import { scheduleLabel } from "@/lib/schedule-list";
 
 type Job = {
   id: string;
@@ -286,7 +287,7 @@ export function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; o
         </p>
       ) : null}
       {j.status === "never_checked_in" ? <p className="mt-1 pl-[19px] text-[14px] text-fg-2">No check-in since you added this, and its first run was due. Retire it if the job is gone.</p> : null}
-      {j.source === "vercel" ? <><p className="mt-0.5 pl-[19px] text-[12px] text-fg-3">Vercel schedule · <span className="font-mono">{j.path} · {j.schedule}</span></p>{j.watched ? <p className="mt-0.5 pl-[19px] text-[12px] text-fg-3">Watched from Vercel&apos;s request history, no code change</p> : null}</> : null}
+      {j.source === "vercel" ? <><p className="mt-0.5 pl-[19px] text-[12px] text-fg-3">Vercel schedule · <span className="font-mono">{j.path} · {j.schedule ? scheduleLabel(j.schedule) : ""}</span></p>{j.watched ? <p className="mt-0.5 pl-[19px] text-[12px] text-fg-3">Watched from Vercel&apos;s request history, no code change</p> : null}</> : null}
       {open ? (
         <div className="mt-3 pl-[19px]">
           <JobSettingsSummary job={j} />
@@ -322,7 +323,7 @@ export function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; o
 
 function JobSettingsSummary({ job }: { job: Job }) {
   const lines = [
-    job.schedule ? `Runs ${job.schedule}${job.timeZone ? ` (${job.timeZone})` : ""}` : null,
+    job.schedule ? `Runs ${scheduleLabel(job.schedule)}${job.timeZone ? ` (${job.timeZone})` : ""}` : null,
     job.probe ? `Checks ${job.probe.url}: ${"page" in job.probe ? describePageCheck(job.probe.page) : "feed" in job.probe ? describeFeedCheck(job.probe.feed) : job.probe.expect.map(describeProbeRule).join(", ")}` : null,
     job.owner ? `Owner: ${job.owner}` : null,
     job.maxRunMinutes !== null ? `Longest run: ${job.maxRunMinutes} minutes` : null,

@@ -34,7 +34,7 @@ export type InstallCronResult = { crons: WatchedCron[]; incomplete: boolean; cap
  * The install token lists exactly the projects chosen at Vercel, read with the existing project and cron reader.
  * Each cron becomes one watched check-in through the shared create path, keyed by project and path.
  */
-export async function watchInstalledCrons(input: { userId: string; connectionId: string; token: string; teamId: string | null; installationUserId: string }): Promise<InstallCronResult> {
+export async function watchInstalledCrons(input: { userId: string; connectionId: string; token: string; teamId: string | null; installationUserId: string; identity?: boolean }): Promise<InstallCronResult> {
   const scope: VercelScope = { kind: input.teamId ? "team" : "user", id: input.teamId ?? input.installationUserId, name: "", slug: "" };
   let listed: Awaited<ReturnType<typeof listProjects>>;
   try { listed = await listProjects(input.token, scope); }
@@ -51,7 +51,7 @@ export async function watchInstalledCrons(input: { userId: string; connectionId:
     seen.add(ref);
     if (result.length === MAX_INSTALL_CRONS) { capped = true; continue; }
     const name = `${project.name} ${cron.path}`.slice(0, 80);
-    await createJobFromBody(actor, { name, project: project.name, schedule: cron.schedule, timeZone: cron.timeZone ?? "UTC" }, { externalRef: ref, vercelConnectionId: input.connectionId });
+    await createJobFromBody(actor, { name, project: project.name, schedule: cron.schedule, timeZone: cron.timeZone ?? "UTC" }, { externalRef: ref, vercelConnectionId: input.connectionId, ...(input.identity ? { vercelProjectId: project.id, path: cron.path } : {}) });
     result.push({ name, projectId: project.id, path: cron.path, ...installCronSnippet(project.id, cron.path) });
   }
   const incomplete = listed.truncated || listed.schedulesRefused || (listed.projects.length > 0 && !listed.schedulesRead) || listed.projects.some((project) => project.schedulesKnown !== true);

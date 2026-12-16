@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 vi.mock("@/db", async (original) => ({ ...await original<typeof import("@/db")>(), getDb: () => ({
-  select: () => ({ from: () => ({ where: async () => [] }) }),
+  select: () => ({ from: () => ({ where: () => Object.assign(Promise.resolve([]), { limit: async () => [m.user] }) }) }),
 }) }));
 
 const m = vi.hoisted(() => ({
@@ -10,7 +10,13 @@ const m = vi.hoisted(() => ({
   created: new Set<string>(),
   listProjects: vi.fn(),
   oauthRef: undefined as string | undefined,
+  user: { email: "maker@example.com", emailVerified: true },
+  options: [] as Record<string, unknown>[],
+  record: vi.fn(async () => true),
+  alert: vi.fn(async () => "sent"),
 }));
+vi.mock("@/lib/first-run-autowatch", () => ({ recordFirstRunAutowatch: m.record }));
+vi.mock("@/lib/first-install-alert", () => ({ alertFirstOutsideInstall: m.alert }));
 vi.mock("@/lib/env", () => ({ appUrl: () => "https://spooky.example", vercelIntegrationConfig: () => ({ slug: "spooky", clientId: "id", clientSecret: "s" }) }));
 vi.mock("@/lib/connect", () => ({
   sessionUserId: async () => "u1",
@@ -38,7 +44,7 @@ vi.mock("@/lib/vercel-integration", async (original) => ({
 }));
 vi.mock("@/lib/sync", () => ({ startSync: vi.fn() }));
 vi.mock("@/lib/checkin-create", () => ({
-  createJobFromBody: async (_actor: unknown, body: { name: string }, options: { externalRef: string; vercelConnectionId: string }) => { m.created.add(options.externalRef); return { name: body.name }; },
+  createJobFromBody: async (_actor: unknown, body: { name: string }, options: { externalRef: string; vercelConnectionId: string }) => { m.created.add(options.externalRef); m.options.push(options); return { name: body.name }; },
 }));
 
 import { GET as start } from "./start/route";
@@ -54,6 +60,8 @@ describe("Install on Vercel with ref=h7", () => {
   beforeEach(() => {
     m.arrivals.clear();
     m.created.clear();
+    m.options = [];
+    m.user = { email: "maker@example.com", emailVerified: true };
     m.oauthRef = undefined;
     vi.clearAllMocks();
     m.listProjects.mockResolvedValue(TWO_CRONS);
@@ -116,5 +124,32 @@ describe("Install on Vercel with ref=h7", () => {
     const to = new URL(res.headers.get("location")!);
     expect(to.searchParams.get("ref")).toBe("h7");
     expect(to.searchParams.get("returnTo")).toBe("/api/connect/vercel/start?ref=h7");
+  });
+
+  describe("the dark-launch gate is decided on the server, from the verified address in our database", () => {
+    const callbackWith = (extra: string, headers: Record<string, string> = {}) => callback(new Request(`https://spooky.example/api/connect/vercel/callback?code=c&state=st&configurationId=icfg_1${extra}`, { headers }));
+
+    it("a client-supplied +spookytest value (query, header or cookie) enables nothing for an ordinary account", async () => {
+      await callbackWith("&email=me%2Bspookytest%40x.com&spookytest=1&rollout=all&identity=1", { "x-spookytest": "1", "x-user-email": "me+spookytest@x.com", cookie: "spookytest=1; email=me%2Bspookytest%40x.com" });
+      expect(m.created.size).toBe(2);
+      expect(m.options.every((o) => o.vercelProjectId === undefined && o.path === undefined)).toBe(true);
+      expect(m.record).not.toHaveBeenCalled();
+      expect(m.alert).not.toHaveBeenCalled();
+    });
+
+    it("an unverified +spookytest address in our database enables nothing", async () => {
+      m.user = { email: "me+spookytest@x.com", emailVerified: false };
+      await back();
+      expect(m.options.every((o) => o.vercelProjectId === undefined)).toBe(true);
+      expect(m.record).not.toHaveBeenCalled();
+    });
+
+    it("a verified +spookytest address in our database gets the identity, the event and the alert call", async () => {
+      m.user = { email: "Me+SpookyTest@x.com", emailVerified: true };
+      await back();
+      expect(m.options.map((o) => [o.vercelProjectId, o.path])).toEqual([["prj_1", "/api/one"], ["prj_1", "/api/two"]]);
+      expect(m.record).toHaveBeenCalledTimes(1);
+      expect(m.alert).toHaveBeenCalledTimes(1);
+    });
   });
 });

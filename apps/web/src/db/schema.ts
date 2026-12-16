@@ -623,7 +623,9 @@ export const usageEvents = pgTable(
     props: jsonb("props").$type<Record<string, string | number | boolean | null>>().notNull().default({}),
     createdAt: now("created_at"),
   },
-  (t) => [index("usage_events_event_created_idx").on(t.event, t.createdAt), index("usage_events_user_idx").on(t.userId)],
+  (t) => [index("usage_events_event_created_idx").on(t.event, t.createdAt), index("usage_events_user_idx").on(t.userId),
+    // The first-run result is written once per person: a second write finds this and does nothing.
+    uniqueIndex("usage_events_first_autowatch_uq").on(t.userId).where(sql`${t.event} = 'first_run_autowatch'`)],
 );
 
 /** The first link tag each person arrived with, so later server-side events can be credited to it. */
@@ -700,7 +702,9 @@ export const checkinJobs = pgTable(
     createdAt: now("created_at"),
     updatedAt: now("updated_at"),
   },
-  (t) => [uniqueIndex("checkin_jobs_token_uq").on(t.token), uniqueIndex("checkin_jobs_user_external_ref_uq").on(t.userId, t.externalRef), index("checkin_jobs_user_idx").on(t.userId), index("checkin_jobs_due_idx").on(t.status, t.nextDueAt)],
+  (t) => [uniqueIndex("checkin_jobs_token_uq").on(t.token), uniqueIndex("checkin_jobs_user_external_ref_uq").on(t.userId, t.externalRef), index("checkin_jobs_user_idx").on(t.userId), index("checkin_jobs_due_idx").on(t.status, t.nextDueAt),
+    // One watched cron per person: a Vercel project and a path, never twice among jobs that are not retired.
+    uniqueIndex("checkin_jobs_user_vercel_cron_uq").on(t.userId, t.vercelProjectId, t.path).where(sql`${t.vercelProjectId} IS NOT NULL AND ${t.status} <> 'retired'`)],
 );
 
 /**

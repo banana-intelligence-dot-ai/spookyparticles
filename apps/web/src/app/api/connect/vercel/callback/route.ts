@@ -8,6 +8,9 @@ import { vercelGet } from "@/lib/providers/vercel";
 import { exchangeVercelCode } from "@/lib/providers/vercel-oauth";
 import { startSync } from "@/lib/sync";
 import { installDisplayName, retireCoveredTokens, saveVercelIntegration } from "@/lib/vercel-integration";
+import { alertFirstOutsideInstall } from "@/lib/first-install-alert";
+import { firstRunEnabledFor } from "@/lib/first-run-rollout";
+import { recordFirstRunAutowatch } from "@/lib/first-run-autowatch";
 import { watchInstalledCrons } from "@/lib/vercel-install-checkins";
 import { createPendingInstall, PENDING_COOKIE, pendingCookieOptions, verifyPendingInstall } from "@/lib/vercel-integration-state";
 
@@ -97,10 +100,15 @@ export async function GET(req: Request) {
     let incomplete = false;
     let capped = false;
     try {
-      const watched = await watchInstalledCrons({ userId, connectionId: row.id, token: token.access_token, teamId, installationUserId: token.user_id });
+      const firstRunOn = await firstRunEnabledFor(userId);
+      const watched = await watchInstalledCrons({ userId, connectionId: row.id, token: token.access_token, teamId, installationUserId: token.user_id, identity: firstRunOn });
       crons = watched.crons.length;
       incomplete = watched.incomplete;
       capped = watched.capped;
+      // After the token jobs moved over and the crons were watched: the one first-run result, once. A reconnect writes nothing.
+      const wrote = firstRunOn && await recordFirstRunAutowatch({ userId, connectionId: row.id, crons: watched.crons });
+      // The first real outside install tells the house, once, whether watched matches listed (counts only). Never fails the install.
+      if (wrote) await alertFirstOutsideInstall({ userId, listed: watched.crons.length }).catch(() => undefined);
     } catch { console.error("[vercel install] cron_watch_failed", row.id); incomplete = true; }
     const installRef = cleanRef(verified.next);
     await track(userId, "vercel_install", { crons }, installRef ? { ref: installRef } : undefined);

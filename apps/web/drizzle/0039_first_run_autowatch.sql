@@ -1,0 +1,2 @@
+CREATE UNIQUE INDEX "checkin_jobs_user_vercel_cron_uq" ON "checkin_jobs" USING btree ("user_id","vercel_project_id","path") WHERE "checkin_jobs"."vercel_project_id" IS NOT NULL AND "checkin_jobs"."status" <> 'retired';--> statement-breakpoint
+CREATE UNIQUE INDEX "usage_events_first_autowatch_uq" ON "usage_events" USING btree ("user_id") WHERE "usage_events"."event" = 'first_run_autowatch';

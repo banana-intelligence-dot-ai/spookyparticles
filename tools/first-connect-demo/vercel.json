@@ -1,0 +1,6 @@
+{
+  "crons": [
+    { "path": "/api/cron/a", "schedule": "0 9 * * *" },
+    { "path": "/api/cron/b", "schedule": "0 15 * * *" }
+  ]
+}

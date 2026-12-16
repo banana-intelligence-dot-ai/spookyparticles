@@ -1,3 +1,4 @@
+import { SYNC_STALE_MS } from "@/lib/sync-stale";
 import { listConnectionsWithSync } from "@/lib/connections";
 import { adoptQuietly } from "@/lib/github-connect";
 import { readUnreadQuietly } from "@/lib/reading";
@@ -14,14 +15,13 @@ export async function listConnectionsFor(userId: string) {
   // Inboxes with billing mail nobody has read yet get read. Throttled per inbox.
   // A backfill that has not written progress for 15 minutes counts as not running
   // (a dead run must not hold reading back for ever).
-  const STALE_MS = 15 * 60_000;
   await readUnreadQuietly(
     connections.map((c) => ({
       id: c.id,
       provider: c.provider,
       status: c.status,
       userId,
-      syncRunning: Boolean(c.sync && !c.sync.finishedAt && Date.now() - new Date(c.sync.updatedAt).getTime() < STALE_MS),
+      syncRunning: Boolean(c.sync && !c.sync.finishedAt && Date.now() - new Date(c.sync.updatedAt).getTime() < SYNC_STALE_MS),
     })),
   );
   return connections;

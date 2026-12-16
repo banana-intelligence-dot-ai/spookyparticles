@@ -1,3 +1,5 @@
+import { e2eVercelApiOrigin } from "@/lib/auth-e2e";
+
 /** Vercel integration code exchange with our client secret, not a customer token. */
 export type VercelInstallToken = {
   token_type: string;
@@ -11,7 +13,8 @@ export function buildVercelExchangeRequest(input: {
   clientId: string; clientSecret: string; code: string; redirectUri: string;
 }) {
   return {
-    url: "https://api.vercel.com/v2/oauth/access_token",
+    // Only with SPOOKY_E2E=1 is this the harness's fake; otherwise null, and the real address is used.
+    url: `${e2eVercelApiOrigin(process.env) ?? "https://api.vercel.com"}/v2/oauth/access_token`,
     init: {
       method: "POST",
       headers: { "content-type": "application/x-www-form-urlencoded", accept: "application/json" },

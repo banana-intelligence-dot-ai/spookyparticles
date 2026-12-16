@@ -167,7 +167,7 @@ async function readFor(name: string, args: Record<string, unknown>, userId: stri
           name: job.name, project: job.project, owner: job.owner, status: job.status,
           lastCheckIn: job.lastPingAt, nextDue: job.nextDueAt, lastResult: job.lastPingKind,
           note: job.lastPingKind === "fail" ? job.lastNote : null,
-          schedule: job.schedule, timeZone: job.timeZone, periodMinutes: job.periodMinutes, graceMinutes: job.graceMinutes,
+          schedule: job.schedule, schedules: job.schedules, timeZone: job.timeZone, periodMinutes: job.periodMinutes, graceMinutes: job.graceMinutes,
           watched: job.watched, watchNote: job.watchNote,
         })),
         total: jobs.length,

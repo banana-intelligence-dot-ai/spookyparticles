@@ -23,7 +23,7 @@ const deploy = (name: string, daysAgo: number): Item => ({
 });
 const gmail = (finishedAt: string | null, status: Connection["status"] = "active"): Connection => ({
   id: finishedAt ?? "x", provider: "gmail", display: "a@b.c", status, statusReason: null, scopes: [], createdAt: iso(30), lastSyncedAt: null,
-  sync: { id: "s", phase: "done", scanned: 1, candidates: 0, error: null, paused: false, startedAt: iso(30), finishedAt, totalEstimate: null, remaining: 0, etaSeconds: 0, percent: 100 },
+  sync: { id: "s", phase: "done", scanned: 1, candidates: 0, error: null, paused: false, startedAt: iso(30), updatedAt: iso(30), finishedAt, totalEstimate: null, remaining: 0, etaSeconds: 0, percent: 100 },
 });
 
 describe("weekSummary", () => {

@@ -21,6 +21,7 @@ vi.mock("react", async (original) => {
   return {
     ...r,
     useEffect: ((fn: () => void, deps?: unknown[]) => (sim.on ? void (sim.mounted || sim.effects.push(fn)) : direct.on ? void fn() : r.useEffect(fn, deps))) as typeof r.useEffect,
+    useRef: ((init: unknown) => (sim.on || direct.on ? { current: init } : r.useRef(init))) as typeof r.useRef,
     useState: ((init: unknown) => (sim.on ? simState(init) : direct.on ? [typeof init === "function" ? (init as () => unknown)() : init, () => undefined] : r.useState(init))) as typeof r.useState,
   };
 });

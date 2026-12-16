@@ -10,6 +10,8 @@ export type Sync = {
   error: string | null;
   paused: boolean;
   startedAt: string;
+  /** Last time the run wrote progress. */
+  updatedAt: string;
   finishedAt: string | null;
   /** Null until the run knows its total (Gmail: once the full scan starts; GitHub: not yet). */
   totalEstimate: number | null;

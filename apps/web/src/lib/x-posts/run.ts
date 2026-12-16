@@ -46,8 +46,8 @@ export async function ourAccount(emails: string[], nowMs: number): Promise<strin
 }
 
 /** The post's own check-in: ok only for the overnight count with an id from X, fail with the reason otherwise. */
-export function pingXCheckin(ok: boolean, note: string, nowMs: number): Promise<void> {
-  return pingOwnCheckin(X_CHECKIN_NAME, ok, note, nowMs);
+export async function pingXCheckin(ok: boolean, note: string, nowMs: number): Promise<void> {
+  await pingOwnCheckin(X_CHECKIN_NAME, ok, note, nowMs);
 }
 
 /**

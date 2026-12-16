@@ -77,6 +77,17 @@ describe("Vercel install check-ins", () => {
     expect(mock.listProjects).toHaveBeenCalledWith("opaque-install-token", expect.objectContaining({ kind: "team", id: "team_1" }));
   });
 
+  it("saves the Vercel project id and path on each job when the first-run flow is on: that pair is the watched cron's identity", async () => {
+    await watchInstalledCrons({ ...input, identity: true });
+    expect(rows.map((r) => [r.vercelProjectId, r.path])).toEqual([["prj_1", "/api/one"], ["prj_1", "/api/two"]]);
+  });
+
+  it("is master's flow without it: the same jobs, no project id or path on them", async () => {
+    await watchInstalledCrons(input);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r) => r.vercelProjectId == null && r.path == null)).toBe(true);
+  });
+
   it("a second install run creates 0 new check-ins", async () => {
     await watchInstalledCrons(input);
     const again = await watchInstalledCrons(input);

@@ -179,6 +179,27 @@ function Way({ title, note, children }: { title: ReactNode; note: ReactNode; chi
   );
 }
 
+/** The first screen after a Vercel install that watched crons: the count, the one next step as the one primary, then the same jobs. */
+export function FirstRunResult({ count, jobs }: { count: number; jobs: string[] }) {
+  return (
+    <section aria-label="First run result" className="mb-12">
+      <h2 className="text-[24px] leading-[1.2] font-medium text-fg">
+        {count} {count === 1 ? "job" : "jobs"} now watched
+      </h2>
+      <Link href={AGENT_START} className={`mt-5 ${buttonStyles.primary}`}>
+        Connect your agent
+      </Link>
+      <ul aria-label="Watched jobs" className="mt-8 border-t border-line-1">
+        {jobs.map((name) => (
+          <li key={name} className="border-b border-line-1 py-3 font-mono text-[14px] text-fg">
+            {name}
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
 export function Onboarding({
   connections,
   params,

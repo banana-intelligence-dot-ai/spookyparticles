@@ -81,6 +81,15 @@ export function e2eVercelSignInRewrite(origin: string, href: string): string | n
   return to ? `${origin}${to}${u.search}` : null;
 }
 
+/**
+ * The fake Vercel API's origin (the harness serves it under /vercel-api) when e2e mode is on and allowed; null otherwise.
+ * Read only here, so no product setting or request can point the app at another host: without SPOOKY_E2E=1 this is null.
+ */
+export function e2eVercelApiOrigin(env: Env): string | null {
+  const origin = e2eOAuthOrigin(env);
+  return origin ? `${origin}/vercel-api` : null;
+}
+
 /** Browser-side authorize pages, set through each provider's own authorizationEndpoint option. */
 export function e2eAuthorizeEndpoints(origin: string) {
   return { github: `${origin}/github/authorize`, google: `${origin}/google/authorize`, vercel: `${origin}/vercel/authorize` };

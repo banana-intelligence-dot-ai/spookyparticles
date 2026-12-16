@@ -12,21 +12,25 @@ export { adminEmails } from "@/lib/admin";
 
 export const UNCLAIMED_CHECKIN_NAME = "Unclaimed check-in links under 80% of the cap";
 
-/** Ok or fail ping, with a short reason, to every non-retired check-in with this name on an admin account. */
-export async function pingOwnCheckin(name: string, ok: boolean, note: string, nowMs: number): Promise<void> {
+/** Ok or fail ping, with a short reason, to every non-retired check-in with this name on an admin account. True when at least one ping was recorded. */
+export async function pingOwnCheckin(name: string, ok: boolean, note: string, nowMs: number): Promise<boolean> {
   const tag = `[own check-in "${name}"]`;
   try {
-    if (adminEmails().length === 0) { console.warn(tag, "not pinged: no admin emails set"); return; }
+    if (adminEmails().length === 0) { console.warn(tag, "not pinged: no admin emails set"); return false; }
     const db = getDb();
     const ids = await adminUserIds();
     const jobs = ids.length === 0 ? [] : await db.select({ id: schema.checkinJobs.id }).from(schema.checkinJobs)
       .where(and(inArray(schema.checkinJobs.userId, ids), eq(schema.checkinJobs.name, name), ne(schema.checkinJobs.status, "retired")));
-    if (jobs.length === 0) { console.warn(tag, "not pinged: no check-in by that name"); return; }
+    if (jobs.length === 0) { console.warn(tag, "not pinged: no check-in by that name"); return false; }
+    let recorded = false;
     for (const job of jobs) {
       const r = await recordPingById(job.id, ok ? "ok" : "fail", note.slice(0, 200), nowMs);
-      if (!r.ok) console.warn(tag, "ping refused:", r.reason);
+      if (r.ok) recorded = true;
+      else console.warn(tag, "ping refused:", r.reason);
     }
+    return recorded;
   } catch (err) {
     console.warn(tag, "not pinged:", (err as Error).message.slice(0, 160));
+    return false;
   }
 }

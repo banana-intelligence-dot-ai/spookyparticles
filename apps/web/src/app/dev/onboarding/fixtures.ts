@@ -20,6 +20,7 @@ function sync(over: Partial<Sync>): Sync {
     error: null,
     paused: false,
     startedAt: T0,
+    updatedAt: T0,
     finishedAt: T1,
     totalEstimate: null,
     remaining: null,

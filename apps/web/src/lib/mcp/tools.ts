@@ -272,7 +272,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
       run: async () => ({ jobs: (await listJobs(userId)).map((job) => ({
         name: job.name, project: job.project, owner: job.owner, alertMode: job.alertMode, status: job.status, lastCheckIn: job.lastPingAt,
         nextDue: job.nextDueAt, lastResult: job.lastPingKind, cause: job.lastPingKind === "fail" ? job.lastNote : null,
-        schedule: job.schedule, timeZone: job.timeZone,
+        schedule: job.schedule, schedules: job.schedules, timeZone: job.timeZone,
         probe: job.probe ? { url: job.probe.url, rules: "page" in job.probe ? (job.probe.page.links?.length ?? 0) + (job.probe.page.answer?.length ?? 0) : "feed" in job.probe ? (job.probe.feed.minItems !== undefined ? 2 : 1) : job.probe.expect.length } : null,
         ...(job.probeNote ? { probeNote: job.probeNote } : {}),
       })) }),

@@ -7,6 +7,7 @@ const m = vi.hoisted(() => ({
 vi.mock("@/lib/connections", () => ({ getConnection: m.getConnection, getAccessToken: m.getAccessToken }));
 vi.mock("@/lib/sync", () => ({ startSync: m.startSync }));
 vi.mock("@/lib/vercel-integration", () => ({ readVercelInstallMeta: m.readVercelInstallMeta }));
+vi.mock("@/lib/first-run-rollout", () => ({ firstRunEnabledFor: async () => false }));
 vi.mock("@/lib/vercel-install-checkins", () => ({ watchInstalledCrons: m.watchInstalledCrons }));
 
 import { resyncConnection } from "./connection-resync";

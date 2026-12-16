@@ -29,6 +29,8 @@ const appEnv: Record<string, string> = {
   VERCEL_INTEGRATION_SLUG: "e2e-fake-integration",
   VERCEL_INTEGRATION_CLIENT_ID: "e2e-fake-integration-client",
   VERCEL_INTEGRATION_CLIENT_SECRET: "e2e-fake-integration-placeholder",
+  // A fixed test key (32 bytes of 7) so a fake install can seal its fake token. Opens nothing outside this run.
+  SP_MASTER_KEY: Buffer.alloc(32, 7).toString("base64"),
 };
 
 export default defineConfig({

@@ -8,11 +8,10 @@ import { githubInventory } from "@/workflows/github-inventory";
 import { vercelInventory } from "@/workflows/vercel-inventory";
 import { cloudflareInventory } from "@/workflows/cloudflare-inventory";
 import { appendAudit } from "./audit";
+import { SYNC_STALE_MS } from "./sync-stale";
 import { ApiError } from "@/lib/api-error";
 import { VERCEL_FULL_SYNC_MS, currentVercelFingerprints, shouldSkipVercelSync, storedVercelScopes } from "./vercel-change-gate";
 
-/** A run that has not written progress for this long is treated as dead. */
-const STALE_MS = 15 * 60 * 1000;
 /** A mail re-read starts this far before the last finished read began, so nothing slips between. */
 const MAIL_OVERLAP_MS = 24 * 60 * 60 * 1000;
 /** Mail is re-read on its own about once a day. */
@@ -40,7 +39,7 @@ export async function startSync(c: Connection, actor: string) {
     .where(and(eq(schema.syncRuns.connectionId, c.id), isNull(schema.syncRuns.finishedAt)))
     .orderBy(desc(schema.syncRuns.startedAt))
     .limit(1);
-  if (running && Date.now() - running.updatedAt.getTime() < STALE_MS) {
+  if (running && Date.now() - running.updatedAt.getTime() < SYNC_STALE_MS) {
     throw new ApiError(409, "sync_running", "A sync is already running for this connection");
   }
 

@@ -143,12 +143,28 @@ export function nextRun(expression: string, afterMs: number, timeZone = "UTC"): 
 export function decideRuns(expected: number[], evidence: RunEvidence[], path: string, graceMs: number, nowMs: number): RunDecision[] {
   const available = evidence.filter((e) => e.path === path.split("?")[0]).sort((a, b) => a.atMs - b.atMs);
   const used = new Set<number>();
-  return expected.map((due): RunDecision => {
-    const lower = Math.floor(due / 60_000) * 60_000 - 60_000;
-    const upper = Math.floor((due + graceMs) / 60_000) * 60_000;
-    const index = available.findIndex((e, i) => !used.has(i) && e.atMs >= lower && e.atMs <= upper && e.atMs <= nowMs);
-    if (index >= 0) used.add(index);
-    const match = index >= 0 ? available[index] : null;
-    return { dueMs: due, kind: match ? (match.status >= 400 ? "fail" : "ok") : "missed", atMs: match?.atMs ?? null, status: match?.status ?? null };
-  }).filter((d) => d.kind !== "missed" || d.dueMs + graceMs <= nowMs);
+  const window = (due: number) => ({ lower: Math.floor(due / 60_000) * 60_000 - 60_000, upper: Math.floor((due + graceMs) / 60_000) * 60_000 });
+  const out: RunDecision[] = [];
+  for (let i = 0; i < expected.length; i++) {
+    const due = expected[i];
+    const { lower, upper } = window(due);
+    const same = expected.filter((d) => d === due).length;
+    if (same === 1) {
+      const index = available.findIndex((e, k) => !used.has(k) && e.atMs >= lower && e.atMs <= upper && e.atMs <= nowMs);
+      if (index >= 0) used.add(index);
+      const match = index >= 0 ? available[index] : null;
+      out.push({ dueMs: due, kind: match ? (match.status >= 400 ? "fail" : "ok") : "missed", atMs: match?.atMs ?? null, status: match?.status ?? null });
+      continue;
+    }
+    // Several schedules due in the same minute: judge the minute as a group. Any failed request is a fail (a 500 never hides behind a
+    // 200); otherwise one request that arrived covers every schedule due; only an empty minute is missed, once.
+    if (i > 0 && expected[i - 1] === due) continue;
+    const hits = available.map((e, k) => ({ e, k })).filter(({ e, k }) => !used.has(k) && e.atMs >= lower && e.atMs <= upper && e.atMs <= nowMs);
+    for (const { k } of hits) used.add(k);
+    const failed = hits.find(({ e }) => e.status >= 400);
+    if (failed) out.push({ dueMs: due, kind: "fail", atMs: failed.e.atMs, status: failed.e.status });
+    else if (hits.length > 0) for (let n = 0; n < same; n++) out.push({ dueMs: due, kind: "ok", atMs: hits[0].e.atMs, status: hits[0].e.status });
+    else out.push({ dueMs: due, kind: "missed", atMs: null, status: null });
+  }
+  return out.filter((d) => d.kind !== "missed" || d.dueMs + graceMs <= nowMs);
 }

@@ -11,6 +11,7 @@
  */
 
 import { mergeSchedules, pickSchedules, pickVercelSchedules, type Schedule } from "@/lib/vercel-schedules";
+import { e2eVercelApiOrigin } from "@/lib/auth-e2e";
 import { agentFromCommit, type CommitAgent } from "@/lib/commit-agent";
 
 export const VERCEL_API = "https://api.vercel.com";
@@ -36,13 +37,20 @@ export class VercelNoReadableScope extends Error {
 
 type Query = Record<string, string | number | undefined>;
 
+/** The request URL. Only with SPOOKY_E2E=1 (src/lib/auth-e2e.ts) does it read the test harness's fake Vercel API, and then every id in it is fake. */
+function vercelUrl(path: string): URL {
+  const fake = e2eVercelApiOrigin(process.env);
+  if (!fake) return new URL(path, VERCEL_API);
+  return new URL(path === VERCEL_SCHEDULES_API ? `${fake}/schedules` : `${fake}${path}`);
+}
+
 /** The GET HTTP function. The only customer-token POST is in vercel-query.ts. */
 export async function vercelGet<T>(token: string, path: string, query: Query = {}): Promise<T> {
   return (await (await vercelGetResponse(token, path, query, "application/json")).json()) as T;
 }
 
 async function vercelGetResponse(token: string, path: string, query: Query, accept: string): Promise<Response> {
-  const url = new URL(path, VERCEL_API);
+  const url = vercelUrl(path);
   for (const [k, v] of Object.entries(query)) if (v !== undefined && v !== "") url.searchParams.set(k, String(v));
   const res = await fetch(url, { method: "GET", headers: { authorization: `Bearer ${token}`, accept } });
   if (res.status === 429 || res.status === 503) {

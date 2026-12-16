@@ -52,6 +52,29 @@ function bearer(req: IncomingMessage): Identity | undefined {
   return tokens.get(h.replace(/^Bearer\s+/i, ""));
 }
 
+// --- 1b. Fake Vercel API (first-run e2e) -------------------------------------------------------------
+// Serves the response shapes of the install-code exchange, the project list (with each project's cron
+// definitions) and the Schedules list. Every id is fake. The app reaches it only with SPOOKY_E2E=1
+// (src/lib/auth-e2e.ts e2eVercelApiOrigin). Three crons in all, so a first install says "3 jobs".
+const FAKE_VERCEL_PROJECTS = [
+  { id: "prj_fake_web", name: "fake-web", accountId: "fake_vercel_user", crons: { definitions: [{ path: "/api/cron/digest", schedule: "0 6 * * *" }, { path: "/api/cron/cleanup", schedule: "30 3 * * *" }] } },
+  { id: "prj_fake_api", name: "fake-api", accountId: "fake_vercel_user", crons: { definitions: [{ path: "/api/cron/sync", schedule: "*/15 * * * *" }] } },
+];
+
+async function fakeVercelApi(req: IncomingMessage, res: ServerResponse, path: string, _url: URL) {
+  const route = path.slice("/vercel-api".length);
+  if (req.method === "POST" && route === "/v2/oauth/access_token") {
+    const code = new URLSearchParams(await body(req)).get("code") ?? "";
+    if (!code.startsWith("fake-code-")) return json(res, 400, { error: "invalid_grant" });
+    const who = code.slice("fake-code-".length);
+    return json(res, 200, { token_type: "Bearer", access_token: `fake-install-${who}`, installation_id: `fake_icfg_${who}`, user_id: `fake_vercel_user_${who}`, team_id: null });
+  }
+  if (!(req.headers.authorization ?? "").startsWith("Bearer fake-install-")) return json(res, 401, { error: "unauthorized" });
+  if (req.method === "GET" && route === "/v10/projects") return json(res, 200, { projects: FAKE_VERCEL_PROJECTS, pagination: { next: null } });
+  if (req.method === "GET" && route === "/schedules") return json(res, 200, { data: [], cursor: null });
+  return json(res, 404, { error: "not_found" });
+}
+
 const oauth = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", `http://${E2E.host}`);
   const path = url.pathname;
@@ -115,6 +138,7 @@ const oauth = createServer(async (req, res) => {
       if (!who) return json(res, 401, { message: "Bad credentials" });
       return json(res, 200, [{ email: who.email, primary: true, verified: true, visibility: "private" }]);
     }
+    if (path.startsWith("/vercel-api/")) return fakeVercelApi(req, res, path, url);
     json(res, 404, { error: "not_found" });
   } catch (e) {
     json(res, 500, { error: String(e) });
