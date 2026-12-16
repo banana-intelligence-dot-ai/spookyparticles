@@ -381,17 +381,17 @@ export function LiveFixesView({ feed, all, strip, complete, updating, loading }:
         <span className="font-mono tabular-nums">{closed}</span>{` ${fixesWord(closed)} since ${shortDate(feed.since ?? feed.checkedAt)}.`}
       </h2>
       <p className="since-sub" data-reveal>
-        <span className="font-mono tabular-nums">{feed.fixed}</span> {breaksWord(feed.fixed)} fixed after an alert
-        {feed.medianMinutes !== null && <>, median <span className="font-mono">{waitLabel(feed.medianMinutes)}</span></>}; <span className="font-mono tabular-nums">{closed}</span> reached an agent and a live check.
+        <span className="font-mono tabular-nums">{feed.fixed}</span>{"\u00a0"}{breaksWord(feed.fixed)} fixed after an alert
+        {feed.medianMinutes !== null && <>, median <span className="font-mono">{waitLabel(feed.medianMinutes)}</span></>}; <span className="font-mono tabular-nums">{closed}</span>{"\u00a0"}reached an agent and a live check.
       </p>
       <p
         className="fix-legend"
         role="img"
         aria-label={`Legend: red dot, caught. ${listOpen ? "Hollow mark, an agent got it. " : ""}Green ring, checked live.`}
       >
-        <span><span className="leg leg-caught" aria-hidden /></span>
-        {listOpen && <span><span className="leg leg-agent" aria-hidden /></span>}
-        <span><span className="leg leg-checked" aria-hidden /></span>
+        <span><span className="leg leg-caught" aria-hidden />caught</span>
+        {listOpen && <span><span className="leg leg-agent" aria-hidden />agent got it</span>}
+        <span><span className="leg leg-checked" aria-hidden />checked live</span>
       </p>
       <p hidden id={summaryId}>
         {feedSummary(feed, all, updating)} The feed is anonymous: a time, the kind of break, and how long the fix took.

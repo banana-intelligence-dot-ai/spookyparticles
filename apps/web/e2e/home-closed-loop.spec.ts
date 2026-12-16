@@ -216,15 +216,16 @@ test.describe("strip-legend", () => {
   for (const [w, scale] of [
     [1440, 100],
     [390, 100],
-    [312, 125],
+    [320, 100],
+    [320, 200],
   ]) {
-    test(`the legend is two dots with a spoken label and wraps with no sideways scroll at ${w}, text ${scale}%`, async ({ page }) => {
+    test(`the legend shows its words, keeps a spoken label, and wraps with no sideways scroll at ${w}, text ${scale}%`, async ({ page }) => {
       await open(page, w, 844);
       if (scale !== 100) await page.evaluate((x) => void (document.documentElement.style.fontSize = `${x}%`), scale);
       await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
       const legend = page.locator("#live-fixes .fix-legend");
       await expect(legend).toHaveAttribute("aria-label", /caught.*checked live/);
-      await expect(legend).toHaveText("");
+      await expect(legend.locator("> span")).toHaveText(["caught", "checked live"]);
       const m = await legend.evaluate((el) => ({
         sw: document.documentElement.scrollWidth,
         cw: document.documentElement.clientWidth,
@@ -239,6 +240,10 @@ test.describe("strip-legend", () => {
         expect(sp.right).toBeLessThanOrEqual(m.cw);
         expect(sp.h, "one entry stays on one line").toBeLessThanOrEqual(sp.lh * 1.5);
       }
+      // "agent got it" shows only while the full list is open.
+      await page.locator("#live-fixes .fix-more").click();
+      await expect(legend.locator("> span")).toHaveText(["caught", "agent got it", "checked live"]);
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     });
   }
 });
