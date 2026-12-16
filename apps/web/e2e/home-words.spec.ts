@@ -17,7 +17,7 @@ test("homepage body word cap at 390px", async ({ page }) => {
   await page.route("**/api/v1/public/fixes*", (route) => route.fulfill({ json: FEED }));
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto("/");
-  await expect(page.locator("header a[href='#live-fixes']")).toHaveText(`${FEED.loopClosed} fixed`);
+  await expect(page.locator("header a[href='#live-fixes']")).toHaveText(`${FEED.loopClosed} fixes`);
   await expect(page.getByRole("group", { name: "Fix feed summary" })).toHaveAttribute("aria-busy", "false");
   await expect(page.locator("ol.watch figure")).toHaveCount(6);
   await expect(page.getByRole("list", { name: "Newest closed loops" }).getByRole("listitem")).toHaveCount(3);

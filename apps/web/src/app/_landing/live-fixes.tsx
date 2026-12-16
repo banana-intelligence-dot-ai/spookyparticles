@@ -13,6 +13,9 @@ export type Feed = { fixed: number; loopClosed?: number; medianMinutes: number |
 
 export { isClosedLoop, STRIP_ROWS, stripRows };
 
+/** 1 fix, 2 fixes. */
+export const fixesWord = (n: number) => (n === 1 ? "fix" : "fixes");
+
 /** The one closed-loop number. The top bar and the strip both read it. The feed counts every account; the rows are the fallback. */
 export function closedLoopCount(feed: Feed | null, rows: PublicFix[] = []): number {
   if (!feed) return 0;
@@ -197,11 +200,11 @@ export function LiveCountView({ feed, rows = [] }: { feed: Feed | null; rows?: P
   return (
     <a
       href="#live-fixes"
-      aria-label={`${closed} loops closed since ${shortDate(feed.since ?? feed.checkedAt)}. An agent got the alert and a live check confirmed the fix.`}
+      aria-label={`${closed} ${fixesWord(closed)} since ${shortDate(feed.since ?? feed.checkedAt)}. An agent got the alert and a live check confirmed the fix.`}
       className="ml-auto inline-flex min-h-11 items-center gap-2 whitespace-nowrap font-mono max-[400px]:gap-1 max-[400px]:tracking-tighter text-t1 text-fg-2 tabular-nums hover:text-fg"
     >
       <PairGlyph />
-      <span data-loop-chip>{closed} fixed</span>
+      <span data-loop-chip>{`${closed} ${fixesWord(closed)}`}</span>
     </a>
   );
 }
@@ -222,7 +225,8 @@ export function useWatchFixes(initial: Feed | null) {
 
 export function JobTally({ rows }: { rows: PublicFix[] }) {
   const fixes = rows.slice(0, RECENT_FIXES);
-  const latest = rows.find((f) => f.what === "Scheduled job went quiet" && shortDate(f.at) !== null);
+  // The caption names the newest closed loop of this kind, the same source as the strip (isClosedLoop).
+  const latest = rows.find((f) => f.what === "Scheduled job went quiet" && isClosedLoop(f) && shortDate(f.at) !== null);
   const latestDate = latest ? shortDate(latest.at) : null;
   if (!fixes.length) {
     // The actual watcher schedule, never placeholder fixes.
@@ -360,11 +364,11 @@ export function LiveFixesView({ feed, all, strip, complete, updating, loading }:
   return (
     <section id="live-fixes" aria-labelledby="fixes-h" className="since wrap">
       <h2 id="fixes-h" className="since-h" data-reveal>
-        <span className="font-mono tabular-nums">{closed}</span> loops closed since {shortDate(feed.since ?? feed.checkedAt)}.
+        <span className="font-mono tabular-nums">{closed}</span>{` ${fixesWord(closed)} since ${shortDate(feed.since ?? feed.checkedAt)}.`}
       </h2>
       <p className="since-sub" data-reveal>
-        <span className="font-mono tabular-nums">{feed.fixed}</span> fixes
-        {feed.medianMinutes !== null && <> · median <span className="font-mono">{waitLabel(feed.medianMinutes)}</span></>}
+        <span className="font-mono tabular-nums">{feed.fixed}</span> breaks fixed after an alert
+        {feed.medianMinutes !== null && <>, median <span className="font-mono">{waitLabel(feed.medianMinutes)}</span></>}
       </p>
       <p className="fix-legend">
         <span><span className="leg leg-caught" aria-hidden />caught</span>

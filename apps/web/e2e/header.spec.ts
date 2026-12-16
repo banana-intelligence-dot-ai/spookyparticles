@@ -192,9 +192,9 @@ test("the homepage bar is the wordmark, the count and one sign-in button below 7
   for (const width of [390, 767]) {
     await open(page, "/", width);
     // The count chip renders only after the feed loads in the browser, after first paint; measuring before it shows a bar without it.
-    await expect(page.locator("header [data-loop-chip]")).toHaveText(`${FEED.loopClosed} fixed`);
+    await expect(page.locator("header [data-loop-chip]")).toHaveText(`${FEED.loopClosed} fixes`);
     const m = await measure(page);
-    expect(m.visible).toEqual(["spooky particles", `${FEED.loopClosed} fixed`, "Get started"]);
+    expect(m.visible).toEqual(["spooky particles", `${FEED.loopClosed} fixes`, "Get started"]);
     expect(m.actions).toEqual(["Get started"]);
     await expect(page.getByRole("button", { name: "Menu" })).toHaveCount(0);
   }

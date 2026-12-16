@@ -1,6 +1,6 @@
 "use client";
 
-import { formatFixRow, JobTally, shortDate, useWatchFixes, waitLabel, type Feed } from "./live-fixes";
+import { formatFixRow, isClosedLoop, JobTally, shortDate, useWatchFixes, waitLabel, type Feed } from "./live-fixes";
 
 function ExpiryRuler() {
   return (
@@ -29,9 +29,10 @@ function ExpiryRuler() {
 export function Watch({ recent }: { recent: Feed | null }) {
   const fixes = useWatchFixes(recent);
   // The feed omits commits, check-in sources, expiry warnings, and backup runs.
-  const deploy = fixes.find((fix) => fix.what === "Deploy failed" && formatFixRow(fix) !== null);
+  // Captions come from closed loops (an agent got it, checked live): the same set as the strip below.
+  const deploy = fixes.find((fix) => fix.what === "Deploy failed" && isClosedLoop(fix) && formatFixRow(fix) !== null);
   const deployRow = deploy ? formatFixRow(deploy) : null;
-  const checked = fixes.find((fix) => fix.what === "Deploy failed" && fix.checked && formatFixRow(fix) !== null);
+  const checked = deploy;
   const checkedRow = checked ? formatFixRow(checked) : null;
   return (
     <section className="since wrap watch-section" aria-labelledby="watch-h">

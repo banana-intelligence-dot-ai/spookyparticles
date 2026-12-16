@@ -61,11 +61,11 @@ describe("inbox text with claims and evidence", () => {
 
 describe("header chip claims", () => {
   it("sources the visible count and the accessible closed-loop label", () => {
-    expect(LOOP_CHIP_CLAIMS.map((c) => c.text)).toEqual(["{n} fixed", "{n} loops closed"]);
+    expect(LOOP_CHIP_CLAIMS.map((c) => c.text)).toEqual(["{n} fixes", "{n} fixes since", "{n} fix", "{n} fix since"]);
     const feed = { fixed: 245, loopClosed: 22, medianMinutes: 20, since: "2026-11-10T00:00:00.000Z", fixes: [], more: false, checkedAt: "2026-12-09T12:00:00.000Z" };
     const html = renderToStaticMarkup(createElement(LiveCountView, { feed }));
-    expect(html.replace(/<[^>]+>/g, "")).toBe("22 fixed");
-    expect(html).toContain('aria-label="22 loops closed since Nov 10');
+    expect(html.replace(/<[^>]+>/g, "")).toBe("22 fixes");
+    expect(html).toContain('aria-label="22 fixes since Nov 10');
     expect(html).toContain('class="pair-glyph"');
   });
 });

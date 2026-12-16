@@ -84,8 +84,8 @@ describe("the recent feed and closed-loop query", () => {
     expect(html).toContain('aria-label="Quiet jobs: 19/25"');
     expect(visibleRows(html)).toBe(1);
     expect(html).toContain("×3");
-    expect(/data-loop-chip="true">(\d+) fixed<\/span>/.exec(html)?.[1]).toBe("22");
-    expect(/tabular-nums">(\d+)<\/span> loops closed/.exec(html)?.[1]).toBe("22");
+    expect(/data-loop-chip="true">(\d+) fix(?:es)?<\/span>/.exec(html)?.[1]).toBe("22");
+    expect(/tabular-nums">(\d+)<\/span> fix(?:es)? since/.exec(html)?.[1]).toBe("22");
   });
 });
 
@@ -93,8 +93,8 @@ describe("ssr-has-count", () => {
   it("has the count and the sentence in the raw server HTML", async () => {
     mocks.publicFeed.mockResolvedValue(serverFeed(hundred(22)));
     const html = await render();
-    expect(html).toContain("loops closed since");
-    expect(html).toMatch(/tabular-nums">22<\/span> loops closed since Nov 10/);
+    expect(html).toContain("fixes since");
+    expect(html).toMatch(/tabular-nums">22<\/span> fixes since Nov 10/);
   });
 });
 
@@ -111,20 +111,24 @@ describe("ssr-query-fails", () => {
     expect(html.split('<ol class="watch ')[1].split("</ol>")[0]).not.toMatch(/fixed in|checked live/);
     expect(html).not.toContain("watch-card");
     expect(html).not.toContain("Quiet jobs");
-    expect(html).not.toContain("loops closed");
+    expect(html).not.toContain("fixes since");
     expect(html).not.toMatch(/<span>\d+<span/);
   });
 });
 
 describe("watch visuals", () => {
-  it("shows a failed deploy card without a push card until the feed marks it checked", async () => {
-    const deploy = { ...fix(48, false), what: "Deploy failed" };
-    mocks.publicFeed.mockResolvedValue(serverFeed([deploy]));
+  it("shows deploy cards only from a closed loop, the same set as the strip", async () => {
+    const open = { ...fix(48, false), what: "Deploy failed" };
+    mocks.publicFeed.mockResolvedValue(serverFeed([open]));
+    const none = (await render()).split('<ol class="watch ')[1].split("</ol>")[0];
+    expect(none).not.toContain("watch-card");
+    const closed = { ...fix(47, true), what: "Deploy failed" };
+    mocks.publicFeed.mockResolvedValue(serverFeed([open, closed]));
     const watch = (await render()).split('<ol class="watch ')[1].split("</ol>")[0];
-    expect(watch.match(/watch-card/g)).toHaveLength(1);
+    expect(watch.match(/watch-card/g)).toHaveLength(2);
     expect(watch).toContain("Deploy failed");
-    expect(watch).not.toContain(">Production<");
-    expect(watch).not.toContain(">Fix live<");
+    expect(watch).toContain(">Production<");
+    expect(watch).toContain("Fix live ·");
   });
 
   it("shows the latest matching event per visual and omits unsupported kinds", async () => {
@@ -144,8 +148,10 @@ describe("watch visuals", () => {
     expect(rows[0]).toContain(">quiet jobs</span>");
     expect(rows[0]).toContain(">other fixes</span>");
     expect(rows[5]).toContain(">Backup runs</h3>");
-    expect(rows[2]).toContain("caught Nov 12 00:50 UTC");
+    expect(rows[2]).toContain("caught Nov 11 22:52 UTC"); // the newest closed Deploy failed (fix 48), not the newer open one
     expect(rows[3]).toContain("Fix live · Nov 12 00:00 UTC");
+    // Push checks draws from the newest closed Deploy failed (fix 48), never from the newer closed Project check failed (fix 60, Nov 12 12:00).
+    expect(rows[3]).not.toContain("Nov 12 12:00");
     expect(rows[0]).toContain('<span class="watch-kind">quiet job </span>fixed in');
     const proofs = rows.map((row) => {
       expect(row).toContain("<figure");
@@ -158,9 +164,9 @@ describe("watch visuals", () => {
     });
     expect(proofs).toMatchInlineSnapshot(`
       [
-        "Nov 12, fixed in 8h 21m",
+        "Nov 11, fixed in 1h",
         "Alert after the grace period",
-        "Nov 12, fixed in 1h 10m",
+        "Nov 12, fixed in 1h 8m",
         "Nov 12 · checked live",
         "Days until expiry",
         "Starts backup workflow, if set up",

@@ -188,16 +188,16 @@
   }
 }
 @media (prefers-reduced-motion: no-preference) {
+  /* Content is never hidden: opacity stays 1 on first paint. A row only settles up by 4px as it enters. */
   .homepage [data-reveal="pending"]:not(:focus-within) {
-    opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(4px);
   }
   .homepage [data-reveal="in"] {
-    transition: opacity 420ms cubic-bezier(.2,.8,.2,1), transform 420ms cubic-bezier(.2,.8,.2,1);
+    transition: transform 420ms cubic-bezier(.2,.8,.2,1);
   }
   @supports (transition-timing-function: linear(0, 1)) {
     .homepage [data-reveal="in"] {
-      transition-timing-function: cubic-bezier(.2,.8,.2,1), linear(0, .059, .194, .359, .524, .672, .793, .886, .952, .996, 1.022, 1.035, 1.038, 1.036, 1.031, 1.025, 1.019, 1.013, 1.008, 1.005, 1.002, 1, .999, 1);
+      transition-timing-function: linear(0, .059, .194, .359, .524, .672, .793, .886, .952, .996, 1.022, 1.035, 1.038, 1.036, 1.031, 1.025, 1.019, 1.013, 1.008, 1.005, 1.002, 1, .999, 1);
     }
   }
 }

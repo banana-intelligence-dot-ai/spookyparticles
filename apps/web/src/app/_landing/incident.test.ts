@@ -93,10 +93,10 @@ describe("the trace", () => {
     expect(html).toContain(`aria-label="Our production deploy of ${INCIDENT.failed.commit} failed`);
   });
 
-  it("holds the finished frame back only with motion allowed on wide screens, and reveals it anyway", () => {
+  it("never holds the hero trace back: no opacity:0 rule keyed on the sweep arming, at any width", () => {
     const css = readFileSync(new URL("../globals.css", import.meta.url), "utf8");
-    expect(css).toMatch(/@media \(prefers-reduced-motion: no-preference\) and \(min-width: 768px\) \{\s*\/\*[^*]*\*\/\s*\.js \.trace:not\(\[data-armed\]\)/);
-    expect(css).toContain("animation: trace-late 0s 3s forwards");
+    expect(css).not.toContain("trace-late");
+    expect(css).not.toMatch(/\.trace:not\(\[data-armed\]\)[^{]*\{[^}]*opacity:\s*0/);
   });
 
   it("follows the hero copy on the page", () => {

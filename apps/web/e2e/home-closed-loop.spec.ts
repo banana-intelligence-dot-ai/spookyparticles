@@ -32,7 +32,7 @@ test.describe("homepage-words-floor-and-cap", () => {
     test(`the headline and visible word budget at ${w}`, async ({ page }) => {
       await open(page, w, h);
       await expect(page.getByRole("heading", { level: 1 })).toHaveText(/Nothing you ship\s+breaks quietly\./);
-      await expect(page.locator("#fixes-h")).toHaveText("8 loops closed since Nov 10.");
+      await expect(page.locator("#fixes-h")).toHaveText("8 fixes since Nov 10.");
       await expect(page.locator("ol.watch > li")).toHaveCount(6);
       const words = await page.evaluate(() => {
         const hidden = document.createElement("style");
@@ -121,7 +121,7 @@ test.describe("ssr-html", () => {
     test.setTimeout(150_000);
     await expect
       .poll(async () => (await request.get("/")).text(), { timeout: 120_000, intervals: [3_000] })
-      .toContain(">7</span> loops closed since");
+      .toContain(">7</span> fixes since");
     const res = await request.get("/");
     expect(res.status()).toBe(200);
   });
@@ -158,7 +158,7 @@ test("the strip dedupes consecutive fix kinds and hides the rest behind List eve
   await expect(visible).toContainText("×3");
   await expect(page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-pair[data-checked]")).toHaveCount(1);
   // The server's own count (the seeded database) shows first; wait for the mocked feed's 8.
-  await expect(page.locator("header a[href='#live-fixes']")).toHaveText("8 fixed");
+  await expect(page.locator("header a[href='#live-fixes']")).toHaveText("8 fixes");
   await expect(page.locator("#fixes-h")).toContainText("8");
   await page.getByRole("button", { name: "List every fix" }).click();
   const expanded = page.locator("#live-fixes ol.fix-list:not([hidden]) .fix-row");
@@ -186,6 +186,18 @@ test("the watch rows reveal once and remain visible with reduced motion", async 
   await open(page, 390, 844);
   const row = page.locator("ol.watch > li").last();
   await expect(row).toHaveAttribute("data-reveal", "pending");
+  // Content is never hidden: before any scroll every revealed element, and the hero trace, is fully opaque and at most 4px low.
+  const first = await page.evaluate(() => [...document.querySelectorAll<HTMLElement>("[data-reveal], .trace, .trace-red, .trace-green, .trace-dyn")].map((el) => {
+    const s = getComputedStyle(el);
+    const ty = s.transform === "none" ? 0 : new DOMMatrixReadOnly(s.transform).m42;
+    return { opacity: s.opacity, ty, what: `${el.tagName}.${el.className}`.slice(0, 40) };
+  }));
+  for (const el of first) {
+    // The trace's marks keep their designed 0.85 tint; nothing may be hidden.
+    if (/trace-(red|green|dyn)/.test(el.what)) expect(Number(el.opacity), el.what).toBeGreaterThanOrEqual(0.85);
+    else expect(el.opacity, el.what).toBe("1");
+    expect(el.ty, el.what).toBeLessThanOrEqual(4);
+  }
   await row.scrollIntoViewIfNeeded();
   await expect(row).toHaveAttribute("data-reveal", "in");
   await expect(row).toHaveCSS("opacity", "1");
@@ -309,15 +321,15 @@ test.describe("t1c-one-primary-and-chip-words", () => {
     test(`one filled button in the first viewport, and the chip words, at ${w}`, async ({ page }) => {
       await open(page, w, h);
       const chip = page.locator("[data-loop-chip]");
-      await expect(chip).toHaveText("8 fixed");
+      await expect(chip).toHaveText("8 fixes");
       const filled = await filledButtons(page);
       expect(filled, `filled buttons: ${filled.join(" | ")}`).toHaveLength(1);
       expect(filled[0]).toMatch(/^Continue with GitHub/);
 
       const n = await page.locator("#fixes-h .tabular-nums").innerText();
       const link = page.locator("header a[href='#live-fixes']");
-      await expect(link).toHaveText(`${n} fixed`);
-      await expect(link).toHaveAccessibleName(new RegExp(`^${n} loops closed since Nov 10`));
+      await expect(link).toHaveText(`${n} fixes`);
+      await expect(link).toHaveAccessibleName(new RegExp(`^${n} fixes since Nov 10`));
       await expect(link.locator(".pair-glyph")).toBeVisible();
     });
   }

@@ -880,19 +880,6 @@ body {
 .trace-dyn:not(.on) {
   opacity: 0;
 }
-@media (prefers-reduced-motion: no-preference) and (min-width: 768px) {
-  /* With JavaScript, hold the finished frame back until the sweep starts; reveal anyway after 3 s. Phones skip this: drawn at first paint. */
-  .js .trace:not([data-armed]) .trace-dyn,
-  .js .trace:not([data-armed]) :is(.trace-red, .trace-wash, .trace-green) {
-    opacity: 0;
-    animation: trace-late 0s 3s forwards;
-  }
-}
-@keyframes trace-late {
-  to {
-    opacity: 1;
-  }
-}
 
 /* Section two: every fix, newest first, in the trace's marks. */
 .since {

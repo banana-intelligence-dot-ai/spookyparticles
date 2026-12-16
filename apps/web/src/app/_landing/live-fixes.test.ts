@@ -66,8 +66,8 @@ const feedOf = (fixes: PublicFix[], loopClosed?: number): Feed => ({
 });
 
 const state = (feed: Feed | null, all: PublicFix[]) => ({ feed, all, complete: true, updating: false, loading: false, failed: false });
-const headerNumber = (html: string) => /data-loop-chip="true">(\d+) fixed<\/span>/.exec(html)?.[1];
-const stripNumber = (html: string) => /tabular-nums">(\d+)<\/span> loops closed/.exec(html)?.[1];
+const headerNumber = (html: string) => /data-loop-chip="true">(\d+) fix(?:es)?<\/span>/.exec(html)?.[1];
+const stripNumber = (html: string) => /tabular-nums">(\d+)<\/span> fix(?:es)? since/.exec(html)?.[1];
 
 describe("closed-loop rows", () => {
   it("derives both UTC endpoints and the open interval from one record", () => {
@@ -207,7 +207,7 @@ describe("closed-loop-empty-state", () => {
     const rows = [row(1, "both"), row(2, "both")];
     const feed = feedOf(rows);
     const html = renderToStaticMarkup(createElement(LiveFixesView, { ...state(feed, rows), updating: true, loading: true }));
-    expect(html).toMatch(/<h2[^>]*><span[^>]*>2<\/span> loops closed since Nov 10\.<\/h2>/);
+    expect(html).toMatch(/<h2[^>]*><span[^>]*>2<\/span> fixes since Nov 10\.<\/h2>/);
     const bar = renderToStaticMarkup(createElement(LiveCountView, { feed }));
     expect(bar).not.toMatch(/updating/i);
   });

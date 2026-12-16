@@ -72,6 +72,8 @@ export async function claimBreak(actor: Actor, project: string, nowMs = Date.now
 
 /** The header chip's visible text and accessible label (live source: /api/v1/public/fixes loopClosed, via closedLoopCount). {n} is that number. */
 export const LOOP_CHIP_CLAIMS = [
-  { text: "{n} fixed", shownAbove: 359, source: "/api/v1/public/fixes loopClosed" },
-  { text: "{n} loops closed", shownAbove: 359, source: "/api/v1/public/fixes loopClosed" },
+  { text: "{n} fixes", shownAbove: 359, source: "/api/v1/public/fixes loopClosed" },
+  { text: "{n} fixes since", shownAbove: 359, source: "/api/v1/public/fixes loopClosed" },
+  { text: "{n} fix", shownAbove: 359, source: "/api/v1/public/fixes loopClosed" },
+  { text: "{n} fix since", shownAbove: 359, source: "/api/v1/public/fixes loopClosed" },
 ] as const;
