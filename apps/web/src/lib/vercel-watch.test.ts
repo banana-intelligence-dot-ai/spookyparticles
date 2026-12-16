@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { historyChoice, scheduleConnectionId, scheduleSyncStatus, shouldPauseMissingSchedule } from "./vercel-watch";
+import { historyChoice, scheduleConnectionId, scheduleSyncStatus, isPathConflict, shouldPauseMissingSchedule } from "./vercel-watch";
 
 const refused = { ok: false as const, reason: "not_readable" as const, status: 403 };
 const unavailable = { ok: false as const, reason: "unavailable" as const };
@@ -78,5 +78,18 @@ describe("a schedule whose history cannot be read", () => {
     expect(mustWaitForCheckIn({ lastPingAt: new Date("2026-11-10T20:30:00Z"), lastEvidenceCheckedAt: null })).toBe(true);
     // The owner added a check-in line and it has run since.
     expect(mustWaitForCheckIn({ lastPingAt: new Date("2026-11-10T21:00:00Z"), lastEvidenceCheckedAt: read })).toBe(false);
+  });
+});
+
+describe("isPathConflict", () => {
+  it("is true only for the one-job-per-path index, direct or wrapped", () => {
+    expect(isPathConflict({ code: "23505", constraint: "checkin_jobs_user_vercel_cron_uq" })).toBe(true);
+    expect(isPathConflict({ message: "x", cause: { code: "23505", constraint: "checkin_jobs_user_vercel_cron_uq" } })).toBe(true);
+  });
+  it("is false for any other unique violation or error, so those still throw", () => {
+    expect(isPathConflict({ code: "23505", constraint: "checkin_jobs_token_unique" })).toBe(false);
+    expect(isPathConflict({ code: "23503", constraint: "checkin_jobs_user_vercel_cron_uq" })).toBe(false);
+    expect(isPathConflict(new Error("boom"))).toBe(false);
+    expect(isPathConflict(null)).toBe(false);
   });
 });

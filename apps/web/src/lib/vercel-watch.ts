@@ -61,6 +61,7 @@ export async function syncScheduleJobs(input: { userId: string; connectionId: st
   ));
   const activeIds = new Set(activeConnections.map((c) => c.id));
   const refs = new Set<string>();
+  let pathConflicts = 0;
   for (const s of input.schedules) {
     const externalRef = `${input.projectId}:${s.path}:${s.name}`;
     refs.add(externalRef);
@@ -100,12 +101,28 @@ export async function syncScheduleJobs(input: { userId: string; connectionId: st
       lastNote: shouldPause ? `${AUTO_NOTE} no production deployment, or the schedule was not understood` : restart ? null : prior.lastNote,
       updatedAt: new Date(),
     };
-    await db.insert(schema.checkinJobs).values({ userId: input.userId, source: "vercel", externalRef, token: randomToken(18), ...values })
-      .onConflictDoUpdate({ target: [schema.checkinJobs.userId, schema.checkinJobs.externalRef], set: values });
+    try {
+      await db.insert(schema.checkinJobs).values({ userId: input.userId, source: "vercel", externalRef, token: randomToken(18), ...values })
+        .onConflictDoUpdate({ target: [schema.checkinJobs.userId, schema.checkinJobs.externalRef], set: values });
+    } catch (error) {
+      // Stopgap until one job watches every schedule on a path: a second schedule on a path that already has a job is skipped,
+      // so one path can never break a user's whole sync. Counted and logged with counts only.
+      if (!isPathConflict(error)) throw error;
+      pathConflicts++;
+    }
   }
+  if (pathConflicts > 0) console.warn(`vercel-watch: skipped ${pathConflicts} schedule(s) sharing a path with a watched job`);
   for (const j of existing) if (shouldPauseMissingSchedule(j, refs, input.schedulesKnown)) {
     await db.update(schema.checkinJobs).set({ status: "paused", lastNote: `${AUTO_NOTE} schedule removed from the project`, updatedAt: new Date() }).where(eq(schema.checkinJobs.id, j.id));
   }
+  return { pathConflicts };
+}
+
+/** True only for the one-job-per-project-and-path index (migration 0039), never for any other unique violation. */
+export function isPathConflict(error: unknown): boolean {
+  const e = error as { code?: string; constraint?: string; cause?: { code?: string; constraint?: string } } | null;
+  const row = e?.code === "23505" ? e : e?.cause?.code === "23505" ? e.cause : null;
+  return row?.constraint === "checkin_jobs_user_vercel_cron_uq";
 }
 
 /** One request-history query per project, with up to three fallback credentials after a refusal. */
