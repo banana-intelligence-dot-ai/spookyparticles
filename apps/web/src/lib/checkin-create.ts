@@ -7,6 +7,9 @@ import { fallbackBlockMessage, recordFallbackCheck, runFallbackCheck, type Fallb
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput, type Probe } from "@/lib/probes";
 import { cleanRef, recordUsage } from "@/lib/analytics/usage";
 
+/** The grace a job gets when none is given: a tenth of its period, 5 to 60 minutes. */
+export const defaultGraceMinutes = (periodMinutes: number) => Math.max(5, Math.min(60, Math.round(periodMinutes / 10)));
+
 type JobTiming = { name: string; schedule: string | null; timeZone: string | null; periodMinutes: number; graceMinutes: number };
 
 export function cleanJobTiming(body: Record<string, unknown>, nowMs: number): JobTiming;
@@ -20,14 +23,14 @@ export function cleanJobTiming(body: Record<string, unknown>, nowMs: number, pro
   catch (err) { throw new ApiError(400, "outcome", (err as Error).message); }
   const periodMinutes = cleanMinutes(body.periodMinutes, outcome.schedule ? schedulePeriodMinutes(outcome.schedule, outcome.timeZone ?? "UTC", nowMs) : null);
   if (!periodMinutes) throw new ApiError(400, "period", "periodMinutes: whole minutes, 1 to 44640");
-  const graceMinutes = cleanMinutes(body.graceMinutes, Math.max(5, Math.min(60, Math.round(periodMinutes / 10))), 60 * 24 * 7);
+  const graceMinutes = cleanMinutes(body.graceMinutes, defaultGraceMinutes(periodMinutes), 60 * 24 * 7);
   if (graceMinutes === null) throw new ApiError(400, "grace", "graceMinutes: whole minutes");
   const timing = { name, schedule: outcome.schedule, timeZone: outcome.timeZone, periodMinutes, graceMinutes };
   return arguments.length >= 3 ? { ...timing, probe: outcome.probe } : timing;
 }
 
 /** Validates a new-job body and creates the job. Shared by POST /api/v1/checkins and the MCP create_job tool. */
-export async function createJobFromBody(actor: Actor, body: Record<string, unknown>, options: { externalRef?: string; vercelConnectionId?: string; vercelProjectId?: string; path?: string; onInserted?: (inserted: boolean) => void; onWarnings?: (warnings: string[]) => void; onCheck?: (check: FallbackCheck) => void } = {}) {
+export async function createJobFromBody(actor: Actor, body: Record<string, unknown>, options: { unionSchedule?: string; externalRef?: string; vercelConnectionId?: string; vercelProjectId?: string; path?: string; onInserted?: (inserted: boolean) => void; onWarnings?: (warnings: string[]) => void; onCheck?: (check: FallbackCheck) => void } = {}) {
   const ref = body.ref === undefined ? null : typeof body.ref === "string" ? cleanRef(body.ref) : null;
   if (body.ref !== undefined && !ref) throw new ApiError(400, "ref", "ref: 2 to 40 lowercase letters, digits or hyphens");
   const { name, schedule, timeZone, periodMinutes, graceMinutes, probe } = cleanJobTiming(body, Date.now(), body.probe);
@@ -71,7 +74,7 @@ export async function createJobFromBody(actor: Actor, body: Record<string, unkno
       if (blocked) throw new Error(blocked);
     } catch (err) { throw new ApiError(err instanceof FallbackLimitError ? 422 : 400, "fallback", (err as Error).message); }
   }
-  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, failRateThreshold, failRateMinAttempts, mode, resetText, ...rules, schedule, timeZone, probe, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, vercelProjectId: options.vercelProjectId, path: options.path, onInserted: options.onInserted });
+  const job = await createJob({ userId: actor.userId, name, factory, metricName, periodMinutes, graceMinutes, project, owner, alertMode, maxRunMinutes, minCount, failRateThreshold, failRateMinAttempts, mode, resetText, ...rules, schedule: options.unionSchedule ?? schedule, timeZone, probe, fallback, actor: actor.label, externalRef: options.externalRef, vercelConnectionId: options.vercelConnectionId, vercelProjectId: options.vercelProjectId, path: options.path, onInserted: options.onInserted });
   if (check) { const warnings = await recordFallbackCheck(actor, job.id, check); options.onWarnings?.(warnings); options.onCheck?.(check); }
   if (ref) await recordUsage({ event: "checkin_created", userId: actor.userId, arrival: { ref } });
   return job;

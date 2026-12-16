@@ -197,3 +197,116 @@ describe("Vercel install check-ins", () => {
     expect(watched.crons).toHaveLength(MAX_INSTALL_CRONS);
   });
 });
+
+describe("two schedules on one install path", () => {
+  const ONE_PATH = { projects: [{ id: "prj_1", name: "site", schedules: [
+    { path: "/api/one", schedule: "0 9 * * *", timeZone: null },
+    { path: "/api/one", schedule: "0 15 * * *", timeZone: null },
+  ], schedulesKnown: true }], truncated: false, schedulesRefused: false, schedulesRead: true };
+  beforeEach(() => { rows = []; inserts = 0; vi.clearAllMocks(); vi.mocked(getDb).mockReturnValue(fakeDb() as never); vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-15T10:00:00Z") }); });
+  afterEach(() => vi.useRealTimers());
+
+  it("makes one job that watches both, due at the earlier next run", async () => {
+    mock.listProjects.mockResolvedValue(ONE_PATH);
+    const watched = await watchInstalledCrons(input);
+    expect(inserts).toBe(1);
+    expect(watched.crons).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ schedule: "0 15 * * *\n0 9 * * *", periodMinutes: 1440 });
+    expect((rows[0].nextDueAt as Date).toISOString()).toBe("2026-12-15T15:00:00.000Z");
+    await watchInstalledCrons(input);
+    expect(inserts).toBe(1);
+  });
+
+  it("an older job that kept only the first schedule is brought up to both", async () => {
+    mock.listProjects.mockResolvedValue({ projects: [{ ...ONE_PATH.projects[0], schedules: [ONE_PATH.projects[0].schedules[0]] }], truncated: false, schedulesRefused: false, schedulesRead: true });
+    await watchInstalledCrons(input);
+    expect(rows[0].schedule).toBe("0 9 * * *");
+    mock.listProjects.mockResolvedValue(ONE_PATH);
+    await watchInstalledCrons(input);
+    expect(inserts).toBe(1);
+    expect(rows[0].schedule).toBe("0 15 * * *\n0 9 * * *");
+    expect((rows[0].nextDueAt as Date).toISOString()).toBe("2026-12-15T15:00:00.000Z");
+  });
+
+  it("two identical crons are one schedule, stored as the plain cron", async () => {
+    mock.listProjects.mockResolvedValue({ ...ONE_PATH, projects: [{ ...ONE_PATH.projects[0], schedules: [ONE_PATH.projects[0].schedules[0], ONE_PATH.projects[0].schedules[0]] }] });
+    await watchInstalledCrons(input);
+    expect(rows[0].schedule).toBe("0 9 * * *");
+  });
+});
+
+describe("install review round: grace, upgrade and edge cases", () => {
+  const proj = (schedules: Record<string, unknown>[]) => ({ projects: [{ id: "prj_1", name: "site", schedules, schedulesKnown: true }], truncated: false, schedulesRefused: false, schedulesRead: true });
+  beforeEach(() => { rows = []; inserts = 0; vi.clearAllMocks(); vi.mocked(getDb).mockReturnValue(fakeDb() as never); vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-15T10:00:00Z") }); });
+  afterEach(() => vi.useRealTimers());
+
+  it("an hourly path with jitter 9 gets the default grace plus 9", async () => {
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 * * * *", timeZone: null, jitterMinutes: 9 }]));
+    await watchInstalledCrons(input);
+    expect(rows[0]).toMatchObject({ periodMinutes: 60, graceMinutes: 15 });
+  });
+  it("a path with no jitter keeps exactly master's grace", async () => {
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 * * * *", timeZone: null, jitterMinutes: 0 }]));
+    await watchInstalledCrons(input);
+    expect(rows[0]).toMatchObject({ periodMinutes: 60, graceMinutes: 6 });
+  });
+  it("two schedules take the tightest period and the largest jitter", async () => {
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }, { path: "/api/one", schedule: "0 * * * *", timeZone: null, jitterMinutes: 9 }]));
+    await watchInstalledCrons(input);
+    expect(rows[0]).toMatchObject({ periodMinutes: 60, graceMinutes: 15 });
+  });
+  it("a daily job that gains an hourly schedule gets the new period and grace", async () => {
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }]));
+    await watchInstalledCrons(input);
+    expect(rows[0]).toMatchObject({ periodMinutes: 1440, graceMinutes: 60 });
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }, { path: "/api/one", schedule: "0 * * * *", timeZone: null, jitterMinutes: 0 }]));
+    await watchInstalledCrons(input);
+    // The 60 it had was the daily default, so it gets the hourly default (6), not a grace as long as the new period.
+    expect(rows[0]).toMatchObject({ periodMinutes: 60, graceMinutes: 6 });
+  });
+  it("a hand-set 120 on a daily job that gains hourly is kept, clamped under the new period", async () => {
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }]));
+    await watchInstalledCrons(input);
+    rows[0].graceMinutes = 120;
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }, { path: "/api/one", schedule: "0 * * * *", timeZone: null, jitterMinutes: 0 }]));
+    await watchInstalledCrons(input);
+    expect(rows[0]).toMatchObject({ periodMinutes: 60, graceMinutes: 59 });
+  });
+  it("a grace a person set by hand is never shortened by the upgrade; a longer computed one wins", async () => {
+    const one = proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }]);
+    mock.listProjects.mockResolvedValue(one);
+    await watchInstalledCrons(input);
+    rows[0].graceMinutes = 5;
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }, { path: "/api/one", schedule: "0 * * * *", timeZone: null, jitterMinutes: 9 }]));
+    await watchInstalledCrons(input);
+    expect(rows[0].graceMinutes).toBe(15);
+  });
+  it("a hand-set 120 on a daily job that gains another daily schedule is kept", async () => {
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }]));
+    await watchInstalledCrons(input);
+    rows[0].graceMinutes = 120;
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }, { path: "/api/one", schedule: "0 15 * * *", timeZone: null, jitterMinutes: 0 }]));
+    await watchInstalledCrons(input);
+    expect(rows[0]).toMatchObject({ periodMinutes: 1440, graceMinutes: 120 });
+  });
+  it("a retired job is never brought up; a paused one is, and stays paused", async () => {
+    const one = proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }]);
+    const two = proj([{ path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }, { path: "/api/one", schedule: "0 15 * * *", timeZone: null, jitterMinutes: 0 }]);
+    mock.listProjects.mockResolvedValue(one);
+    await watchInstalledCrons(input);
+    rows[0].status = "retired";
+    mock.listProjects.mockResolvedValue(two);
+    await watchInstalledCrons(input);
+    expect(rows[0].schedule).toBe("0 9 * * *");
+    rows[0].status = "paused";
+    await watchInstalledCrons(input);
+    expect(rows[0]).toMatchObject({ schedule: "0 15 * * *\n0 9 * * *", status: "paused" });
+  });
+  it("a schedule that never fires beside one that does is left out, and the install carries on", async () => {
+    mock.listProjects.mockResolvedValue(proj([{ path: "/api/one", schedule: "0 0 31 2 *", timeZone: null, jitterMinutes: 0 }, { path: "/api/one", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }, { path: "/api/two", schedule: "0 9 * * *", timeZone: null, jitterMinutes: 0 }]));
+    const watched = await watchInstalledCrons(input);
+    expect(watched.crons).toHaveLength(2);
+    expect(rows[0].schedule).toBe("0 9 * * *");
+  });
+});
+

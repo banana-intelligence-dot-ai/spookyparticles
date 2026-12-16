@@ -1,4 +1,5 @@
 import type { ExpectRule, FeedRules } from "@/lib/probes";
+import { scheduleLabel } from "@/lib/schedule-list";
 
 export type RuleOp = ExpectRule["op"];
 export type ValueOp = "eq" | "gte" | "lte" | "gt" | "lt" | "exists";
@@ -82,7 +83,7 @@ export function settingsFromJob(job: StoredJobSettings): JobSettingsValue {
     minCount: job.minCount?.toString() ?? "",
     failRateThreshold: job.failRateThreshold.toString(),
     failRateMinAttempts: job.failRateMinAttempts.toString(),
-    schedule: job.schedule ?? "",
+    schedule: job.schedule ? scheduleLabel(job.schedule) : "",
     timeZone: job.timeZone ?? "",
     probeUrl: job.probe?.url ?? "",
     rules: (job.probe && "expect" in job.probe ? job.probe.expect : undefined)?.map((rule) => ({
@@ -174,8 +175,10 @@ export function buildSettingsPatch(original: StoredJobSettings, value: JobSettin
   const schedule = value.schedule.trim() || null;
   const timeZone = value.timeZone.trim() || null;
   const probe = probeFrom(value);
-  if (schedule !== original.schedule) patch.schedule = schedule;
-  if (timeZone !== original.timeZone) patch.timeZone = timeZone;
+  // A path on several schedules is shown as a label and set at Vercel: the form never writes the label back.
+  const several = (original.schedule ?? "").includes("\n");
+  if (!several && schedule !== original.schedule) patch.schedule = schedule;
+  if (!several && timeZone !== original.timeZone) patch.timeZone = timeZone;
   // Page and feed checks are set through the API; this form edits JSON rules only, so it leaves them as they are.
   const apiOnly = original.probe !== null && original.probe !== undefined && ("page" in original.probe || "feed" in original.probe);
   if (!apiOnly && JSON.stringify(probe) !== JSON.stringify(original.probe)) patch.probe = probe;

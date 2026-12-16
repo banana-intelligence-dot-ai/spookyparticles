@@ -16,7 +16,7 @@ import { deliverToPerson, markSuppressed, type PersonClass } from "./alerts/pers
 import { alertMuted } from "./mutes";
 import { pageGithub, pagerEnabled } from "./pager";
 import { nextRun } from "./vercel-schedules";
-import { nextOfSchedules, scheduleCount, scheduleList } from "./schedule-list";
+import { nextOfSchedules, scheduleCount, scheduleList, tightestSchedule } from "./schedule-list";
 import { retireUrl } from "./alerts/job-links";
 import { insertJobAlert } from "./alerts/job-alert";
 import type { Probe } from "./probes";
@@ -116,7 +116,7 @@ export function pingUrlFor(token: string): string {
 /** How long a new job may stay silent before it is flagged: a day, or its first period plus grace if longer. */
 export function firstCheckInWindowMs(job: { periodMinutes?: number; graceMinutes?: number; schedule?: string | null; timeZone?: string | null; source?: string; createdAt?: Date }): number {
   if (job.source === "manual" && job.schedule && job.createdAt) {
-    const due = nextRun(job.schedule, job.createdAt.getTime(), job.timeZone ?? "UTC");
+    const due = nextOfSchedules(job.schedule, job.createdAt.getTime(), job.timeZone ?? "UTC");
     if (due !== null) return due - job.createdAt.getTime() + (job.graceMinutes ?? 0) * 60_000;
   }
   return Math.max(NEVER_CHECKED_IN_MS, ((job.periodMinutes ?? 0) + (job.graceMinutes ?? 0)) * 60_000);
@@ -315,11 +315,13 @@ export function pingDueAt(kind: PingKind, periodMinutes: number, maxRunMinutes: 
   const early = Math.min(5, Math.floor(periodMinutes / 2)) * 60_000;
   // A Vercel path on several schedules is due at the earliest next run of any of them. One schedule keeps the period rule.
   if (source === "vercel" && schedule && scheduleCount(schedule) > 1) return nextOfSchedules(schedule, nowMs + early, timeZone) ?? nowMs + periodMinutes * 60_000;
-  if (source === "manual" && schedule && !(kind === "start" && maxRunMinutes !== null)) return nextRun(schedule, nowMs + early, timeZone) ?? nowMs + periodMinutes * 60_000;
+  if (source === "manual" && schedule && !(kind === "start" && maxRunMinutes !== null)) return nextOfSchedules(schedule, nowMs + early, timeZone) ?? nowMs + periodMinutes * 60_000;
   return nowMs + (kind === "start" && maxRunMinutes !== null ? maxRunMinutes : periodMinutes) * 60_000;
 }
 
 export function schedulePeriodMinutes(schedule: string, timeZone: string, fromMs: number): number {
+  // A path on several schedules: the tightest one sets the period.
+  if (scheduleCount(schedule) > 1) return tightestSchedule(schedule, timeZone, fromMs).periodMinutes;
   const first = nextRun(schedule, fromMs, timeZone);
   const second = first === null ? null : nextRun(schedule, first, timeZone);
   return first !== null && second !== null ? Math.max(1, Math.round((second - first) / 60_000)) : 1440;
@@ -371,7 +373,7 @@ export function insertJobRow(input: CreateJobInput, options: { db?: Pick<Db, "in
   const createdAt = options.createdAt ?? new Date();
   return db
     .insert(schema.checkinJobs)
-    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token: options.token ?? randomToken(18), externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, vercelProjectId: input.vercelProjectId, path: input.path, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, failRateThreshold: input.failRateThreshold ?? 10, failRateMinAttempts: input.failRateMinAttempts ?? 5, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextRun(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC")!) : null, ...options.initial });
+    .values({ userId: input.userId, name: input.name, factory: input.factory, metricName: input.metricName, token: options.token ?? randomToken(18), externalRef: input.externalRef, vercelConnectionId: input.vercelConnectionId, vercelProjectId: input.vercelProjectId, path: input.path, periodMinutes: input.periodMinutes, graceMinutes: input.graceMinutes, project: input.project, owner: input.owner, alertMode: input.alertMode === "normal" ? null : input.alertMode, maxRunMinutes: input.maxRunMinutes, minCount: input.minCount, failRateThreshold: input.failRateThreshold ?? 10, failRateMinAttempts: input.failRateMinAttempts ?? 5, valueMode: input.mode, valueCap: input.cap, valueReset: input.resetText, dailyThreshold: input.dailyThreshold, milestone: input.milestone, schedule: input.schedule, timeZone: input.timeZone, probe: input.probe, fallback: input.fallback ? { ...input.fallback, configuredBy: input.actor } : null, createdAt, nextDueAt: input.schedule ? new Date(nextOfSchedules(input.schedule, createdAt.getTime(), input.timeZone ?? "UTC") ?? createdAt.getTime() + input.periodMinutes * 60_000) : null, ...options.initial });
 }
 
 export async function createJob(input: CreateJobInput): Promise<JobView> {
@@ -467,7 +469,7 @@ export async function updateJob(userId: string, id: string, patch: { name?: stri
     const scheduleChanged = (patch.schedule !== undefined && cleanCron(patch.schedule) !== cleanCron(cur.schedule)) || (patch.timeZone !== undefined && canonicalZone(patch.timeZone) !== canonicalZone(cur.timeZone));
     // Probes never catch up a slot from before this moment (dueProbeOccurrence).
     if (scheduleChanged) set.scheduleChangedAt = new Date();
-    set.nextDueAt = cur.source === "manual" && schedule ? new Date(nextRun(schedule, scheduleChanged ? Math.max(fromMs, Date.now()) : fromMs, zone ?? "UTC")!) : cur.lastPingAt ? new Date(pingDueAt(cur.lastPingKind as PingKind, patch.periodMinutes ?? cur.periodMinutes, patch.maxRunMinutes === undefined ? cur.maxRunMinutes : patch.maxRunMinutes, fromMs)) : null;
+    set.nextDueAt = cur.source === "manual" && schedule ? new Date(nextOfSchedules(schedule, scheduleChanged ? Math.max(fromMs, Date.now()) : fromMs, zone ?? "UTC") ?? Math.max(fromMs, Date.now()) + (patch.periodMinutes ?? cur.periodMinutes) * 60_000) : cur.lastPingAt ? new Date(pingDueAt(cur.lastPingKind as PingKind, patch.periodMinutes ?? cur.periodMinutes, patch.maxRunMinutes === undefined ? cur.maxRunMinutes : patch.maxRunMinutes, fromMs)) : null;
     if (cur.source === "manual" && schedule && patch.periodMinutes === undefined && (patch.schedule !== undefined || patch.timeZone !== undefined)) set.periodMinutes = schedulePeriodMinutes(schedule, zone ?? "UTC", Date.now());
   }
   let j: typeof schema.checkinJobs.$inferSelect;
@@ -815,7 +817,7 @@ export async function sweepQuietJobs(nowMs = Date.now(), onlyJobIds?: string[], 
     // Past the grace. Alert once per missed period: the due time moves forward by one period each time.
     const missCount = j.missCount + 1;
     const unionDue = j.source === "vercel" && j.schedule && scheduleCount(j.schedule) > 1 ? nextOfSchedules(j.schedule, due, j.timeZone ?? "UTC") : null;
-    const nextDue = new Date(unionDue ?? (j.source === "manual" && j.schedule ? nextRun(j.schedule, due, j.timeZone ?? "UTC")! : due + j.periodMinutes * 60_000));
+    const nextDue = new Date(unionDue ?? (j.source === "manual" && j.schedule ? (nextOfSchedules(j.schedule, due, j.timeZone ?? "UTC") ?? due + j.periodMinutes * 60_000) : due + j.periodMinutes * 60_000));
     await db.update(schema.checkinJobs).set({ status: "down", missCount, nextDueAt: nextDue, updatedAt: now }).where(eq(schema.checkinJobs.id, j.id));
     down += 1;
     // After the alert: start the named fallback workflow once for this window. It has its own timeout and can never stop or delay the alert.

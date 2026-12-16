@@ -64,7 +64,7 @@ function validateFeed(raw: unknown): FeedRules {
 export function validateOutcomeInput(schedule: unknown, timeZone: unknown, probe: unknown): { schedule: string | null; timeZone: string | null; probe: Probe | null } {
   if (schedule !== null && schedule !== undefined && (typeof schedule !== "string" || !validSchedule(schedule))) throw new Error("schedule: valid 5-field cron required");
   if (timeZone !== null && timeZone !== undefined && (typeof timeZone !== "string" || !validTimeZone(timeZone))) throw new Error("timeZone: valid IANA time zone required");
-  const cleanSchedule = typeof schedule === "string" ? schedule.trim() : null;
+  const cleanSchedule = typeof schedule === "string" ? schedule.trim().replace(/\s+/g, " ") : null;
   // A cron that never fires (Feb 30) would make every due time empty. Checked in UTC: cheap, and a zone never removes a whole day.
   if (cleanSchedule && !expectedRuns(cleanSchedule, Date.now(), Date.now() + 400 * 86_400_000, 1)?.length) throw new Error("schedule: never runs in the next year");
   const cleanZone = typeof timeZone === "string" ? timeZone : null;

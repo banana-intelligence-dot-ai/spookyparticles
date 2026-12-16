@@ -7,6 +7,12 @@ import { fallbackBlockMessage, recordFallbackCheck, runFallbackCheck, type Fallb
 import { MAX_PROBES_PER_ACCOUNT, probeRoomLeft, validateOutcomeInput } from "@/lib/probes";
 
 /** Shared PATCH validation and audited update for REST and MCP. */
+/** A path on several schedules is set at Vercel: a time zone or probe edit would have to guess which schedule it meant. Plain jobs are never refused. */
+export function severalSchedulesRefusal(current: { schedules?: unknown[] }, body: Record<string, unknown>): string | null {
+  return (current.schedules?.length ?? 0) > 1 && body.schedule === undefined
+    ? "This job watches several schedules from Vercel. Set a single schedule to replace them, or change them in Vercel." : null;
+}
+
 export async function updateJobFromBody(actor: Actor, id: string, body: Record<string, unknown>, onWarnings?: (warnings: string[]) => void, onCheck?: (check: FallbackCheck) => void) {
   const patch: Parameters<typeof updateJob>[2] = {};
   if (body.alertMode !== undefined) {
@@ -18,6 +24,8 @@ export async function updateJobFromBody(actor: Actor, id: string, body: Record<s
     const current = await getJob(actor.userId, id);
     if (!current) throw new ApiError(404, "not_found", "No such job");
     if (current.source !== "manual") throw new ApiError(400, "outcome", "Only manual jobs can set a schedule or probe");
+    const refusal = severalSchedulesRefusal(current, body);
+    if (refusal) throw new ApiError(400, "outcome", refusal);
     try {
       const outcome = validateOutcomeInput(body.schedule === undefined ? current.schedule : body.schedule, body.timeZone === undefined ? current.timeZone : body.timeZone, body.probe === undefined ? current.probe : body.probe);
       if (body.schedule !== undefined) patch.schedule = outcome.schedule;

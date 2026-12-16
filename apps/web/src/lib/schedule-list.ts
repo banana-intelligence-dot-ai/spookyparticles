@@ -4,7 +4,7 @@
  * from the job's own is kept after " @". A single schedule is stored as the plain cron, exactly as before. Every reader of a job's timing
  * goes through the helpers here, so a job is due at the earliest next run of ANY of its schedules.
  */
-import { expectedRuns, nextRun } from "@/lib/vercel-schedules";
+import { expectedRuns, nextRun, validSchedule } from "@/lib/vercel-schedules";
 
 export type ListedSchedule = { schedule: string; timeZone: string | null };
 export type ZonedSchedule = { schedule: string; timeZone: string };
@@ -20,10 +20,15 @@ export function joinSchedules(list: ListedSchedule[], jobZone: string | null): s
 /** A stored value with no newline is one plain cron in the job's zone, however it looks. */
 export function parseSchedules(stored: string, jobZone: string): ZonedSchedule[] {
   if (!stored.includes("\n")) return [{ schedule: stored, timeZone: jobZone }];
-  return stored.split("\n").filter(Boolean).map((line) => {
+  const parsed = stored.split("\n").filter(Boolean).map((line) => {
     const cut = line.lastIndexOf(ZONE_MARK);
     return cut > 0 ? { schedule: line.slice(0, cut), timeZone: line.slice(cut + ZONE_MARK.length) } : { schedule: line, timeZone: jobZone };
   });
+  // One cron typed across two lines ("0 9\n* * *") is one cron: read with the newlines as spaces it is valid, and a real list (10 fields or more) never is.
+  // Anything else is a list: its unreadable lines are skipped by the readers, and the readable ones keep being watched.
+  const collapsed = stored.trim().replace(/\s+/g, " ");
+  if (parsed.length === 0 || validSchedule(collapsed)) return [{ schedule: collapsed, timeZone: jobZone }];
+  return parsed;
 }
 
 export function scheduleCount(stored: string | null | undefined): number {
@@ -58,10 +63,14 @@ export function schedulePeriodOf(schedule: string, timeZone: string, fromMs: num
 
 /** The schedule with the shortest gap between runs: it sets the period and the grace. `index` is its place in the list. */
 export function tightestSchedule(stored: string, jobZone: string, fromMs: number): { schedule: string; periodMinutes: number; index: number } {
-  let best = { schedule: "", periodMinutes: Number.POSITIVE_INFINITY, index: 0 };
-  parseSchedules(stored, jobZone).forEach((s, index) => {
+  const all = parseSchedules(stored, jobZone);
+  let best = { schedule: all[0]?.schedule ?? "", periodMinutes: 1440, index: 0 };
+  let found = false;
+  all.forEach((s, index) => {
+    // A schedule that never fires cannot set the period.
+    if (nextRun(s.schedule, fromMs, s.timeZone) === null) return;
     const periodMinutes = schedulePeriodOf(s.schedule, s.timeZone, fromMs);
-    if (periodMinutes < best.periodMinutes) best = { schedule: s.schedule, periodMinutes, index };
+    if (!found || periodMinutes < best.periodMinutes) { best = { schedule: s.schedule, periodMinutes, index }; found = true; }
   });
   return best;
 }

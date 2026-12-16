@@ -176,6 +176,19 @@ describe("review round: union edge cases", () => {
     expect((inserts[0].nextDueAt as Date).getTime()).toBe(at("09:00", "2026-12-16"));
   });
 
+  it("a path with one readable schedule and one unreadable (@daily): kept, due at the readable one, never paused", async () => {
+    await sync([sched("a", NINE), sched("b", "@daily")]);
+    expect(inserts[0].status).toBe("up");
+    expect((inserts[0].nextDueAt as Date).getTime()).toBe(at("09:00", "2026-12-16"));
+  });
+
+  it("a path where no schedule is readable is paused, as master pauses an unreadable single cron", async () => {
+    await sync([sched("a", "MON-FRI"), sched("b", "@daily")]);
+    expect(inserts[0].status).toBe("paused");
+    await sync([sched("c", "@daily")]);
+    expect(inserts[1].status).toBe("paused");
+  });
+
   it("two identical crons are one schedule, stored as the plain cron", async () => {
     await sync([sched("a", NINE), sched("b", NINE)]);
     expect(inserts).toHaveLength(1);
