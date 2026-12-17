@@ -1,8 +1,8 @@
 /**
  * Word budget for the signed-in app at 390px ("less words": the amount of words is the biggest sign of
  * a vibe-coded product). Signs in as a fresh fake-provider test user (e2e/harness.ts), never a real
- * account, and counts the words in <main>. Log-only unless WORD_CAP_ENFORCE=1.
- * TODO: flip to blocking on 2026-12-17
+ * account, and counts the words in <main>. Blocking since 2026-12-17: the log-only week stayed under every
+ * budget (master Dec 16: Now 51, History 95, Projects 72, Agents 68, Settings 291).
  */
 import { mkdirSync } from "node:fs";
 import { expect, test } from "@playwright/test";
@@ -51,6 +51,5 @@ test("signed-in screens stay under their word budget at 390px", async ({ page })
   await page.getByRole("button", { name: "Add Cloudflare token" }).click();
   await expect(page.getByText("The token is encrypted at rest. To revoke, delete it at Cloudflare; revoking here wipes our copy.")).toBeVisible();
 
-  if (process.env.WORD_CAP_ENFORCE === "1") expect(over).toEqual([]);
-  else if (over.length) console.warn(`Over word budget: ${over.join(", ")}`);
+  expect(over).toEqual([]);
 });
