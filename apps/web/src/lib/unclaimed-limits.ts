@@ -1,6 +1,6 @@
 import { createWindowLimiterWithWait, networkBlock } from "@/lib/ip-limit";
 
-export const CREATE_PER_IP = [{ count: 5, perSeconds: 3600 }, { count: 20, perSeconds: 86400 }] as const;
+export const CREATE_PER_IP = [{ count: 20, perSeconds: 3600 }, { count: 20, perSeconds: 86400 }] as const;
 export const CREATE_PER_BLOCK = [{ count: 20, perSeconds: 3600 }, { count: 60, perSeconds: 86400 }] as const;
 export const GLOBAL_LIVE_CAP = 5000;
 export const GLOBAL_PER_HOUR = 300;

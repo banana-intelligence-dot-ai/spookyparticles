@@ -12,22 +12,24 @@ import {
 
 describe("unclaimed creation limits", () => {
   it("pins create and ping limits", () => {
-    expect(CREATE_PER_IP).toEqual([{ count: 5, perSeconds: 3600 }, { count: 20, perSeconds: 86400 }]);
+    expect(CREATE_PER_IP).toEqual([{ count: 20, perSeconds: 3600 }, { count: 20, perSeconds: 86400 }]);
     expect(CREATE_PER_BLOCK).toEqual([{ count: 20, perSeconds: 3600 }, { count: 60, perSeconds: 86400 }]);
     expect(GLOBAL_PER_HOUR).toBe(300);
     expect(PING_PER_DAY).toBe(100);
     expect(PING_MIN_GAP_SECONDS).toBe(30);
   });
 
-  it("unclaimed create: 6th call from one IP in an hour is refused", () => {
-    const results = Array.from({ length: 6 }, () => allowCreate("10.11.12.13"));
-    expect(results).toEqual([true, true, true, true, true, false]);
+  it("unclaimed create: 6th call from one IP in an hour is allowed, 21st is refused", () => {
+    const results = Array.from({ length: 21 }, () => allowCreate("10.11.12.13"));
+    expect(results[5]).toBe(true);
+    expect(results.slice(0, 20).every(Boolean)).toBe(true);
+    expect(results[20]).toBe(false);
   });
 
-  it("unclaimed create: 6th call reports the 720-second refill wait", () => {
-    const results = Array.from({ length: 6 }, () => checkCreate("10.11.12.14"));
-    expect(results.slice(0, 5)).toEqual(Array.from({ length: 5 }, () => ({ ok: true })));
-    expect(results[5]).toEqual({ ok: false, waitSeconds: 720 });
+  it("unclaimed create: 21st call reports the daily refill wait, which binds before the hourly one", () => {
+    const results = Array.from({ length: 21 }, () => checkCreate("10.11.13.14"));
+    expect(results.slice(0, 20)).toEqual(Array.from({ length: 20 }, () => ({ ok: true })));
+    expect(results[20]).toEqual({ ok: false, waitSeconds: 4320 });
   });
 
   it("unclaimed create: 21st call from one /24 across different IPs is refused", () => {

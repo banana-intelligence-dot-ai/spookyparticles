@@ -14,7 +14,7 @@ check() { # check <path> <want status> [text the body must contain]
   else echo "ok   $1"; fi
   rm -f "$body"
 }
-check / 200 "your agent fixes it"
+check / 200 "cron job and deploy monitoring"
 check /setup.md 200 "Spooky"
 check /skill.md 200 "Spooky"
 check /llms.txt 200 "Spooky"
