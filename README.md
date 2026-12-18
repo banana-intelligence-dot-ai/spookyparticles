@@ -1,6 +1,6 @@
 # Spooky Particles
 
-VibeOps for apps on Vercel. You ship the app; Spooky keeps it running.
+Cron and scheduled-job monitoring (heartbeat check-ins) plus deploy monitoring for apps on Vercel. You ship the app; Spooky keeps it running.
 
 Live at [spookyparticles.com](https://spookyparticles.com). Sign in with Vercel.
 

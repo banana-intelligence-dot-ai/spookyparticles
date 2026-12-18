@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.banana-intelligence-dot-ai/spookyparticles",
   "title": "Spooky Particles",
-  "description": "Sends a failed deploy or quiet cron job to your coding agent, then checks the fix went live.",
+  "description": "Cron and scheduled-job monitoring: sends a quiet job or failed deploy to your coding agent.",
   "websiteUrl": "https://spookyparticles.com/?ref=dir-mcpregistry",
   "repository": {
     "url": "https://github.com/banana-intelligence-dot-ai/spookyparticles",

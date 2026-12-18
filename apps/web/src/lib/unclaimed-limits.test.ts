@@ -1,8 +1,23 @@
 import { describe, expect, it } from "vitest";
 import { networkBlock } from "./ip-limit";
-import { allowCreate } from "./unclaimed-limits";
+import {
+  allowCreate,
+  CREATE_PER_BLOCK,
+  CREATE_PER_IP,
+  GLOBAL_PER_HOUR,
+  PING_MIN_GAP_SECONDS,
+  PING_PER_DAY,
+} from "./unclaimed-limits";
 
 describe("unclaimed creation limits", () => {
+  it("pins create and ping limits", () => {
+    expect(CREATE_PER_IP).toEqual([{ count: 5, perSeconds: 3600 }, { count: 20, perSeconds: 86400 }]);
+    expect(CREATE_PER_BLOCK).toEqual([{ count: 20, perSeconds: 3600 }, { count: 60, perSeconds: 86400 }]);
+    expect(GLOBAL_PER_HOUR).toBe(300);
+    expect(PING_PER_DAY).toBe(100);
+    expect(PING_MIN_GAP_SECONDS).toBe(30);
+  });
+
   it("unclaimed create: 6th call from one IP in an hour is refused", () => {
     const results = Array.from({ length: 6 }, () => allowCreate("10.11.12.13"));
     expect(results).toEqual([true, true, true, true, true, false]);

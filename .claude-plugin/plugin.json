@@ -1,7 +1,7 @@
 {
   "name": "spooky-particles",
   "displayName": "Spooky Particles",
-  "description": "Pager for apps on Vercel. Sends the cause of a break to your coding agent to fix, and pings you only if the check still fails.",
+  "description": "Cron and scheduled-job monitoring (heartbeat check-ins) plus deploy monitoring for apps on Vercel. Sends the cause of a break to your coding agent to fix, and pings you only if the check still fails.",
   "version": "0.1.0",
   "author": {
     "name": "Banana Intelligence LLC",

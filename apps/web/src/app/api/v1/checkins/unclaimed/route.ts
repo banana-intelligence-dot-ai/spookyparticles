@@ -10,13 +10,13 @@ export const POST = api(async (req) => {
     return json(UNCLAIMED_DISABLED_ERROR, { status: 503 });
   }
   if (!allowCreate(clientIp(req))) {
-    return json({ error: { code: "rate_limited", message: "Too many unclaimed check-in links from this network. Try again later." } }, { status: 429, headers: { "retry-after": "3600" } });
+    return json({ error: { code: "rate_limited", message: "Too many check-in links from this network right now. Wait 5 minutes and try again, or sign in at https://spookyparticles.com/setup-full.md to make check-ins with a key, which has no network limit.", retryAfterSeconds: 300 } }, { status: 429, headers: { "retry-after": "300" } });
   }
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(400, "invalid_request", "Send a JSON object.");
   const created = await createUnclaimed(body as Record<string, unknown>, new Date());
   if (created === "cap") {
-    return json({ error: { code: "busy", message: "Unclaimed check-in links are busy right now. Sign in to make a check-in with a key, or try again later." } }, { status: 429 });
+    return json({ error: { code: "busy", message: "Check-in links are busy right now. Wait 5 minutes and try again, or sign in at https://spookyparticles.com/setup-full.md to make check-ins with a key.", retryAfterSeconds: 300 } }, { status: 429, headers: { "retry-after": "300" } });
   }
   return json({
     pingUrl: pingUrlFor(created.token),

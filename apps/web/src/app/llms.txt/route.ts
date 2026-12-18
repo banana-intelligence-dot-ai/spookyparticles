@@ -4,7 +4,7 @@ import { connection } from "next/server";
 
 const BODY = `# Spooky Particles
 
-> When an app you shipped quietly stops, Spooky Particles tells your phone and gives your coding agent the evidence.
+> Spooky Particles: cron and scheduled-job monitoring (heartbeat check-ins) plus deploy monitoring. When an app you shipped quietly stops, it tells your phone and gives your coding agent the evidence.
 
 Spooky Particles is for people who deploy on Vercel. It is made by Banana Intelligence LLC at spookyparticles.com. Every fact names its source.
 

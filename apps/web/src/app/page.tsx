@@ -18,9 +18,9 @@ import { vercelIntegrationConfig, vercelSignInConfig } from "@/lib/env";
 import { vercelInstallStartUrl } from "@/lib/vercel-integration";
 
 const COPY = {
-  title: "Spooky Particles: your app breaks, your agent fixes it",
+  title: "Spooky Particles: cron job and deploy monitoring for agents",
   description:
-    "Spooky Particles watches your Vercel deploys and scheduled jobs, automatically hands failures to your coding agent, then checks the fix went live. Free with your own agent.",
+    "Spooky Particles is cron job and deploy monitoring for apps built with coding agents. It watches your Vercel deploys and scheduled jobs, automatically hands failures to your coding agent, then checks the fix went live. Free with your own agent.",
   h1: ["Nothing you ship", "breaks quietly."],
   sub: "Spooky automatically sends failed deploys and missed jobs to your agent, then checks the fix went live.",
   vercelNote: "For apps on Vercel, or any URL.",

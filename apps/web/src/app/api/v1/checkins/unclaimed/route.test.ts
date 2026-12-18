@@ -53,3 +53,23 @@ it("missing flag means enabled", async () => {
   expect(body.claimLink).toContain("/link?claim#claim-code");
   expect(Date.parse(body.expiresAt) - at.getTime()).toBe(72 * 3_600_000);
 });
+
+it("rate limited creation gives a five-minute retry and setup next step", async () => {
+  mocks.allowCreate.mockReturnValue(false);
+  const response = await POST(request(), undefined);
+  const body = await response.json();
+  expect(response.status).toBe(429);
+  expect(response.headers.get("retry-after")).toBe("300");
+  expect(body.error).toMatchObject({ code: "rate_limited", retryAfterSeconds: 300 });
+  expect(body.error.message).toContain("setup-full.md");
+});
+
+it("busy creation gives a five-minute retry and setup next step", async () => {
+  mocks.createUnclaimed.mockResolvedValue("cap");
+  const response = await POST(request(), undefined);
+  const body = await response.json();
+  expect(response.status).toBe(429);
+  expect(response.headers.get("retry-after")).toBe("300");
+  expect(body.error).toMatchObject({ code: "busy", retryAfterSeconds: 300 });
+  expect(body.error.message).toContain("setup-full.md");
+});
