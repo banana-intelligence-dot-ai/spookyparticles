@@ -2,15 +2,19 @@ import { pingUrlFor } from "@/lib/checkins";
 import { appUrl } from "@/lib/env";
 import { ApiError, api, json } from "@/lib/http";
 import { clientIp } from "@/lib/ip-limit";
-import { allowCreate, PING_MIN_GAP_SECONDS, PING_PER_DAY, UNCLAIMED_TTL_HOURS } from "@/lib/unclaimed-limits";
+import { checkCreate, PING_MIN_GAP_SECONDS, PING_PER_DAY, UNCLAIMED_TTL_HOURS } from "@/lib/unclaimed-limits";
 import { createUnclaimed, UNCLAIMED_DISABLED_ERROR, unclaimedDisabled } from "@/lib/unclaimed-checkins";
 
 export const POST = api(async (req) => {
   if (unclaimedDisabled()) {
     return json(UNCLAIMED_DISABLED_ERROR, { status: 503 });
   }
-  if (!allowCreate(clientIp(req))) {
-    return json({ error: { code: "rate_limited", message: "Too many check-in links from this network right now. Wait 5 minutes and try again, or sign in at https://spookyparticles.com/setup-full.md to make check-ins with a key, which has no network limit.", retryAfterSeconds: 300 } }, { status: 429, headers: { "retry-after": "300" } });
+  const createLimit = checkCreate(clientIp(req));
+  if (!createLimit.ok) {
+    const waitSeconds = createLimit.waitSeconds;
+    const minutes = Math.ceil(waitSeconds / 60);
+    const wait = minutes === 1 ? "1 minute" : `${minutes} minutes`;
+    return json({ error: { code: "rate_limited", message: `Too many check-in links from this network right now. Try again in ${wait}, or sign in at https://spookyparticles.com/setup-full.md to make check-ins with a key, which has no network limit.`, retryAfterSeconds: waitSeconds } }, { status: 429, headers: { "retry-after": String(waitSeconds) } });
   }
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== "object" || Array.isArray(body)) throw new ApiError(400, "invalid_request", "Send a JSON object.");

@@ -2,6 +2,8 @@ import { isIP } from "node:net";
 import { RateLimiter } from "@/lib/rate-limiter";
 
 type Window = { count: number; perSeconds: number };
+type WindowLimiterOptions = { limits: readonly Window[]; now?: () => number; maxKeys?: number };
+type WindowLimitResult = { ok: true } | { ok: false; waitMs: number };
 
 export function networkBlock(ip: string): string {
   const value = ip.trim();
@@ -26,19 +28,25 @@ export function clientIp(req: Request): string {
   return req.headers.get("x-real-ip")?.trim() || "unknown";
 }
 
-export function createWindowLimiter({ limits, now, maxKeys = 5000 }: { limits: readonly Window[]; now?: () => number; maxKeys?: number }) {
+export function createWindowLimiterWithWait({ limits, now, maxKeys = 5000 }: WindowLimiterOptions) {
   const buckets = new Map<string, RateLimiter[]>();
-  return function allow(key: string): boolean {
+  return function check(key: string): WindowLimitResult {
     let windows = buckets.get(key);
     if (!windows) {
       if (buckets.size >= maxKeys) buckets.delete(buckets.keys().next().value!);
       windows = limits.map((limit) => new RateLimiter({ ratePerSecond: limit.count / limit.perSeconds, capacity: limit.count, now }));
       buckets.set(key, windows);
     }
-    if (windows.some((window) => window.waitTimeMs(1) > 0)) return false;
+    const waitMs = Math.max(0, ...windows.map((window) => window.waitTimeMs(1)));
+    if (waitMs > 0) return { ok: false, waitMs };
     for (const window of windows) window.tryTake(1);
-    return true;
+    return { ok: true };
   };
+}
+
+export function createWindowLimiter(opts: WindowLimiterOptions) {
+  const check = createWindowLimiterWithWait(opts);
+  return (key: string): boolean => check(key).ok;
 }
 
 export function createIpLimiter(opts: { count: number; perSeconds: number; now?: () => number; maxIps?: number }) {

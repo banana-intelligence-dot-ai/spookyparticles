@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { networkBlock } from "./ip-limit";
 import {
   allowCreate,
+  checkCreate,
   CREATE_PER_BLOCK,
   CREATE_PER_IP,
   GLOBAL_PER_HOUR,
@@ -21,6 +22,12 @@ describe("unclaimed creation limits", () => {
   it("unclaimed create: 6th call from one IP in an hour is refused", () => {
     const results = Array.from({ length: 6 }, () => allowCreate("10.11.12.13"));
     expect(results).toEqual([true, true, true, true, true, false]);
+  });
+
+  it("unclaimed create: 6th call reports the 720-second refill wait", () => {
+    const results = Array.from({ length: 6 }, () => checkCreate("10.11.12.14"));
+    expect(results.slice(0, 5)).toEqual(Array.from({ length: 5 }, () => ({ ok: true })));
+    expect(results[5]).toEqual({ ok: false, waitSeconds: 720 });
   });
 
   it("unclaimed create: 21st call from one /24 across different IPs is refused", () => {

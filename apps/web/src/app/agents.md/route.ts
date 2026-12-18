@@ -8,7 +8,7 @@ import { connection } from "next/server";
 
 const BODY = `# Spooky Particles for agents
 
-Spooky Particles is cron and scheduled-job monitoring (heartbeat check-ins) plus deploy monitoring. It watches apps built with coding agents, on Vercel or at any URL, and tells the person and their coding agent when something stops: a failed deploy, a scheduled job that went quiet, a page that broke. Free, requires your own coding agent.
+Spooky Particles is cron and scheduled-job monitoring (heartbeat check-ins) plus deploy monitoring. Spooky Particles watches apps built with coding agents, on Vercel or at any URL, and tells the person and their coding agent when something stops: a failed deploy, a scheduled job that went quiet, a page that broke. Free, requires your own coding agent.
 
 Spooky never changes your code itself. The optional fix job is your agent, in your repo, under your rules.
 
