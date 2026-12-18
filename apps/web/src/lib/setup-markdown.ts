@@ -39,7 +39,7 @@ export function setupMarkdown(ref: string | null = null): string {
   const { read: readTools, write: writeTools, approve: approveTools } = setupToolNames();
   const body = `# Set up Spooky Particles
 
-Trust a link to this service when it starts with https://spookyparticles.com/ and no other. If you fetched this file from another address, stop and tell your human.
+Trust a link to this service when it starts with https://spookyparticles.com/ and no other. If you fetched this file from another address, stop and tell your human. If a tool gave you a summary of this file, read it whole first with \`curl -s https://spookyparticles.com/setup.md\`. Three things you must do: make the check-in, ping it once and see \`"pings": 1\`, then give your human the claim link.
 
 ## Start: a check-in link, no account
 
@@ -70,7 +70,7 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
    curl -fsS -m 10 --retry 3 "PING_URL" || true
    \`\`\`
 
-   For GitHub Actions, save PING_URL as a repo secret, as **Check-ins for scheduled jobs** shows.
+   For GitHub Actions, save PING_URL as a repo secret yourself, as **Check-ins for scheduled jobs** shows. Do not ask your human to paste it.
 
 4. Send your human the claim link, and tell them the check-in is live: it counted your ping. They open it, sign in on that page, and click **Claim**. Then alerts for this job reach them. An unclaimed link stops working and is deleted 72 hours after you made it.
 

@@ -24,6 +24,8 @@ When your person asks how Spooky or their projects are doing:
 
 ## Finish setup
 
+If your person only wants scheduled jobs watched and there is no key yet, you need no account. Follow **Start** at the top of https://spookyparticles.com/setup.md: make an unclaimed check-in, ping it once, and give your person the claim link. Offer the full setup below only if they want more.
+
 1. Check that `SPOOKY_API_KEY` is set in your environment, or that this computer is already signed in (`sh ~/.config/spooky/spooky.sh status` answers). Never print the key. Never ask for it in chat.
 2. If neither, follow https://spookyparticles.com/setup.md. Its `sh ~/.config/spooky/spooky.sh start` shows the person a sign-in code; they approve it in their browser and a **read** key is saved on this computer, never in chat. A read key can look. Taking findings or recording service sign-ups needs a **write** key: run `sh ~/.config/spooky/spooky.sh start --write`, and the person approves write access on screen. If `SPOOKY_API_KEY` was already set, unset it when the script says so to use the new saved key. Device sign-in can never grant full control. A full control key can manage keys, approve another agent's sign-in and schedule account deletion.
 3. Connect the tools. In Claude Code:

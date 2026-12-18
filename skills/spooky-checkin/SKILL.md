@@ -11,12 +11,30 @@ Spooky reads Vercel cron jobs and their run history on its own, with no code cha
 
 ## Requirements and network calls
 
+- No key and this computer is not signed in: use **No key yet** below. It needs no account and no key.
 - `SPOOKY_API_KEY`: a Spooky Particles key. Never ask for it in chat, print it or write it to a file. Listing jobs needs a read key. Creating a job needs a write key. If this computer has only read access, run `sh ~/.config/spooky/spooky.sh start --write`; the person approves write access on screen, and the key is saved on this computer. If `SPOOKY_API_KEY` was already set, unset it when the script says so to use the new saved key.
 - Every call goes to `spookyparticles.com` over HTTPS. There are no other hosts and nothing is installed except the optional `spooky-checkin` npm package.
   - `GET https://spookyparticles.com/api/v1/checkins` (or the MCP tool `list_jobs`) reads the job list. It writes nothing.
   - `POST https://spookyparticles.com/api/v1/checkins` creates one check-in job. This writes to the person's Spooky account.
-  - The job's ping link (`https://spookyparticles.com/api/ping/<token>`) is called by the person's job itself, on each run. A call to it records a run, and a failure ending can alert the owner. Never call it while testing.
+  - The job's ping link (`https://spookyparticles.com/api/ping/<token>`) is called by the person's job itself, on each run. A call to it records a run, and a failure ending can alert the owner. Never call it while testing, except the one test ping on a new unclaimed check-in (see **No key yet**).
 - Ask the person to confirm before each `POST`: the job name, the period and the project it will watch.
+
+## No key yet
+
+If `SPOOKY_API_KEY` is not set and this computer is not signed in, do not start a sign-in. Make an unclaimed check-in instead. It needs no account and no key, nothing installs or runs on this computer, and it writes nothing to anyone's account until your person claims it:
+
+```bash
+curl -s -X POST https://spookyparticles.com/api/v1/checkins/unclaimed \
+  -H 'content-type: application/json' \
+  -d '{"name":"<job name>","periodMinutes":<minutes between runs>,"graceMinutes":30,"client":"claude-code"}' \
+  | jq '{pingUrl, claimLink, expiresAt}'
+```
+
+1. Ping it once and check that it counted. `curl -fsS "PING_URL" && curl -fsS "PING_URL/status"` shows `"pings": 1`. If it does not, stop and show your person the answer.
+2. Save the ping link as a repo secret yourself, for example `gh secret set`. Do not ask your person to paste it. Add the ping as the job's last step, by pull request.
+3. Give your person the claim link, and tell them the check-in is live. They open it, sign in on that page and click **Claim**. Until then no alert reaches anyone, and the link stops working 72 hours after you made it. Never put the claim link in a repo, a log or a secret.
+
+The full steps are in the **Start** section of https://spookyparticles.com/setup.md.
 
 ## Check
 

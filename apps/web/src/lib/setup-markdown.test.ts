@@ -53,6 +53,15 @@ describe("setup markdown", () => {
     expect(steps).not.toContain("Do not ask before you start");
   });
 
+  it("the three must-dos sit above Start so a summary keeps them, and secrets are the agent's job", () => {
+    const body = setupMarkdown();
+    const head = body.slice(0, body.indexOf("## Start: a check-in link, no account"));
+    expect(head).toContain("If a tool gave you a summary of this file, read it whole first");
+    expect(head).toContain('ping it once and see `"pings": 1`');
+    expect(body).toContain("save PING_URL as a repo secret yourself");
+    expect(body).toContain("Do not ask your human to paste it.");
+  });
+
   it("the first curl call is within the first 15 lines", () => {
     const lines = setupMarkdown().split("\n");
     const curl = lines.findIndex((l) => l.trim().startsWith("curl "));

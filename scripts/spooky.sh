@@ -19,7 +19,7 @@ pin_for() {
     install.sh) echo 5d7a5e0d87cf13e9aeeb44a6e31db1580b57c731b252539f87a89fa7919a227f ;;
     spooky-inbox.sh) echo e8ae42c9fac094faf501105f6a1200a314f80b744441f05fd5541f543892e677 ;;
     spooky-fixer.sh) echo 116a639c10cacbf7a9bc862f28da839099bd67e20bf87918ee7ce85ea5e90812 ;;
-    SKILL.md) echo a3ea6cd8fbddf9803e4d9a1f68ab93cc9e982814512f9e8ad1663233c44a9f98 ;;
+    SKILL.md) echo 6a92952107ccc2099ecc63d3b31503020ae6c09163f5cadd58f5d895fd54bf7b ;;
   esac
 }
 # END pins
