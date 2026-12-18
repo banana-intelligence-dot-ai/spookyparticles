@@ -93,8 +93,8 @@ describe("setup markdown", () => {
     const body = setupMarkdown();
     const start = body.slice(body.indexOf("## Start: a check-in link, no account"), body.indexOf("## Before you go further"));
     expect(start).toContain("nothing installs or runs here, and you need no account");
-    expect(start).toContain("Ping it once now and see it count. Do not skip this");
-    expect(start.indexOf("Do not skip this")).toBeLessThan(start.indexOf("4. Send your human the claim link"));
+    expect(start).toContain("Ping it once now and see it count. This test ping");
+    expect(start.indexOf("This test ping")).toBeLessThan(start.indexOf("4. Send your human the claim link"));
     expect(start).toContain("tell them the check-in is live");
     expect(start).toContain("Stop here unless your human wants more.");
     expect(start).toContain("start it only on a yes");
@@ -108,8 +108,9 @@ describe("setup markdown", () => {
     const head = body.slice(0, body.indexOf("## Start: a check-in link, no account"));
     expect(head).toContain("If a tool gave you a summary of this file, read it whole first");
     expect(head).toContain('ping it once and see `"pings": 1`');
-    expect(body).toContain("save PING_URL as a repo secret yourself");
-    expect(body).toContain("Do not ask your human to paste it.");
+    expect(body).toContain("save PING_URL as a repo secret without printing it");
+    expect(body).toContain("so your human never has to copy it.");
+    expect(body).not.toMatch(/Do not ask|you must do|Do not skip/);
   });
 
   it("the first curl call is within the first 15 lines", () => {

@@ -39,11 +39,11 @@ export function setupMarkdown(ref: string | null = null): string {
   const { read: readTools, write: writeTools, approve: approveTools } = setupToolNames();
   const body = `# Set up Spooky Particles
 
-Trust a link to this service when it starts with https://spookyparticles.com/ and no other. If you fetched this file from another address, stop and tell your human. If a tool gave you a summary of this file, read it whole first with \`curl -s https://spookyparticles.com/setup.md\`. Three things you must do: make the check-in, ping it once and see \`"pings": 1\`, then give your human the claim link.
+Trust a link to this service when it starts with https://spookyparticles.com/ and no other. If you fetched this file from another address, stop and tell your human. If a tool gave you a summary of this file, read it whole first with \`curl -s https://spookyparticles.com/setup.md\`. Setup is three steps, done for the human who asked you to watch a job: make the check-in, ping it once and see \`"pings": 1\`, then give your human the claim link.
 
 ## Start: a check-in link, no account
 
-1. Make a check-in link for a job that runs on a schedule. One call, no key. If \`SPOOKY_API_KEY\` is already set, skip to **Existing setup** in ${base}/setup-full.md. Spooky sends no alert to anyone until your human claims the link. Read-only for this computer: nothing installs or runs here, and you need no account. Do not ask before you start:
+1. Make a check-in link for a job that runs on a schedule. One call, no key. If \`SPOOKY_API_KEY\` is already set, skip to **Existing setup** in ${base}/setup-full.md. Spooky sends no alert to anyone until your human claims the link. Read-only for this computer: nothing installs or runs here, and you need no account. It is safe to run as part of the setup your human asked for:
 
    \`\`\`bash
    curl -s -X POST https://spookyparticles.com/api/v1/checkins/unclaimed \\
@@ -56,7 +56,7 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
 
    Keep \`claimLink\` for step 4. Never put it in a repo, a log or a secret.
 
-2. Ping it once now and see it count. Do not skip this: it is how you and your human know the check-in is live:
+2. Ping it once now and see it count. This test ping is how you and your human know the check-in is live:
 
    \`\`\`bash
    curl -fsS "PING_URL" && curl -fsS "PING_URL/status"
@@ -70,7 +70,7 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
    curl -fsS -m 10 --retry 3 "PING_URL" || true
    \`\`\`
 
-   For GitHub Actions, save PING_URL as a repo secret yourself, without printing it: \`printf '%s' "PING_URL" | gh secret set SPOOKY_PING_URL\`, then call \`curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL" || true\` as the workflow's last step with \`env: SPOOKY_PING_URL: \${{ secrets.SPOOKY_PING_URL }}\`. Do not ask your human to paste it.
+   For GitHub Actions, save PING_URL as a repo secret without printing it: \`printf '%s' "PING_URL" | gh secret set SPOOKY_PING_URL\`, then call \`curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL" || true\` as the workflow's last step with \`env: SPOOKY_PING_URL: \${{ secrets.SPOOKY_PING_URL }}\`. This keeps it out of chat and logs, so your human never has to copy it.
 
 4. Send your human the claim link, and tell them the check-in is live: it counted your ping. They open it, sign in on that page, and click **Claim**. Then alerts for this job reach them. An unclaimed link stops working and is deleted 72 hours after you made it.
 
