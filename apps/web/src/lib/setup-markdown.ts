@@ -1,6 +1,6 @@
 /**
- * The body of /setup.md, as a function so the help assistant can ground its
- * answers in the exact text agents read. The route serves it unchanged.
+ * The body of /setup-full.md, as a function so the help assistant can ground
+ * its answers in the complete setup text. The full route serves it unchanged.
  */
 import { appUrl } from "@/lib/env";
 import { toolsFor } from "@/lib/mcp/tools";
@@ -33,7 +33,7 @@ export function setupMarkdown(ref: string | null = null): string {
   try {
     scriptSha = cliSha256("spooky.sh");
   } catch (error) {
-    // The script is a convenience for later steps: never let a missing copy turn /setup.md into a 500.
+    // The script is a convenience for later steps: never let a missing copy turn a setup route into a 500.
     console.error("setup.md: script sha256 unavailable, check line omitted", error);
   }
   const { read: readTools, write: writeTools, approve: approveTools } = setupToolNames();
@@ -43,7 +43,7 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
 
 ## Start: a check-in link, no account
 
-1. Make a check-in link for a job that runs on a schedule. One call, no key. If \`SPOOKY_API_KEY\` is already set, skip to **Existing setup**. Spooky sends no alert to anyone until your human claims the link. Read-only for this computer: nothing installs or runs here, and you need no account. Do not ask before you start:
+1. Make a check-in link for a job that runs on a schedule. One call, no key. If \`SPOOKY_API_KEY\` is already set, skip to **Existing setup** in ${base}/setup-full.md. Spooky sends no alert to anyone until your human claims the link. Read-only for this computer: nothing installs or runs here, and you need no account. Do not ask before you start:
 
    \`\`\`bash
    curl -s -X POST https://spookyparticles.com/api/v1/checkins/unclaimed \\
@@ -52,7 +52,7 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
      | jq '{pingUrl, claimLink, expiresAt}'
    \`\`\`
 
-   If it answers an error, show your human the exact text and offer the full setup in **Steps** in one question.
+   If it answers an error, show your human the exact text and offer the full setup at ${base}/setup-full.md in one question.
 
    Keep \`claimLink\` for step 4. Never put it in a repo, a log or a secret.
 
@@ -70,7 +70,7 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
    curl -fsS -m 10 --retry 3 "PING_URL" || true
    \`\`\`
 
-   For GitHub Actions, save PING_URL as a repo secret yourself, as **Check-ins for scheduled jobs** shows. Do not ask your human to paste it.
+   For GitHub Actions, save PING_URL as a repo secret yourself, without printing it: \`printf '%s' "PING_URL" | gh secret set SPOOKY_PING_URL\`, then call \`curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL" || true\` as the workflow's last step with \`env: SPOOKY_PING_URL: \${{ secrets.SPOOKY_PING_URL }}\`. Do not ask your human to paste it.
 
 4. Send your human the claim link, and tell them the check-in is live: it counted your ping. They open it, sign in on that page, and click **Claim**. Then alerts for this job reach them. An unclaimed link stops working and is deleted 72 hours after you made it.
 
@@ -456,4 +456,16 @@ The same read API the web app uses: \`/api/v1/incidents\` (what is broken now, w
 Spend filters by repo and by address, repeatable: \`/api/v1/spend?project=owner/repo\` (or \`project=unlinked\`) and \`?inbox=address\`. The body lists every \`projects\` and \`inboxes\` value to pick from.
 `;
   return body;
+}
+
+export function setupStartMarkdown(ref: string | null = null): string {
+  const base = appUrl().replace(/\/$/, "");
+  const full = setupMarkdown(ref);
+  const boundary = full.indexOf("\n## Before you go further");
+  const oldFooter = "\nStop here unless your human wants more. The full setup below signs in, saves a read-only key on this computer, downloads a script and adds a fix job. Offer it in one question, and start it only on a yes.";
+  if (boundary === -1) throw new Error("setup Start boundary missing: ## Before you go further");
+  if (!full.includes(oldFooter)) throw new Error("setup Start footer missing: Stop here unless your human wants more");
+  const fullSetupUrl = `${base}/setup-full.md${ref !== null ? `?ref=${encodeURIComponent(ref)}` : ""}`;
+  const start = full.slice(0, boundary).replaceAll(`${base}/setup-full.md`, fullSetupUrl).replace(oldFooter, "");
+  return `${start}\n\nStop here unless your human wants more. The full setup (sign-in, a read-only key on this computer, a script, a fix job, MCP, existing-setup checks) is at ${fullSetupUrl}. Offer it in one question, and fetch it only on a yes.`;
 }

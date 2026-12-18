@@ -7,10 +7,60 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const { appUrl } = vi.hoisted(() => ({ appUrl: vi.fn(() => "https://spookyparticles.com") }));
 vi.mock("@/lib/env", () => ({ appUrl }));
 
-import { setupMarkdown } from "./setup-markdown";
+import { setupMarkdown, setupStartMarkdown } from "./setup-markdown";
 
 describe("setup markdown", () => {
   beforeEach(() => appUrl.mockReturnValue("https://spookyparticles.com"));
+
+  it("serves a short Start document with the check-in handoff to the full setup", () => {
+    const body = setupStartMarkdown();
+    expect(body).toContain("## Start: a check-in link, no account");
+    expect(body).toContain("/api/v1/checkins/unclaimed");
+    expect(body).toContain('"pings": 1');
+    expect(body).toContain("claimLink");
+    expect(body).toContain("gh secret set SPOOKY_PING_URL");
+    expect(body).toContain("/setup-full.md");
+    expect(body).not.toContain("The full setup below signs in");
+    expect(body).not.toContain("## Before you go further");
+    expect(body).not.toContain("## Steps");
+    expect(body).not.toContain("## Check-ins for scheduled jobs");
+    expect(body.split("\n").length).toBeLessThan(60);
+  });
+
+  it("carries the arrival ref through every full setup pointer only in Start", () => {
+    expect(setupStartMarkdown("h2").match(/\/setup-full\.md\?ref=h2/g)).toHaveLength(3);
+    expect(setupStartMarkdown()).not.toContain("?ref=");
+    expect(setupMarkdown("h2")).not.toContain("/setup-full.md?ref=");
+  });
+
+  it("keeps every full setup heading", () => {
+    const body = setupMarkdown();
+    for (const heading of [
+      "## Start: a check-in link, no account",
+      "## Before you go further",
+      "## Rules you follow during setup",
+      "## Steps",
+      "## No host: watch a URL",
+      "## Report back",
+      "## Your own calls",
+      "## Optional, later",
+      "## Connect over MCP",
+      "## Outside services",
+      "## Add an expiration date",
+      "## After a push",
+      "## Before you say it is fixed",
+      "## Your coding agent hears about it",
+      "## When no session is open",
+      "## Check-ins for scheduled jobs",
+      "## Automate fixes",
+      "## Always on: a fix job in GitHub",
+      "## Recommended: agents act, people approve",
+      "## Watch the result, not just the run",
+      "## Existing setup",
+      "## Things that need your human's own login",
+      "## What this gives you",
+    ]) expect(body).toContain(heading);
+  });
 
   it("carries a cleaned ref in the start body without changing the untagged copy", () => {
     expect(setupMarkdown("h2")).toContain('\\"machine\\":\\"$(hostname -s)\\",\\"ref\\":\\"h2\\"}');

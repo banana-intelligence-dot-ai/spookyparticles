@@ -8,7 +8,7 @@ import { agentClient, shouldCountAgentUse, type AgentClient } from "@/lib/agent-
 
 export { agentClient, shouldCountAgentUse, type AgentClient } from "@/lib/agent-use-policy";
 
-export type AgentDoor = "mcp" | "api" | "demo" | "discovery" | "agents_md" | "llms_txt" | "setup_md" | "md_twin";
+export type AgentDoor = "mcp" | "api" | "demo" | "discovery" | "agents_md" | "llms_txt" | "setup_md" | "setup_full_md" | "md_twin";
 type AgentUseWho = "ours" | "outside" | "unknown";
 type AgentUseProps = { door: AgentDoor; agent: AgentClient; who: AgentUseWho };
 

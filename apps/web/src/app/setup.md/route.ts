@@ -12,7 +12,7 @@ import { after, connection } from "next/server";
 import { classifySetupReader } from "@/lib/analytics/setup-reader";
 import { cleanArrival, recordUsage } from "@/lib/analytics/usage";
 import { recordAgentUse } from "@/lib/agent-use";
-import { setupMarkdown } from "@/lib/setup-markdown";
+import { setupStartMarkdown } from "@/lib/setup-markdown";
 
 export async function GET(request: Request) {
   await connection();
@@ -26,7 +26,7 @@ export async function GET(request: Request) {
       // Counting must never break the setup response.
     }
   });
-  const body = setupMarkdown(arrival.ref);
+  const body = setupStartMarkdown(arrival.ref);
   return new Response(body, {
     status: 200,
     headers: { "content-type": "text/markdown; charset=utf-8", "cache-control": "private, max-age=300" },

@@ -12,6 +12,7 @@ vi.mock("@/lib/agent-use", () => ({ recordAgentUse: mocks.recordAgentUse }));
 import { GET as agents } from "@/app/agents.md/route";
 import { GET as agentsForum } from "@/app/agentsforum.md/route";
 import { GET as llms } from "@/app/llms.txt/route";
+import { GET as setupFull } from "@/app/setup-full.md/route";
 import { GET as setup } from "@/app/setup.md/route";
 import { GET as skill } from "@/app/skill.md/route";
 import { GET as markdownTwin } from "@/app/md/[...path]/route";
@@ -32,6 +33,7 @@ describe("agent door wiring", () => {
     ["agents.md", (req: Request) => agents(req), "agents_md"],
     ["agentsforum.md", (req: Request) => agentsForum(req), "agents_md"],
     ["llms.txt", (req: Request) => llms(req), "llms_txt"],
+    ["setup-full.md", (req: Request) => setupFull(req), "setup_full_md"],
     ["setup.md", (req: Request) => setup(req), "setup_md"],
     ["skill.md", (req: Request) => skill(req), "setup_md"],
     [
