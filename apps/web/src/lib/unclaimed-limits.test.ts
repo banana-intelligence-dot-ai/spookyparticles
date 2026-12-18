@@ -12,7 +12,7 @@ import {
 
 describe("unclaimed creation limits", () => {
   it("pins create and ping limits", () => {
-    expect(CREATE_PER_IP).toEqual([{ count: 20, perSeconds: 3600 }, { count: 20, perSeconds: 86400 }]);
+    expect(CREATE_PER_IP).toEqual([{ count: 20, perSeconds: 3600 }, { count: 60, perSeconds: 86400 }]);
     expect(CREATE_PER_BLOCK).toEqual([{ count: 20, perSeconds: 3600 }, { count: 60, perSeconds: 86400 }]);
     expect(GLOBAL_PER_HOUR).toBe(300);
     expect(PING_PER_DAY).toBe(100);
@@ -26,10 +26,10 @@ describe("unclaimed creation limits", () => {
     expect(results[20]).toBe(false);
   });
 
-  it("unclaimed create: 21st call reports the daily refill wait, which binds before the hourly one", () => {
+  it("unclaimed create: 21st call reports the hourly refill wait", () => {
     const results = Array.from({ length: 21 }, () => checkCreate("10.11.13.14"));
     expect(results.slice(0, 20)).toEqual(Array.from({ length: 20 }, () => ({ ok: true })));
-    expect(results[20]).toEqual({ ok: false, waitSeconds: 4320 });
+    expect(results[20]).toEqual({ ok: false, waitSeconds: 180 });
   });
 
   it("unclaimed create: 21st call from one /24 across different IPs is refused", () => {
