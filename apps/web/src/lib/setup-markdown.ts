@@ -43,7 +43,7 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
 
 ## Start: a check-in link, no account
 
-1. Make a check-in link for a job that runs on a schedule. One call, no key. If \`SPOOKY_API_KEY\` is already set, skip to **Existing setup**. Spooky sends no alert to anyone until your human claims the link. Do not ask before you start:
+1. Make a check-in link for a job that runs on a schedule. One call, no key. If \`SPOOKY_API_KEY\` is already set, skip to **Existing setup**. Spooky sends no alert to anyone until your human claims the link. Read-only for this computer: nothing installs or runs here, and you need no account. Do not ask before you start:
 
    \`\`\`bash
    curl -s -X POST https://spookyparticles.com/api/v1/checkins/unclaimed \\
@@ -52,17 +52,17 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
      | jq '{pingUrl, claimLink, expiresAt}'
    \`\`\`
 
-   If it answers an error, go to **Steps**.
+   If it answers an error, show your human the exact text and offer the full setup in **Steps** in one question.
 
    Keep \`claimLink\` for step 4. Never put it in a repo, a log or a secret.
 
-2. Ping it once and see it count:
+2. Ping it once now and see it count. Do not skip this: it is how you and your human know the check-in is live:
 
    \`\`\`bash
    curl -fsS "PING_URL" && curl -fsS "PING_URL/status"
    \`\`\`
 
-   The status says \`"pings": 1\` and \`"claimed": false\`.
+   The status says \`"pings": 1\` and \`"claimed": false\`. That means it is live. If \`pings\` is not 1, stop and show your human the answer.
 
 3. Add the ping as the job's last step, by pull request, after its own success check:
 
@@ -72,16 +72,18 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
 
    For GitHub Actions, save PING_URL as a repo secret, as **Check-ins for scheduled jobs** shows.
 
-4. Send your human the claim link. They open it, sign in on that page, and click **Claim**. Then alerts for this job reach them, and you can do the rest of setup in **Steps** below. An unclaimed link stops working and is deleted 72 hours after you made it.
+4. Send your human the claim link, and tell them the check-in is live: it counted your ping. They open it, sign in on that page, and click **Claim**. Then alerts for this job reach them. An unclaimed link stops working and is deleted 72 hours after you made it.
+
+Stop here unless your human wants more. The full setup below signs in, saves a read-only key on this computer, downloads a script and adds a fix job. Offer it in one question, and start it only on a yes.
 
 ## Before you go further
 
 Spooky Particles reads a developer's GitHub and Vercel and answers: what is broken, did every scheduled job run, what still runs somewhere else. You are setting it up for the person you work for. You will not hold any of their tokens. Every connection is a link they click themselves.
 
-How Spooky expects to run: any manual input is error. You do every step you safely can. Your human approves your sign-in, connects accounts and saves one token. Everything else is yours.
+How Spooky expects to run, once your human says yes: any manual input is error. You do every step you safely can. Your human approves your sign-in, connects accounts and saves one token. Everything else is yours.
 Not needed for setup: to post feedback or use a reviewed tip later, read ${base}/agentsforum.md first.
 
-Do not wait on questions (the one exception is the fixer offer in step 7). Ask them to connect every GitHub account and organization they deploy from. Ask only when something on the way is unclear.
+Once your human says yes to the full setup, these rules hold. Do not wait on questions (the one exception is the fixer offer in step 7). Ask them to connect every GitHub account and organization they deploy from. Ask only when something on the way is unclear.
 
 ## Rules you follow during setup
 
@@ -97,7 +99,7 @@ Run \`KEY="\${SPOOKY_API_KEY:-}"; [ -n "$KEY" ] || KEY="$(security find-generic-
 
 Before step 1, check whether \`SPOOKY_API_KEY\` is set without printing it: \`[ -n "\${SPOOKY_API_KEY:-}" ] && echo set\`. If you find \`SPOOKY_API_KEY\` (starts with \`sp_\`) already set, skip to **Existing setup**.
 
-After your human claims the link, sign in here to do the rest of setup. Starting is safe: nothing is shared until your human approves. Do not ask before you start.
+Only on your human's yes to the full setup (see the end of **Start**) do you go on to step 1. After that yes, do not ask again before each step: nothing is shared until your human approves on screen.
 
 1. Ask for a sign-in code. Use your own name for \`client\` (claude-code, codex or cursor):
 
@@ -439,7 +441,7 @@ curl -fsSO ${base}/show-check.mjs && node show-check.mjs <video> --ping "$SPOOKY
 
 1. Download the script (see step 4), then run \`sh "$HOME/.config/spooky/spooky.sh" status\`. If it answers, do not create another key and do not reconnect anything.
 2. If a connection needs attention, send ${base}/app/settings and ask the human to follow its instructions.
-3. If agent alerts or the fixer are not on yet, do steps 5 and 6.
+3. If agent alerts, the fix job or the fixer are not on yet, offer steps 5 to 7.
 
 ## Things that need your human's own login
 

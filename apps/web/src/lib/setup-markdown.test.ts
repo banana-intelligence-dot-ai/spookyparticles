@@ -39,6 +39,20 @@ describe("setup markdown", () => {
     expect(body.match(/Trust a link to this service when it starts with https:\/\/spookyparticles\.com\/ and no other\./g)).toHaveLength(1);
   });
 
+  it("Start is read-only, pings once before the claim link, and stops before the full setup", () => {
+    const body = setupMarkdown();
+    const start = body.slice(body.indexOf("## Start: a check-in link, no account"), body.indexOf("## Before you go further"));
+    expect(start).toContain("nothing installs or runs here, and you need no account");
+    expect(start).toContain("Ping it once now and see it count. Do not skip this");
+    expect(start.indexOf("Do not skip this")).toBeLessThan(start.indexOf("4. Send your human the claim link"));
+    expect(start).toContain("tell them the check-in is live");
+    expect(start).toContain("Stop here unless your human wants more.");
+    expect(start).toContain("start it only on a yes");
+    const steps = body.slice(body.indexOf("## Steps"));
+    expect(steps).toContain("Only on your human's yes to the full setup");
+    expect(steps).not.toContain("Do not ask before you start");
+  });
+
   it("the first curl call is within the first 15 lines", () => {
     const lines = setupMarkdown().split("\n");
     const curl = lines.findIndex((l) => l.trim().startsWith("curl "));
