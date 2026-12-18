@@ -78,19 +78,19 @@ npx github:banana-intelligence-dot-ai/spookyparticles checkin --name "nightly sy
 
 ## Wrap any command
 
-`spooky run` runs a command, then pings its check-in link once. Ok when the command exits 0 and none of your `--fail-on` text showed up in its output. Fail otherwise. It exits with the command's own exit code, so cron and launchd see the real result.
+`spooky run` runs a command, then pings its check-in link. Ok when the command exits 0, every `--expect` text appeared in combined stdout and stderr, and no `--fail-on` text appeared. Fail otherwise. A missing expectation after exit 0 makes the wrapper exit 1. Otherwise it exits with the command's exit code.
 
 ```bash
 # crontab: nightly at 03:00
 SPOOKY_PING_URL=<your check-in link>
-0 3 * * * npx github:banana-intelligence-dot-ai/spookyparticles run --fail-on "Not signed in" -- /usr/local/bin/backup.sh
+0 3 * * * npx github:banana-intelligence-dot-ai/spookyparticles run --expect "Backup complete" --fail-on "Not signed in" -- /usr/local/bin/backup.sh
 ```
 
 - The command runs with no shell, and its output streams to your terminal as usual.
-- `--fail-on "<text>"` can be repeated.
+- `--expect "<text>"` and `--fail-on "<text>"` can be repeated. Every expected text must appear in the combined output.
 - The link comes from the `SPOOKY_PING_URL` environment variable, so it stays out of process lists. `--ping <url>` also works.
-- By default only the exit code is sent to Spooky, never the output. With `--send-output`, a failed run also sends the last 20 lines of output, trimmed to 2,000 characters. Obvious secrets (tokens, keys, passwords, Bearer and Basic values, passwords in URLs) are replaced by `[redacted]` first, but that is a backup, not a guarantee: use `--send-output` only on jobs whose logs hold no secrets.
-- The link is never printed. If Spooky can't be reached, one warning line is printed and the exit code is unchanged.
+- By default Spooky sends the exit code without output. With `--send-output`, a failed run also sends a trimmed tail of redacted output. Redaction covers obvious secrets (tokens, keys, passwords, Bearer and Basic values, passwords in URLs), but it is a backup, not a guarantee. Use `--send-output` on jobs whose logs hold no secrets.
+- The link is never printed. If Spooky can't be reached, a warning is printed and the wrapper result is unchanged.
 - This ships with the next release tag. Until then, the `#v0.1.0` pin does not include `run`.
 
 ## MCP server

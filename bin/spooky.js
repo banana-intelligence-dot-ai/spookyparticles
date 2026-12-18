@@ -106,20 +106,20 @@ const NOTE_LINES = 20;
 const PING_TIMEOUT_MS = 10_000;
 const PING_RETRIES = 2;
 const WINDOW = 256 * 1024;
-const RUN_FORM = 'SPOOKY_PING_URL=<url> spooky run [--fail-on "<text>"]... [--send-output] -- <command> [args]';
+const RUN_FORM = 'SPOOKY_PING_URL=<url> spooky run [--expect "<text>"]... [--fail-on "<text>"]... [--send-output] -- <command> [args]';
 const RUN_USAGE = `Usage: ${RUN_FORM}
 
 The check-in link comes from the SPOOKY_PING_URL environment variable, so it stays out of
 process lists. --ping <url> also works.
 
-Runs the command with no shell, streams its output, then pings the check-in link once.
-Ok when the exit code is 0 and no --fail-on text appeared in the output. Fail otherwise.
-Exits with the command's own exit code.
+Runs the command with no shell, streams its output, then pings the check-in link.
+Ok when the exit code is 0, every --expect text appeared, and no --fail-on text appeared. Fail otherwise.
+A missing --expect after exit 0 makes the wrapper exit 1. Otherwise exits with the command's exit code.
 
-By default only the exit code is sent to Spooky, never the output. With --send-output, a failed
-run also sends the last ${NOTE_LINES} lines of output, trimmed to ${NOTE_CAP} characters. Obvious secrets
-(tokens, keys, passwords, Bearer and Basic values, passwords in URLs) are replaced by [redacted]
-first, but that is a backup, not a guarantee: use --send-output only on jobs whose logs hold no secrets.
+By default Spooky sends the exit code without output. With --send-output, a failed run also sends
+a trimmed tail of redacted output. Redaction covers obvious secrets (tokens, keys, passwords, Bearer
+and Basic values, passwords in URLs), but it is a backup, not a guarantee. Use --send-output on jobs
+whose logs hold no secrets.
 `;
 
 // Same rule as packages/checkin-action/checkin.sh: a plain https link. Plain http is allowed only
@@ -162,15 +162,16 @@ export function pingEnding(code, failed) {
 function parseRunArgs(args) {
   const split = args.indexOf("--");
   const own = split === -1 ? args : args.slice(0, split);
-  const opts = { failOn: [], sendOutput: false, ping: null, command: split === -1 ? [] : args.slice(split + 1), help: false };
+  const opts = { expect: [], failOn: [], sendOutput: false, ping: null, command: split === -1 ? [] : args.slice(split + 1), help: false };
   for (let i = 0; i < own.length; i++) {
     const arg = own[i];
     if (arg === "--help" || arg === "-h") opts.help = true;
     else if (arg === "--send-output") opts.sendOutput = true;
     else if (arg === "--no-output") opts.sendOutput = false; // the default; kept so older lines still run
-    else if ((arg === "--ping" || arg === "--fail-on") && i + 1 < own.length) {
+    else if ((arg === "--ping" || arg === "--expect" || arg === "--fail-on") && i + 1 < own.length) {
       const value = own[++i];
-      if (arg === "--ping") opts.ping = value; else if (value) opts.failOn.push(value);
+      if (arg === "--ping") opts.ping = value;
+      else if (value) opts[arg === "--expect" ? "expect" : "failOn"].push(value);
     } else return { error: true };
   }
   return opts;
@@ -184,14 +185,15 @@ function buildNote(code, text) {
   return `${head}\n${lines.length > room ? lines.slice(-room) : lines}`;
 }
 
-function runChild(command, stdout, stderr, failOn, env) {
+function runChild(command, stdout, stderr, failOn, expect, env) {
   const childEnv = { ...env };
   delete childEnv.SPOOKY_PING_URL;
   return new Promise((resolve) => {
     let window = "";
     let matched = false;
+    const unseen = new Set(expect);
     let settled = false;
-    const done = (value) => { if (!settled) { settled = true; resolve({ ...value, matched, text: window }); } };
+    const done = (value) => { if (!settled) { settled = true; resolve({ ...value, matched, missing: [...unseen], text: window }); } };
     const cannotStart = () => {
       stderr.write(`spooky run: could not start ${cleanCell(command[0])}\n`);
       done({ code: 127 });
@@ -205,9 +207,10 @@ function runChild(command, stdout, stderr, failOn, env) {
     const take = (target) => {
       const decoder = new StringDecoder("utf8");
       return (chunk) => {
-      target.write(chunk);
-      window = (window + decoder.write(chunk)).slice(-WINDOW);
-      if (!matched && failOn.some((text) => window.includes(text))) matched = true;
+        target.write(chunk);
+        window = (window + decoder.write(chunk)).slice(-WINDOW);
+        if (!matched && failOn.some((text) => window.includes(text))) matched = true;
+        for (const text of unseen) if (window.includes(text)) unseen.delete(text);
       };
     };
     child.stdout.on("data", take(stdout));
@@ -265,13 +268,15 @@ async function runWrapped(args, options) {
     stderr.write("spooky run: the check-in link is not a valid https link. Nothing was run.\n");
     return 1;
   }
-  const result = await runChild(opts.command, stdout, stderr, opts.failOn, env);
-  const failed = result.code !== 0 || result.matched;
+  const result = await runChild(opts.command, stdout, stderr, opts.failOn, opts.expect, env);
+  const missing = result.code === 0 ? result.missing : [];
+  for (const text of missing) stderr.write(`spooky: expected text not seen: ${JSON.stringify(text)}\n`);
+  const failed = result.code !== 0 || result.matched || missing.length > 0;
   const send = opts.sendOutput && failed;
   const note = buildNote(result.code, send ? redact(result.text) : "");
   const sent = await sendPing(opts.ping, result.code, failed, note, options.fetch ?? fetch);
   if (!sent) stderr.write("spooky run: could not record this run with Spooky.\n");
-  return result.code;
+  return missing.length ? 1 : result.code;
 }
 
 const CHECKIN_FORM = 'spooky checkin --name "<job>" --every <minutes> --vercel-env <NAME>';

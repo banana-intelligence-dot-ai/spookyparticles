@@ -37,6 +37,7 @@ function spooky(args) {
 }
 
 const node = (script) => ["--", process.execPath, "-e", script];
+const fixture = (name) => ["--", path.resolve("test", "fixtures", name)];
 
 test("exit 0 sends ok", async (t) => {
   const s = await pingServer();
@@ -77,6 +78,89 @@ test("exit 0 with --fail-on text in the output sends fail", async (t) => {
   assert.equal(s.hits.length, 1);
   assert.equal(s.hits[0].url, `/api/ping/${SECRET}/fail`);
   assert.match(s.hits[0].body, /Not signed in/);
+});
+
+test("repeated --expect text seen in combined output sends ok", async (t) => {
+  const s = await pingServer();
+  t.after(s.close);
+  const r = await spooky(["--ping", s.link, "--expect", "exported rows", "--expect", "backup pushed", ...node("console.log('exported rows'); console.error('backup pushed')")]);
+  assert.equal(r.code, 0);
+  assert.equal(s.hits.length, 1);
+  assert.equal(s.hits[0].url, `/api/ping/${SECRET}/0`);
+  assert.equal(s.hits[0].body, "exit code 0");
+});
+
+test("exit 0 with missing --expect text sends fail and exits 1", async (t) => {
+  const s = await pingServer();
+  t.after(s.close);
+  const expected = 'missing "quote"\nline';
+  const r = await spooky(["--ping", s.link, "--expect", expected, ...node("console.log('ordinary output')")]);
+  assert.equal(r.code, 1);
+  assert.equal(r.stderr, `spooky: expected text not seen: ${JSON.stringify(expected)}\n`);
+  assert.equal(s.hits.length, 1);
+  assert.equal(s.hits[0].url, `/api/ping/${SECRET}/fail`);
+  assert.equal(s.hits[0].body, "exit code 0");
+});
+
+test("--expect matches text split across stdout and stderr chunks", async (t) => {
+  const s = await pingServer();
+  t.after(s.close);
+  const script = "process.stdout.write('healthy '); setTimeout(() => process.stderr.write('marker\\n'), 50)";
+  const r = await spooky(["--ping", s.link, "--expect", "healthy marker", ...node(script)]);
+  assert.equal(r.code, 0);
+  assert.equal(s.hits.length, 1);
+  assert.equal(s.hits[0].url, `/api/ping/${SECRET}/0`);
+});
+
+test("--expect and --fail-on preserve fail-on behavior and missing-expect precedence", async (t) => {
+  const seen = await pingServer();
+  t.after(seen.close);
+  const failed = await spooky(["--ping", seen.link, "--expect", "started", "--fail-on", "wrong result", ...node("console.log('started: wrong result')")]);
+  assert.equal(failed.code, 0);
+  assert.equal(seen.hits[0].url, `/api/ping/${SECRET}/fail`);
+
+  const missing = await pingServer();
+  t.after(missing.close);
+  const missingResult = await spooky(["--ping", missing.link, "--expect", "finished", "--fail-on", "wrong result", ...node("console.log('wrong result')")]);
+  assert.equal(missingResult.code, 1);
+  assert.equal(missing.hits[0].url, `/api/ping/${SECRET}/fail`);
+});
+
+test("--send-output includes redacted child output for a missing expectation", async (t) => {
+  const s = await pingServer();
+  t.after(s.close);
+  const r = await spooky(["--ping", s.link, "--expect", "healthy marker", "--send-output", ...node("console.log('password=hunter2'); console.log('ordinary output')")]);
+  assert.equal(r.code, 1);
+  assert.equal(s.hits[0].url, `/api/ping/${SECRET}/fail`);
+  assert.equal(s.hits[0].body, "exit code 0\npassword=[redacted]\nordinary output");
+  assert.ok(!s.hits[0].body.includes("expected text not seen"));
+});
+
+test("a nonzero child exit ignores missing expectations", async (t) => {
+  const s = await pingServer();
+  t.after(s.close);
+  const r = await spooky(["--ping", s.link, "--expect", "healthy marker", ...node("process.exit(7)")]);
+  assert.equal(r.code, 7);
+  assert.equal(r.stderr, "");
+  assert.equal(s.hits[0].url, `/api/ping/${SECRET}/7`);
+});
+
+test("real-shaped replay fixtures record the expected endings", async (t) => {
+  const cases = [
+    { name: "goal-export-empty-db.sh", flag: "--expect", text: "export: rows present", code: 1, ending: "fail" },
+    { name: "artifactnews-backup-failed.sh", flag: "--expect", text: "Backup pushed to GitHub", code: 1, ending: "fail" },
+    { name: "goal-export-healthy.sh", flag: "--expect", text: "export: rows present", code: 0, ending: "0" },
+    { name: "artifactnews-backup-healthy.sh", flag: "--expect", text: "Backup pushed to GitHub", code: 0, ending: "0" },
+    { name: "artifactnews-backup-failed.sh", flag: "--fail-on", text: "Backup push to GitHub failed", code: 0, ending: "fail" },
+  ];
+  for (const replay of cases) {
+    const s = await pingServer();
+    t.after(s.close);
+    const r = await spooky(["--ping", s.link, replay.flag, replay.text, ...fixture(replay.name)]);
+    assert.equal(r.code, replay.code, `${replay.name} ${replay.flag}`);
+    assert.equal(s.hits.length, 1, `${replay.name} ${replay.flag}`);
+    assert.equal(s.hits[0].url, `/api/ping/${SECRET}/${replay.ending}`, `${replay.name} ${replay.flag}`);
+  }
 });
 
 test("the ping URL never appears in stdout or stderr, including on a ping error", async (t) => {
