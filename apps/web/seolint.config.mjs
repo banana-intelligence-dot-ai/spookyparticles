@@ -10,6 +10,7 @@ export default {
     "link.html",       // agent sign-in approve page, signed in only
     "how/?slug?.html", // the route template; the real how pages are checked
     "docs/?slug?.html", // the same for docs
+    "s/?slug?.html",   // the public status route template is filled at request time
   ],
   rules: {
     // These are served by route handlers, so they are not files in the build folder.

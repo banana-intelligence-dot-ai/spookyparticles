@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import { ChannelHint } from "./channels";
 import { CloudflareConnect } from "./cloudflare-connect";
+import { NetlifyConnect } from "./netlify-connect";
 import { PROMISES } from "./promises";
 import { providerStatus, SettingsView } from "./settings-view";
 
@@ -57,7 +58,7 @@ describe("Settings promises", () => {
       cloudflareEdit: "A token with any Edit permission is refused when Cloudflare shows it, and the code that holds this token sends GET requests only.",
       cloudflareRefuse: "A read-only token; Spooky refuses one that can edit.",
       cloudflareToken: "The token is encrypted at rest. To revoke, delete it at Cloudflare; revoking here wipes our copy.",
-      signIn: "Any of these signs you in to this same account.",
+      signIn: "Each signs you in to this account.",
       digest: "One email each morning. Off unless you turn it on.",
       download: "Tokens and secret values are never in it.",
       empty: "Access is read-only, and you can revoke it here.",
@@ -65,7 +66,7 @@ describe("Settings promises", () => {
       connected: "Read-only.",
       channels: "Stored encrypted, shown masked, removable here.",
       ntfy: "Anyone who knows this topic can read your alerts on ntfy.sh, so use a long random one and keep it private.",
-      google: "Connecting an inbox adds its Google account here on its own.",
+      google: "A connected inbox adds its Google account here.",
       feed: "Anonymous. Each row is only a time, the kind of break and how long the fix took, like Nov 14 · 10:09 · Deploy failed · 10 min. Never a project, repo, name or error. Turn it off any time.",
       marketing: "Occasional emails about new features. Off unless you turn it on. Unsubscribe any time.",
     });
@@ -86,6 +87,12 @@ describe("Settings promises", () => {
 });
 
 describe("Settings", () => {
+  it("links to Netlify's personal access token deletion controls", () => {
+    const html = renderToStaticMarkup(createElement(NetlifyConnect, { open: true, onConnected: () => {}, onClose: () => {} }));
+    expect(html).toContain('<a href="https://app.netlify.com/user/applications#personal-access-tokens"');
+    expect(html).toMatch(/<a [^>]+>Delete your personal access token in Netlify<\/a>/);
+  });
+
   it.each([true, false])("folds both token guides by default (integration %s)", (enabled) => {
     const html = settings("", enabled);
     expect(html).toContain(enabled ? "Add a read token" : "Add a Vercel token");

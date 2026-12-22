@@ -4,7 +4,7 @@
  */
 export type AnalyticsEvents = {
   consent_screen_shown: { provider: "gmail" | "github" | "vercel" };
-  consent_granted: { provider: "gmail" | "github" | "vercel" | "cloudflare"; connection_id: string; via?: "integration" };
+  consent_granted: { provider: "gmail" | "github" | "vercel" | "cloudflare" | "netlify"; connection_id: string; via?: "integration" };
   consent_abandoned: { provider: "gmail" | "github" | "vercel"; reason: string };
   /** Time from connect to the first result on screen. */
   first_result_shown: { connection_id: string; ms_since_connect: number };

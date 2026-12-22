@@ -1,6 +1,7 @@
 import type { Actor } from "@/lib/actor";
 import { createWindowLimiter } from "@/lib/ip-limit";
 import type { ToolRegistry } from "./protocol";
+import { buildMcpToolSurface } from "./consolidation";
 import { toolsFor } from "./tools";
 
 /**
@@ -27,7 +28,8 @@ export const allowKeyless = createWindowLimiter({ limits: KEYLESS_PER_IP });
  * schemas are ever read from it. The actor is a placeholder, and every run is a stub that throws.
  */
 const placeholder: Actor = { userId: "", via: "api_key", scopes: ["read", "write", "approve"], label: "keyless" };
-export const describeTools = (): ToolRegistry => Object.fromEntries(Object.entries(toolsFor(placeholder)).map(([name, tool]) => [name, {
+export const describeTools = (): ToolRegistry => Object.fromEntries(Object.entries(buildMcpToolSurface(toolsFor(placeholder)).listed).map(([name, tool]) => [name, {
   ...tool,
+  resolve: () => null,
   run: async () => { throw new Error("Tools cannot run without a key"); },
 }]));

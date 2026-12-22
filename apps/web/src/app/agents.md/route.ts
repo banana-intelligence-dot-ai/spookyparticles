@@ -74,6 +74,15 @@ Every API answer is live and needs the person's Spooky key, except these keyless
 | Send a sample alert email | MCP \`send_test_alert\` (it cannot be recalled) | \`screen\` |
 | Delete a job, or the account | the Jobs page, or Settings | \`screen\` |
 
+### README badge
+
+After the person turns on Public status for a job, paste this block into the repo README:
+
+\`\`\`markdown
+[![spooky is watching](https://spookyparticles.com/b/<badgeSlug>.svg)](https://spookyparticles.com/s/<pageSlug>)
+This repo is haunted by [Spooky](https://spookyparticles.com) 👻. If a job dies, the ghost knows.
+\`\`\`
+
 A check-in can send \`?value=123\` or POST JSON \`{"value":123}\`. Create or update a job with optional \`mode\` (\`total\` by default, or \`count\`), \`cap\`, \`resetText\`, \`dailyThreshold\`, and \`milestone\`. A cap warns at 80% and pages at 100%. The daily threshold alerts once per UTC day; a milestone alerts at each multiple. In \`total\` mode the latest value wins. In \`count\` mode values add up during the UTC day.
 
 \`curl "$SPOOKY_PING_URL?ok=12&failed=3"\` records pass and failure counts. It alerts when more than 10% fail over 24h, after at least 5 runs; change this with \`failRateThreshold\` and \`failRateMinAttempts\`. Set failRateWindow to "ping" when each ping sends a whole batch (say, once a day); the rate is then judged on that ping alone.

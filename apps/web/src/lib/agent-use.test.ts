@@ -6,7 +6,7 @@ const mocks = vi.hoisted(() => ({
     mocks.scheduled.push(callback);
   }),
   findApiKeyOwnerByHash: vi.fn(async (_hash: string) => null as { userId: string } | null),
-  recordUsage: vi.fn(async () => undefined),
+  recordUsage: vi.fn(async (..._args: unknown[]) => undefined),
   track: vi.fn(async (..._args: unknown[]) => undefined),
 }));
 
@@ -66,6 +66,50 @@ describe("agentClient", () => {
 });
 
 describe("recordAgentUse", () => {
+  it("adds only tool and optional action to existing agent_use props for eligible core and alias calls, once each, including validation failures", async () => {
+    mocks.findApiKeyOwnerByHash.mockResolvedValue({ userId: "our-user" });
+    const before = mocks.recordUsage.mock.calls.length;
+
+    recordAgentUse(request("ClaudeBot/1.0", { headers: { authorization: "Bearer sp_core" } }), "mcp", { tool: "projects", action: "status" });
+    await runScheduled();
+    expect(mocks.recordUsage.mock.calls.length).toBe(before + 1);
+    const coreRecord = mocks.recordUsage.mock.calls[before]?.[0] as { props: Record<string, unknown> };
+    expect(coreRecord).toEqual({
+      event: "agent_use",
+      userId: null,
+      props: { door: "mcp", agent: "claude", who: "ours", tool: "projects", action: "status" },
+    });
+    expect(Object.keys(coreRecord.props).sort()).toEqual(["action", "agent", "door", "tool", "who"]);
+
+    recordAgentUse(request("ClaudeBot/1.0", { headers: { authorization: "Bearer sp_alias" } }), "mcp", { tool: "project_status" });
+    await runScheduled();
+    expect(mocks.recordUsage.mock.calls.length).toBe(before + 2);
+    const aliasRecord = mocks.recordUsage.mock.calls[before + 1]?.[0] as { props: Record<string, unknown> };
+    expect(aliasRecord).toEqual({
+      event: "agent_use",
+      userId: null,
+      props: { door: "mcp", agent: "claude", who: "ours", tool: "project_status" },
+    });
+    expect(Object.keys(aliasRecord.props).sort()).toEqual(["agent", "door", "tool", "who"]);
+  });
+
+  it("shouldCountAgentUse exclusions record no MCP agent_use event; keyless calls never carry tool or action props", () => {
+    const excluded = [
+      request("ClaudeBot/1.0", { headers: { authorization: "Bearer sp_x", "x-spooky-monitor": "1" } }, "https://spookyparticles.com/api/mcp"),
+      request("ClaudeBot/1.0", { headers: { authorization: "Bearer sp_x" } }, "https://spookyparticles.com/api/mcp?notrack=1"),
+      request("Mozilla/5.0", { headers: { "sec-fetch-site": "same-origin" } }, "https://spookyparticles.com/api/mcp"),
+      request("ClaudeBot/1.0", undefined, "https://spookyparticles.com/api/mcp"),
+    ];
+    const before = mocks.scheduled.length;
+    for (const req of excluded) recordAgentUse(req, "mcp", { tool: "projects", action: "list" });
+    process.env.VERCEL_ENV = "preview";
+    recordAgentUse(request("ClaudeBot/1.0", { headers: { authorization: "Bearer sp_x" } }, "https://spookyparticles.com/api/mcp"), "mcp", { tool: "projects", action: "list" });
+
+    expect(mocks.scheduled.length).toBe(before);
+    expect(mocks.track).not.toHaveBeenCalled();
+    expect(mocks.recordUsage).not.toHaveBeenCalled();
+  });
+
   it("records our keyed use without sending it to Vercel Analytics", async () => {
     mocks.findApiKeyOwnerByHash.mockResolvedValue({ userId: "our-user" });
 

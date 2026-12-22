@@ -25,12 +25,14 @@ import { SignInWays, type Identity } from "./sign-in-ways";
 import { Stopped } from "./stopped";
 import { VercelConnect } from "./vercel-connect";
 import { CloudflareConnect } from "./cloudflare-connect";
+import { NETLIFY_DISCONNECT_COPY, NetlifyConnect } from "./netlify-connect";
 import { Channels, type Channel } from "./channels";
 import { PROMISES } from "./promises";
 import { AlertLevel } from "./alert-level";
 import { authClient } from "@/lib/auth-client";
 import {
   PROVIDER,
+  connectableProviders,
   connectError,
   fixFor,
   isRunning as running,
@@ -48,7 +50,7 @@ const GITHUB_NOTICE: Record<string, string> = {
     "Add the GitHub account that made the install. Signing in to it proves the install is yours; it then links on its own.",
 };
 
-export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { integrationEnabled: boolean; vercelSignInEnabled: boolean }) {
+export function SettingsView({ integrationEnabled, vercelSignInEnabled, netlifyAvailable = false }: { integrationEnabled: boolean; vercelSignInEnabled: boolean; netlifyAvailable?: boolean }) {
   const params = useSearchParams();
   const conns = useApi<{ connections: Connection[] }>("/api/v1/connections", {
     pollMs: (d) => (d?.connections.some((c) => running(c.sync)) ? 3000 : null),
@@ -64,6 +66,7 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
   // Setup on Today links here with ?vercel=open so the form is already open.
   const [vercelOpen, setVercelOpen] = useState(() => params.get("vercel") === "open");
   const [cloudflareOpen, setCloudflareOpen] = useState(false);
+  const [netlifyOpen, setNetlifyOpen] = useState(false);
   // The clock is read in an effect, once per refresh: never Date.now() during render.
   const [now, setNow] = useState<number | null>(null);
   useEffect(() => setNow(Date.now()), [conns.data]);
@@ -84,12 +87,13 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
 
   const revoke = async (id: string) => {
     setBusy(id);
-    const r = await apiPost<{ revoked: { providerRevoked?: boolean } }>(
+    const r = await apiPost<{ revoked: { provider?: Connection["provider"]; providerRevoked?: boolean } }>(
       `/api/v1/connections/${id}/revoke`,
     );
     setBusy(null);
     setConfirming(null);
     if (!r.ok) setNotice(r.error ?? "Revoke failed");
+    else if (r.data?.revoked.provider === "netlify") setNotice(NETLIFY_DISCONNECT_COPY);
     else if (r.data?.revoked.providerRevoked === false) {
       setNotice(
         "Revoked here. The provider did not confirm; remove access in its settings too.",
@@ -118,6 +122,9 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
   );
   const hasCloudflare = list.some(
     (c) => c.provider === "cloudflare" && c.status !== "revoked",
+  );
+  const hasNetlify = list.some(
+    (c) => c.provider === "netlify" && c.status !== "revoked",
   );
   const otherAccount =
     connected === "gmail" &&
@@ -168,9 +175,9 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
       {conns.data ? (
         <ConnectionsList
           list={list}
-          providers={[...MAIN, "gmail"]}
+          providers={connectableProviders({ netlifyAvailable }).filter((provider) => MAIN.includes(provider) || provider === "gmail")}
           integration={integrationEnabled}
-          unfolded={{ vercel: vercelOpen, cloudflare: cloudflareOpen }}
+          unfolded={{ vercel: vercelOpen, cloudflare: cloudflareOpen, netlify: netlifyOpen }}
           now={now ?? 0}
           busy={busy}
           confirming={confirming}
@@ -225,6 +232,16 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
                 {hasCloudflare ? "Add another token" : "Add Cloudflare token"}
               </button>
             ),
+            ...(netlifyAvailable ? { netlify: (
+              <button
+                type="button"
+                className={buttonStyles.secondary}
+                aria-expanded={netlifyOpen}
+                onClick={() => setNetlifyOpen((value) => !value)}
+              >
+                {hasNetlify ? "Add another token" : "Add Netlify token"}
+              </button>
+            ) } : {}),
             gmail: (
               <a href="/api/connect/gmail/start" className={buttonStyles.secondary}>
                 {hasInbox ? "Add another inbox" : "Add Gmail inbox"}
@@ -242,6 +259,9 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled }: { inte
             cloudflare: (
               <CloudflareConnect open={cloudflareOpen} onConnected={() => conns.reload()} onClose={() => setCloudflareOpen(false)} />
             ),
+            ...(netlifyAvailable ? { netlify: (
+              <NetlifyConnect open={netlifyOpen} onConnected={() => conns.reload()} onClose={() => setNetlifyOpen(false)} />
+            ) } : {}),
           }}
         />
       ) : null}
@@ -347,6 +367,7 @@ const LEAD: Partial<Record<Connection["provider"], string>> = {
   github: PROMISES.githubScope,
   cloudflare: PROMISES.cloudflareLead,
   gmail: PROMISES.gmailScope,
+  netlify: "Netlify tokens are full-access. Spooky sends only 3 GET requests.",
 };
 
 /** One visible read-only line per provider; the rest of what Spooky reads sits behind a native disclosure. */
@@ -360,6 +381,7 @@ function ProviderPromises({ provider, integration, unfolded }: { provider: Conne
     provider === "github" ? [PROMISES.empty]
     : provider === "vercel" ? [vercelFolded, PROMISES.vercelRole, PROMISES.vercelGet, PROMISES.vercelSchedule, PROMISES.vercelValues, PROMISES.vercelToken]
     : provider === "cloudflare" ? [PROMISES.cloudflareEdit, PROMISES.cloudflareRefuse, PROMISES.cloudflareToken]
+    : provider === "netlify" ? [NETLIFY_DISCONNECT_COPY]
     : [];
   const rest = more.filter((m): m is string => Boolean(m));
   return (
@@ -380,12 +402,13 @@ const ORDER: Connection["provider"][] = [
   "vercel",
   "supabase",
   "cloudflare",
+  "netlify",
   "gmail",
 ];
 /** The accounts Spooky watches projects through. Gmail is an optional extra, listed after Cloudflare. */
-export const MAIN: Connection["provider"][] = ["github", "vercel", "supabase", "cloudflare"];
+export const MAIN: Connection["provider"][] = ["github", "vercel", "supabase", "cloudflare", "netlify"];
 /** Providers that get a section even before anything is connected: the way in lives beside the rows. */
-const ALWAYS: Connection["provider"][] = ["github", "gmail", "vercel", "cloudflare"];
+const ALWAYS: Connection["provider"][] = ["github", "gmail", "vercel", "cloudflare", "netlify"];
 
 export function providerStatus(provider: Connection["provider"], rows: Connection[]) {
   const accounts = rows.filter((c) => c.status !== "revoked");

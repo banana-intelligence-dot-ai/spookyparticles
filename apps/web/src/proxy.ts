@@ -2,6 +2,30 @@ import { getSessionCookie } from "better-auth/cookies";
 import { NextResponse, type NextFetchEvent, type NextRequest } from "next/server";
 import { appReturnTo, linkReturnTo } from "@/lib/sign-in-notice";
 import { cleanRef } from "@/lib/analytics/ref";
+import { publicStatusPageExists } from "@/lib/public-job-status";
+
+const PUBLIC_STATUS_CACHE_TTL_MS = 60_000;
+const PUBLIC_STATUS_CACHE_MAX_ENTRIES = 500;
+const publicStatusCache = new Map<string, { expiresAt: number }>();
+
+async function cachedPublicStatusPageExists(slug: string) {
+  const now = Date.now();
+  const cached = publicStatusCache.get(slug);
+  if (cached && cached.expiresAt > now) return false;
+  if (cached) publicStatusCache.delete(slug);
+
+  const exists = await publicStatusPageExists(slug);
+  if (exists) {
+    publicStatusCache.delete(slug);
+    return true;
+  }
+  if (publicStatusCache.size >= PUBLIC_STATUS_CACHE_MAX_ENTRIES) {
+    const oldestSlug = publicStatusCache.keys().next().value;
+    if (oldestSlug !== undefined) publicStatusCache.delete(oldestSlug);
+  }
+  publicStatusCache.set(slug, { expiresAt: Date.now() + PUBLIC_STATUS_CACHE_TTL_MS });
+  return false;
+}
 
 /**
  * Optimistic gate for the app shell and the agent approve page: no session cookie, back to the
@@ -9,8 +33,24 @@ import { cleanRef } from "@/lib/analytics/ref";
  * Agent approval links come back to /link, code and all, after sign-in.
  * Real authorization happens in every /api/v1 route via requireActor().
  */
-export function proxy(request: NextRequest, event?: NextFetchEvent) {
-  if (!getSessionCookie(request)) {
+export async function proxy(request: NextRequest, event?: NextFetchEvent) {
+  const pathname = request.nextUrl.pathname;
+  const publicStatusMatch = /^\/s\/([^/]+)$/.exec(pathname);
+  if (publicStatusMatch) {
+    try {
+      const slug = decodeURIComponent(publicStatusMatch[1]);
+      if (!await cachedPublicStatusPageExists(slug)) {
+        const response = NextResponse.rewrite(new URL("/404", request.url), { status: 404 });
+        response.headers.set("X-Robots-Tag", "noindex");
+        return response;
+      }
+    } catch {
+      return NextResponse.next();
+    }
+  }
+
+  const usesSignInGate = pathname === "/app" || pathname.startsWith("/app/") || pathname === "/link";
+  if (usesSignInGate && !getSessionCookie(request)) {
     if (request.nextUrl.pathname === "/link" && request.nextUrl.searchParams.has("claim")) {
       return NextResponse.next();
     }
@@ -32,5 +72,5 @@ export function proxy(request: NextRequest, event?: NextFetchEvent) {
   return NextResponse.next();
 }
 
-// Only the app shell and /link. API routes and Workflow's /.well-known/workflow/ paths are never matched.
-export const config = { matcher: ["/app", "/app/:path*", "/link"] };
+// Only public status pages, the app shell, and /link. API routes and Workflow's /.well-known/workflow/ paths are never matched.
+export const config = { matcher: ["/app", "/app/:path*", "/link", "/s/:slug"] };

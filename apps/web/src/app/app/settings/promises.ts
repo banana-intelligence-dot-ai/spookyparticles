@@ -23,7 +23,7 @@ export const PROMISES = {
   cloudflareRefuse: "A read-only token; Spooky refuses one that can edit.",
   cloudflareToken: "The token is encrypted at rest. To revoke, delete it at Cloudflare; revoking here wipes our copy.",
   // Sign-in methods.
-  signIn: "Any of these signs you in to this same account.",
+  signIn: "Each signs you in to this account.",
   // Daily digest consent.
   digest: "One email each morning. Off unless you turn it on.",
   // Account export.
@@ -39,7 +39,7 @@ export const PROMISES = {
   // ntfy topics.
   ntfy: "Anyone who knows this topic can read your alerts on ntfy.sh, so use a long random one and keep it private.",
   // Google sign-in.
-  google: "Connecting an inbox adds its Google account here on its own.",
+  google: "A connected inbox adds its Google account here.",
   // Public fix feed.
   feed: "Anonymous. Each row is only a time, the kind of break and how long the fix took, like Nov 14 · 10:09 · Deploy failed · 10 min. Never a project, repo, name or error. Turn it off any time.",
   // Product email consent.

@@ -19,6 +19,7 @@ export const WRITE_ROUTE_TOOLS: Record<string, { tools: string[] } | { noTool: s
   "POST checkins/unclaimed": { noTool: "This keyless route is used before an agent has an account key" },
   "POST checkins/usage": { tools: ["report_run_usage"] },
   "PATCH checkins/[id]": { tools: ["retire_job", "restore_job", "update_job"] },
+  "POST checkins/[id]/public-status": { tools: ["set_job_public_status"] },
   "DELETE checkins/[id]": { tools: ["delete_job"] },
   "POST checks/[id]/dismiss": { tools: ["dismiss_check"] },
   "DELETE checks/[id]/dismiss": { tools: ["restore_check"] },

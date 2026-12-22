@@ -1,13 +1,28 @@
 /** Stateless JSON-RPC 2.0 handling, independent of HTTP and the app's data layer. */
 export type Tool = {
   description: string;
-  inputSchema: { type: "object"; properties: Record<string, unknown>; required?: string[]; additionalProperties: false };
-  annotations: { readOnlyHint: true } | { readOnlyHint: false; destructiveHint: boolean; idempotentHint: false; openWorldHint: false };
+  inputSchema: {
+    type: "object";
+    properties: Record<string, unknown>;
+    required?: string[];
+    additionalProperties?: false;
+    oneOf?: Array<{
+      type: "object";
+      properties: Record<string, unknown> & { action: { type: "string"; const: string } };
+      required: string[];
+      additionalProperties: false;
+    }>;
+  };
+  annotations: { readOnlyHint: true } | { readOnlyHint: false; destructiveHint: boolean; idempotentHint: boolean; openWorldHint: boolean };
   validate: (input: Record<string, unknown>) => string | null;
   run: (input: Record<string, unknown>) => Promise<object>;
+  resolve?: (input: Record<string, unknown>) => ResolvedTool | null;
 };
 
 export type ToolRegistry = Record<string, Tool>;
+export type McpToolSurface = { listed: ToolRegistry; callable: ToolRegistry };
+export type ResolvedToolCall = { tool: string; action?: string };
+type ResolvedTool = { definition: Tool; input: Record<string, unknown>; metadata: ResolvedToolCall };
 export class ToolError extends Error {}
 
 export type McpProfile = {
@@ -15,6 +30,7 @@ export type McpProfile = {
   instructions?: string;
   resultLabel?: Record<string, unknown>;
   errorMessageSuffix?: string;
+  onResolvedToolCall?: (call: ResolvedToolCall) => void;
 };
 
 type JsonRpcResponse = {
@@ -37,7 +53,10 @@ function result(id: JsonRpcResponse["id"], value: unknown): JsonRpcResponse {
   return { jsonrpc: "2.0", id, result: value };
 }
 
-async function handleOne(message: unknown, tools: ToolRegistry, profile?: McpProfile): Promise<JsonRpcResponse | null> {
+const isSurface = (tools: ToolRegistry | McpToolSurface): tools is McpToolSurface =>
+  own(tools, "listed") && own(tools, "callable") && record(tools.listed) && record(tools.callable);
+
+async function handleOne(message: unknown, tools: ToolRegistry | McpToolSurface, profile?: McpProfile): Promise<JsonRpcResponse | null> {
   if (!record(message)) return error(null, -32600, "Invalid Request", profile);
   const hasId = own(message, "id");
   const id = message.id;
@@ -64,9 +83,10 @@ async function handleOne(message: unknown, tools: ToolRegistry, profile?: McpPro
     case "ping":
       return result(responseId, profile?.resultLabel ?? {});
     case "tools/list":
+      const listed = isSurface(tools) ? tools.listed : tools;
       return result(responseId, {
         ...(profile?.resultLabel ?? {}),
-        tools: Object.entries(tools).map(([name, tool]) => ({
+        tools: Object.entries(listed).map(([name, tool]) => ({
           name, description: tool.description, inputSchema: tool.inputSchema, annotations: tool.annotations,
         })),
       });
@@ -74,13 +94,25 @@ async function handleOne(message: unknown, tools: ToolRegistry, profile?: McpPro
       if (!record(message.params) || typeof message.params.name !== "string" ||
           (message.params.arguments !== undefined && !record(message.params.arguments)))
         return error(responseId, -32602, "Invalid params", profile);
-      if (!own(tools, message.params.name)) return error(responseId, -32602, "Unknown tool", profile);
-      const tool = tools[message.params.name];
+      const callable = isSurface(tools) ? tools.callable : tools;
+      if (!own(callable, message.params.name)) return error(responseId, -32602, "Unknown tool", profile);
+      const requestedTool = callable[message.params.name];
       const args = (message.params.arguments ?? {}) as Record<string, unknown>;
-      const problem = tool.validate(args);
+      const resolved = requestedTool.resolve?.(args) ?? (requestedTool.resolve ? null : {
+        definition: requestedTool,
+        input: args,
+        metadata: { tool: message.params.name },
+      });
+      if (!resolved) return error(responseId, -32602, "Unknown tool", profile);
+      try {
+        profile?.onResolvedToolCall?.(resolved.metadata);
+      } catch {
+        // Counting must never change an MCP response.
+      }
+      const problem = resolved.definition.validate(resolved.input);
       if (problem) return error(responseId, -32602, problem, profile);
       try {
-        const value = await tool.run(args);
+        const value = await resolved.definition.run(resolved.input);
         return result(responseId, {
           content: [{ type: "text", text: JSON.stringify(value) }],
           structuredContent: value,
@@ -97,7 +129,7 @@ async function handleOne(message: unknown, tools: ToolRegistry, profile?: McpPro
   }
 }
 
-export async function handleMessage(message: unknown, tools: ToolRegistry, profile?: McpProfile): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
+export async function handleMessage(message: unknown, tools: ToolRegistry | McpToolSurface, profile?: McpProfile): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
   if (Array.isArray(message)) {
     if (!message.length) return error(null, -32600, "Invalid Request", profile);
     const responses = await Promise.all(message.map((item) => handleOne(item, tools, profile)));
@@ -106,7 +138,7 @@ export async function handleMessage(message: unknown, tools: ToolRegistry, profi
   return handleOne(message, tools, profile);
 }
 
-export async function handleJsonRpc(body: string, tools: ToolRegistry, profile?: McpProfile): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
+export async function handleJsonRpc(body: string, tools: ToolRegistry | McpToolSurface, profile?: McpProfile): Promise<JsonRpcResponse | JsonRpcResponse[] | null> {
   try {
     return await handleMessage(JSON.parse(body), tools, profile);
   } catch (err) {

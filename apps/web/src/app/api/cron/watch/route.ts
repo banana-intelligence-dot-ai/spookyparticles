@@ -30,16 +30,20 @@ import { runOnboardingCheck, type OnboardingResult } from "@/lib/onboarding-watc
 import { recordNorthStarDaily } from "@/lib/north-star";
 import { liveUnclaimedCount, unclaimedAlarm } from "@/lib/unclaimed-checkins";
 import { pingOwnCheckin, UNCLAIMED_CHECKIN_NAME } from "@/lib/own-checkins";
+import { connectionProviderAvailable } from "@/lib/connections";
+import type { ConnectionProvider } from "@/db/schema";
 
 export async function GET(req: Request) {
   await connection();
   const secret = process.env.CRON_SECRET;
   if (!secret) return json({ error: { code: "not_configured", message: "CRON_SECRET is not set" } }, { status: 503 });
   if (req.headers.get("authorization") !== `Bearer ${secret}`) return json({ error: { code: "unauthorized" } }, { status: 401 });
+  const providers: ConnectionProvider[] = ["vercel", "github", "cloudflare"];
+  if (await connectionProviderAvailable("netlify")) providers.push("netlify");
   const rows = await getDb()
     .select()
     .from(schema.connections)
-    .where(and(inArray(schema.connections.provider, ["vercel", "github", "cloudflare"]), eq(schema.connections.status, "active")));
+    .where(and(inArray(schema.connections.provider, providers), eq(schema.connections.status, "active")));
   // Vercel schedules first: a job whose history turned unreadable is set to wait before the
   // general sweep could alert on it. Then quiet jobs, then the host resync.
   let ok = true;

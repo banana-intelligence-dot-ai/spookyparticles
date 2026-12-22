@@ -111,6 +111,15 @@ printf 'Authorization: Bearer %s\n' "$SPOOKY_API_KEY" | curl -s -H @- "https://s
 
 Statuses are `new`, `never_checked_in`, `up`, `late`, `down`, `paused` and `retired`. Filter with `?status=down,late`. `?status=issues` means late, down and never checked in. `never_checked_in` does not send an alert.
 
+## README badge
+
+Turn on Public status for a job, then paste its block into your README:
+
+```markdown
+[![spooky is watching](https://spookyparticles.com/b/<badgeSlug>.svg)](https://spookyparticles.com/s/<pageSlug>)
+This repo is haunted by [Spooky](https://spookyparticles.com) 👻. If a job dies, the ghost knows.
+```
+
 ## Retire a job
 
 A retired job stops alerting. Its next check-in revives it.

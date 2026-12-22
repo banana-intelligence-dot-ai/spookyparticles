@@ -26,7 +26,7 @@ export const DOCS_PAGES: DocsPage[] = [
     title: "Check-ins",
     description: "Create a check-in for a scheduled job, ping it, and read its status with curl.",
     published: "2026-11-16",
-    checked: "2026-11-16",
+    checked: "2026-12-18",
   },
   {
     slug: "npm-package",

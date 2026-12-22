@@ -149,9 +149,21 @@ export function logFacts(a: Record<string, unknown>): { cause: string | null; lo
  * the same build. The host's own row wins: it carries the log, the commit and the inspector link.
  */
 export function dedupeDeployments(list: DeploymentView[]): DeploymentView[] {
-  const hostEnvs = new Set(list.filter((d) => d.creator === "vercel").map((d) => d.environment.toLowerCase()));
-  if (!hostEnvs.size) return list;
-  return list.filter((d) => d.creator === "vercel" || !(providerFromCreator(d.creator) === "Vercel" && hostEnvs.has(d.environment.toLowerCase())));
+  const directHosts = new Map<string, Set<string>>();
+  for (const d of list) {
+    if (d.creator !== "vercel" && d.creator !== "netlify") continue;
+    const provider = providerFromCreator(d.creator);
+    if (!provider) continue;
+    const envs = directHosts.get(provider) ?? new Set<string>();
+    envs.add(d.environment.toLowerCase());
+    directHosts.set(provider, envs);
+  }
+  if (!directHosts.size) return list;
+  return list.filter((d) => {
+    if (d.creator === "vercel" || d.creator === "netlify") return true;
+    const provider = providerFromCreator(d.creator);
+    return !provider || !directHosts.get(provider)?.has(d.environment.toLowerCase());
+  });
 }
 
 const DAY = 86_400_000;
@@ -244,7 +256,7 @@ export async function projectsFor(userId: string, nowMs = Date.now(), pre?: Prel
     const list = depsByRepo.get(e.fromNodeId) ?? [];
     const url = typeof a.url === "string" ? a.url : null;
     const creator = typeof a.creator === "string" ? a.creator : null;
-    const environment = String(a.environment ?? "unknown");
+    const environment = String(a.environment ?? a.context ?? "unknown");
     const at = d.lastActivityAt?.toISOString() ?? null;
     const key = breakKey(d.id, at);
     list.push({
@@ -497,7 +509,10 @@ export async function retiredFailureIds(userId: string, failedIds: string[], now
         .from(schema.nodes)
         .where(and(eq(schema.nodes.userId, userId), inArray(schema.nodes.id, [...new Set(theirs.map((t) => t.to))]), eq(schema.nodes.status, "success"), gte(schema.nodes.lastActivityAt, new Date(nowMs - FAILED_WINDOW_MS))))
     : [];
-  const prodOk = new Set(okRows.filter((r) => String((r.attributes as Record<string, unknown>).environment ?? "").toLowerCase() === "production").map((r) => r.id));
+  const prodOk = new Set(okRows.filter((r) => {
+    const attributes = r.attributes as Record<string, unknown>;
+    return String(attributes.environment ?? attributes.context ?? "").toLowerCase() === "production";
+  }).map((r) => r.id));
   const live = new Set(theirs.filter((t) => prodOk.has(t.to)).map((t) => t.from));
   return retiredFailures(failedIds, links, archived, live);
 }
@@ -522,7 +537,7 @@ export async function failedDeployments(userId: string, nowMs = Date.now()) {
     const a = d.attributes as Record<string, unknown>;
     const url = typeof a.url === "string" ? a.url : null;
     const creator = typeof a.creator === "string" ? a.creator : null;
-    const environment = String(a.environment ?? "");
+    const environment = String(a.environment ?? a.context ?? "");
     const at = d.lastActivityAt?.toISOString() ?? null;
     const key = breakKey(d.id, at);
     if (ignored.has(key)) return [];

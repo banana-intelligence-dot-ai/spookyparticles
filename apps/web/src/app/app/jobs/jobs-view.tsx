@@ -6,6 +6,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { CopyButton } from "@/components/copy-button";
+import { JobPublicStatus } from "./job-public-status";
 import { Empty, ErrorLine, List, PageHeader, SectionTitle, buttonStyles, surface } from "@/components/ui";
 import { apiPost, apiSend, useApi } from "@/components/use-api";
 import type { RunHistory } from "@/lib/run-history";
@@ -315,6 +316,7 @@ export function JobRow({ j, now, onChanged, onNotice }: { j: Job; now: number; o
             )}
           </div>
           {editing ? <EditSettings job={j} onClose={() => setEditing(false)} onChanged={onChanged} /> : null}
+          <JobPublicStatus jobId={j.id} jobName={j.name} />
         </div>
       ) : null}
     </li>

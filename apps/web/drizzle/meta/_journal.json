@@ -288,6 +288,20 @@
       "when": 1797412265785,
       "tag": "0040_fail_rate_window",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1797616726017,
+      "tag": "0041_powerful_blink",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1797835376372,
+      "tag": "0042_mute_ultimo",
+      "breakpoints": true
     }
   ]
 }

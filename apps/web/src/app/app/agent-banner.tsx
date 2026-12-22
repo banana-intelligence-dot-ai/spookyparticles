@@ -31,7 +31,7 @@ export function AgentBannerView({ demoted = false }: { demoted?: boolean }) {
           Connect your coding agent
         </p>
         <p className="mt-1 max-w-[60ch] text-[14px] leading-[1.55] text-pretty text-fg-2">
-          Claude Code, Codex or Cursor. Paste one line and it sets up GitHub and Vercel with you. After that, breaks go to it first, with the cause.
+          Claude Code, Codex, or Cursor. One pasted line sets up GitHub and Vercel. Breaks reach it first, with the cause.
         </p>
       </div>
       <Link href={AGENT_START} className={`${demoted ? buttonStyles.secondary : buttonStyles.primary} shrink-0 self-start sm:self-auto`}>

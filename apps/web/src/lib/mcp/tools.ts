@@ -31,6 +31,7 @@ import { endQuiet, quietNow, setQuiet } from "@/lib/quiet";
 import { alarmInput, alarmsFor, setAlarm } from "@/lib/alarms";
 import { openItemsFor } from "@/lib/open-items";
 import { publicFeedEnabled, setPublicFeed } from "@/lib/public-fixes";
+import { setJobPublicStatus } from "@/lib/public-job-status";
 import { agentFirstEnabled, setAgentFirst } from "@/lib/agent-first";
 import { readAlertSettings, settingsView, updateAlertSettings } from "@/lib/alerts/settings";
 import { marketingFor, setMarketing } from "@/lib/marketing";
@@ -647,7 +648,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
         return warnings.length ? { job, warnings } : { job };
       }),
     }),
-    retire_job: write({
+    retire_job: destructive({
       description: "Retire a scheduled job so Spooky stops watching it. Nothing is deleted; restore_job brings it back.",
       inputSchema: idSchema("job_id", "Job ID from list_jobs"),
       validate: idInput("job_id", "job"),
@@ -847,6 +848,21 @@ export function toolsFor(actor: Actor): ToolRegistry {
       validate: (input) => validate(input, [], ["on"]) ?? (typeof input.on !== "boolean" ? "on must be true or false" : null),
       run: async (input) => viaApi(async () => ({ on: await setPublicFeed(actor, input.on as boolean) })),
     }),
+    set_job_public_status: write({
+      description: "Turn a watched job's public status page and README badge on or off. Ask your person first. Turning it off hides both at once, and turning it back on keeps the same public links.",
+      inputSchema: { type: "object", additionalProperties: false, properties: {
+        job_id: { type: "string", minLength: 36, maxLength: 36, description: "Job ID from list_jobs" },
+        on: { type: "boolean", description: "true to show, false to hide" },
+      }, required: ["job_id", "on"] },
+      validate: (input) => validate(input, ["job_id"], ["job_id", "on"])
+        ?? (UUID.test(input.job_id as string) ? null : "job_id must be a job ID")
+        ?? (typeof input.on === "boolean" ? null : "on must be true or false"),
+      run: async (input) => viaApi(async () => {
+        const status = await setJobPublicStatus(actor, input.job_id as string, input.on as boolean);
+        if (!status) throw new ApiError(404, "not_found", "No such job");
+        return status;
+      }),
+    }),
     set_marketing_emails: write({
       description: "Say yes or no to occasional Spooky emails about new features for this account. Only send opt_in true when your person said yes in their own words. false turns them off at once. Audited.",
       inputSchema: { type: "object", additionalProperties: false, properties: { opt_in: { type: "boolean", description: "true to get product emails, false to stop them" } }, required: ["opt_in"] },
@@ -931,7 +947,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
       validate: idInput("channel_id", "channel"),
       run: async (input) => viaApi(() => testChannel(actor, input.channel_id as string)),
     }),
-    send_to_agent: write({
+    send_to_agent: destructive({
       description: "Start the project's GitHub fix job now (the spooky-fix workflow in its repo), instead of waiting for the pager. The job claims the break for 15 minutes. Refused when an agent already holds it. If the project has no GitHub responder, the message says how to add one. Audited.",
       inputSchema: { type: "object", additionalProperties: false, properties: {
         project: { type: "string", description: "GitHub owner/repo or Vercel project name" },

@@ -38,6 +38,7 @@ const m = vi.hoisted(() => ({
   setMuted: vi.fn(),
   setAlarm: vi.fn(),
   setPublicFeed: vi.fn(),
+  setJobPublicStatus: vi.fn(),
   marketingFor: vi.fn(),
   setMarketing: vi.fn(),
   claimUnclaimed: vi.fn(),
@@ -61,6 +62,7 @@ vi.mock("@/lib/ignores", async (orig) => ({ ...(await orig<typeof import("@/lib/
 vi.mock("@/lib/mutes", async (orig) => ({ ...(await orig<typeof import("@/lib/mutes")>()), mutesFor: m.mutesFor, setMuted: m.setMuted }));
 vi.mock("@/lib/alarms", async (orig) => ({ ...(await orig<typeof import("@/lib/alarms")>()), alarmsFor: m.alarmsFor, setAlarm: m.setAlarm }));
 vi.mock("@/lib/public-fixes", async (orig) => ({ ...(await orig<typeof import("@/lib/public-fixes")>()), publicFeedEnabled: m.publicFeedEnabled, setPublicFeed: m.setPublicFeed }));
+vi.mock("@/lib/public-job-status", () => ({ setJobPublicStatus: m.setJobPublicStatus }));
 vi.mock("@/lib/marketing", () => ({ marketingFor: m.marketingFor, setMarketing: m.setMarketing }));
 vi.mock("@/lib/unclaimed-checkins", () => ({ claimUnclaimed: m.claimUnclaimed }));
 vi.mock("@/lib/open-items", async (orig) => ({ ...(await orig<typeof import("@/lib/open-items")>()), openItemsFor: m.openItemsFor }));
@@ -116,6 +118,7 @@ const WRITES: [string, Record<string, unknown>][] = [
   ["mark_alarm", { project: "me/app", check: "Watch coverage", note: "30% floor" }],
   ["unmark_alarm", { project: "me/app", check: "Watch coverage" }],
   ["set_public_feed", { on: false }],
+  ["set_job_public_status", { job_id: ID, on: true }],
   ["set_marketing_emails", { opt_in: true }],
   ["add_alert_channel", { kind: "email", target: "owner@example.com" }],
   ["update_alert_channel", { channel_id: ID, project: null }],
@@ -404,6 +407,20 @@ it("public feed: read for the calling user, set through the audited store", asyn
   await call(["read", "write"], "set_public_feed", { on: false });
   expect(m.setPublicFeed).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", label: "api_key:k1" }), false);
   expect(await call(["read", "write"], "set_public_feed", { on: "yes" })).toMatchObject({ error: expect.anything() });
+});
+
+it("public job status uses the shared owner function and returns no private job fields", async () => {
+  m.setJobPublicStatus.mockResolvedValue({
+    on: true,
+    badgeUrl: "https://spookyparticles.com/b/opaque_badge_123456789.svg",
+    statusPageUrl: "https://spookyparticles.com/s/opaque_page_1234567890",
+    markdown: "public markdown",
+  });
+  const out = text(await call(["read", "write"], "set_job_public_status", { job_id: ID, on: true }));
+  expect(m.setJobPublicStatus).toHaveBeenCalledWith(expect.objectContaining({ userId: "user-1", label: "api_key:k1" }), ID, true);
+  expect(out).toContain("opaque_badge_123456789");
+  for (const secret of [SECRET_LINK, "user-1@example.com", "private-project", "private-owner", "private-note"]) expect(out).not.toContain(secret);
+  expect(await call(["read", "write"], "set_job_public_status", { job_id: ID, on: "yes" })).toMatchObject({ error: expect.anything() });
 });
 
 

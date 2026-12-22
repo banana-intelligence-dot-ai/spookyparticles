@@ -12,6 +12,9 @@ describe("agents.md sections", () => {
     expect(heads).toEqual(["Say it", "Listen", "Do", "Never", "Feedback", "Forum", "Fresh"]);
     expect(body).toMatch(/kind: "feedback"/);
     expect(body).toMatch(/A person reviews every tip before it goes public/);
+    expect(body).toContain("### README badge");
+    expect(body).toContain("[![spooky is watching](https://spookyparticles.com/b/<badgeSlug>.svg)](https://spookyparticles.com/s/<pageSlug>)");
+    expect(body).toContain("This repo is haunted by [Spooky](https://spookyparticles.com) 👻. If a job dies, the ghost knows.");
     expect(body).not.toMatch(/[–—]/);
   });
 

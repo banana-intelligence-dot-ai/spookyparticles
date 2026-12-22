@@ -133,6 +133,7 @@ const bodyOperations: Record<string, readonly string[]> = {
   "POST /api/v1/checkins/claim": ["code"],
   "POST /api/v1/checkins/unclaimed": ["name"],
   "PATCH /api/v1/checkins/{id}": [],
+  "POST /api/v1/checkins/{id}/public-status": ["on"],
   "POST /api/v1/checkins/usage": ["pingId", "source", "matchedBy", "model", "inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "sessionRef"],
   "POST /api/v1/checks/{id}/merge/decline": ["note"],
   "POST /api/v1/checks/{id}/report": ["outcome"],

@@ -10,7 +10,12 @@ const SECURITY_HEADERS = [
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=(), payment=(), usb=()" },
 ];
 
-const nextConfig: NextConfig = {
+export const PUBLIC_STATUS_PAGE_HEADER = {
+  source: "/s/:slug",
+  headers: [{ key: "Cache-Control", value: "public, max-age=60, s-maxage=60" }],
+};
+
+export const nextConfig: NextConfig = {
   cacheComponents: true,
   // Pages that read their Markdown from disk at request time on Vercel.
   outputFileTracingIncludes: {
@@ -63,6 +68,7 @@ const nextConfig: NextConfig = {
   async headers() {
     return [
       { source: "/:path*", headers: SECURITY_HEADERS },
+      PUBLIC_STATUS_PAGE_HEADER,
       // The show check script (public/show-check.mjs) is fetched and run with node; serve it as JavaScript everywhere.
       { source: "/show-check.mjs", headers: [{ key: "Content-Type", value: "text/javascript; charset=utf-8" }] },
       // A page with a Markdown twin says so. (Next sets its own Vary on pages; Vercel's router picks the twin before its cache.)

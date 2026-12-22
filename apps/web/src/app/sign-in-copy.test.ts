@@ -19,7 +19,7 @@ describe("sign-in copy", () => {
   it("Settings offers Vercel as another way in, never as the only one", () => {
     const html = renderToStaticMarkup(createElement(SignInWays, { identities: [{ provider: "github", accountId: "1", label: "octo", since: "2026-12-01T00:00:00Z" }], now: 0, vercelEnabled: true }));
     expect(html).toContain("Ways to sign in");
-    expect(html).toContain("Any of these signs you in to this same account.");
+    expect(html).toContain("Each signs you in to this account.");
     expect(html).toContain("Add Vercel");
     expect(html).not.toMatch(/only (way|sign-in)/i);
   });

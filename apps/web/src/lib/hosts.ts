@@ -69,7 +69,7 @@ export function byPublicName(x: string, y: string): number {
   return platform(x) - platform(y) || x.localeCompare(y);
 }
 
-const HOST_LABELS: Record<string, string> = { vercel: "Vercel", cloudflare: "Cloudflare" };
+const HOST_LABELS: Record<string, string> = { vercel: "Vercel", cloudflare: "Cloudflare", netlify: "Netlify" };
 
 /** A connected host's provider id ("vercel", "cloudflare") in the words people write it. Unknown ids pass through. */
 export function hostLabel(provider: string): string {

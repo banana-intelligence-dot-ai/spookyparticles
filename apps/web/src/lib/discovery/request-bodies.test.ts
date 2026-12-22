@@ -22,6 +22,7 @@ const cases: { method: "POST" | "PATCH" | "PUT" | "DELETE"; path: string; route:
   { method: "POST", path: "/api/v1/checkins/claim", route: () => import("@/app/api/v1/checkins/claim/route"), body: { code: "claim-code", preview: true } },
   { method: "POST", path: "/api/v1/checkins/unclaimed", route: () => import("@/app/api/v1/checkins/unclaimed/route"), body: { name: "Watch job", periodMinutes: 60 } },
   { method: "PATCH", path: "/api/v1/checkins/{id}", route: () => import("@/app/api/v1/checkins/[id]/route"), body: {} },
+  { method: "POST", path: "/api/v1/checkins/{id}/public-status", route: () => import("@/app/api/v1/checkins/[id]/public-status/route"), body: { on: true } },
   { method: "POST", path: "/api/v1/checks/{id}/merge/decline", route: () => import("@/app/api/v1/checks/[id]/merge/decline/route"), body: { note: "Rule did not hold" } },
   { method: "POST", path: "/api/v1/checks/{id}/report", route: () => import("@/app/api/v1/checks/[id]/report/route"), body: { outcome: "could_not_fix" } },
   { method: "POST", path: "/api/v1/device/token", route: () => import("@/app/api/v1/device/token/route"), body: { deviceCode: "x".repeat(40) } },

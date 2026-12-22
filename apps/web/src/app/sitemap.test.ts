@@ -16,5 +16,7 @@ describe("sitemap", () => {
     const out = sitemap();
     expect(out).toHaveLength(PUBLIC_PAGES.length);
     for (const e of out) expect(e.lastModified).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    expect(out.some((entry) => new URL(entry.url).pathname.startsWith("/s/"))).toBe(false);
+    expect(out.some((entry) => new URL(entry.url).pathname.startsWith("/b/"))).toBe(false);
   });
 });

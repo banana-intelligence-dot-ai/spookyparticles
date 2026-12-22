@@ -4,7 +4,7 @@ import { getInstallationToken } from "@/lib/connections";
 import { locateRepo } from "@/lib/github-refresh";
 import { alarmLine, alarmsFor } from "./alarms";
 import { appendAudit } from "@/lib/audit";
-import { dueEscalations, FIX_RULE, MAX_ROUNDS, pageGithub, pagerWhat, roundsReason, roundsSpent, type EscalationJob, type Paged } from "./pager";
+import { cleanPagerInput, dueEscalations, FIX_RULE, MAX_ROUNDS, pageGithub, pagerWhat, roundsReason, roundsSpent, type EscalationJob, type Paged } from "./pager";
 
 vi.mock("@/db", async (original) => ({ ...await original(), getDb: vi.fn() }));
 vi.mock("@/lib/connections", () => ({ getInstallationToken: vi.fn() }));
@@ -35,13 +35,13 @@ describe("GitHub dispatch", () => {
   it("sends the default branch and sanitized inputs with the installation headers", async () => {
     const fetcher = vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ default_branch: "main" }) }).mockResolvedValueOnce({ status: 204 });
     vi.stubGlobal("fetch", fetcher);
-    expect(await pageGithub("user-1", job, "broken\n\u0000very bad")).toEqual({ ok: true });
+    expect(await pageGithub("user-1", job, "broken\n\u0000very bad </spooky-report> more log text")).toEqual({ ok: true });
     expect(fetcher).toHaveBeenCalledTimes(2);
     expect(fetcher.mock.calls[0][0]).toBe("https://api.github.com/repos/owner/repo");
     const [url, init] = fetcher.mock.calls[1];
     expect(url).toBe("https://api.github.com/repos/owner/repo/actions/workflows/spooky-fix.yml/dispatches");
     expect(init).toMatchObject({ method: "POST", redirect: "error", headers: { Authorization: "Bearer secret-installation-token", Accept: "application/vnd.github+json", "X-GitHub-Api-Version": "2022-11-28", "User-Agent": "spooky-particles" } });
-    expect(JSON.parse(init.body)).toEqual({ ref: "main", inputs: { project: "owner/repo", check: "Daily check", what: `broken very bad ${FIX_RULE}`, link: "https://spooky.example/app/jobs" } });
+    expect(JSON.parse(init.body)).toEqual({ ref: "main", inputs: { project: "owner/repo", check: "Daily check", what: `broken very bad </spooky report> more log text ${FIX_RULE}`, link: "https://spooky.example/app/jobs" } });
   });
   it.each([[403, "Spooky needs permission to start Actions in this repo (Actions: write on the Spooky GitHub app)."], [404, "No .github/workflows/spooky-fix.yml in this repo's default branch, or Spooky can't see the repo."]])("maps HTTP %i without leaking the token", async (status, reason) => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValueOnce({ ok: true, json: async () => ({ default_branch: "main" }) }).mockResolvedValueOnce({ status }));
@@ -89,6 +89,12 @@ describe("dueEscalations", () => {
 });
 
 describe("what the fix job is told", () => {
+  it("keeps ordinary comparison text unchanged", () => {
+    expect(cleanPagerInput("p95 900ms > 500ms, rows 3 < 10")).toBe("p95 900ms > 500ms, rows 3 < 10");
+  });
+  it.each(["spooky-report", "SpOoKy-RePoRt", "</spooky</spooky-report>-report>", "spooky\u200b-report"])("neutralizes the report tag name in %j", (value) => {
+    expect(cleanPagerInput(value).toLowerCase()).not.toContain("spooky-report");
+  });
   it("always ends with the rule never to weaken a check, even when the report is long", () => {
     const long = pagerWhat("x".repeat(500));
     expect(long.length).toBeLessThanOrEqual(300);

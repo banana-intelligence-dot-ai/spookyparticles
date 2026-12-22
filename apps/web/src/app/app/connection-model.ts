@@ -26,7 +26,7 @@ export type Sync = {
 
 export type Connection = {
   id: string;
-  provider: "github" | "gmail" | "vercel" | "supabase" | "cloudflare";
+  provider: "github" | "gmail" | "vercel" | "supabase" | "cloudflare" | "netlify";
   display: string;
   status: "active" | "revoked" | "errored";
   statusReason: string | null;
@@ -42,7 +42,15 @@ export const PROVIDER: Record<Connection["provider"], string> = {
   vercel: "Vercel",
   supabase: "Supabase",
   cloudflare: "Cloudflare",
+  netlify: "Netlify",
 };
+
+const BASE_CONNECTABLE: Connection["provider"][] = ["github", "gmail", "vercel", "supabase", "cloudflare"];
+
+/** Providers a person may connect. Netlify is absent until its database enum migration is visible. */
+export function connectableProviders({ netlifyAvailable }: { netlifyAvailable: boolean }): Connection["provider"][] {
+  return netlifyAvailable ? [...BASE_CONNECTABLE, "netlify"] : [...BASE_CONNECTABLE];
+}
 
 /** `?error=` codes from the connect flows. */
 export const CONNECT_ERRORS: Record<string, string> = {
@@ -74,7 +82,7 @@ export function progressLine(c: Connection): string | null {
   if (s.paused) return `${formatInt(s.scanned)} repos so far. Paused at GitHub's rate limit; it picks up on its own.`;
   if (s.error) return `Stopped: ${s.error}`;
   if (c.provider === "github") return `${formatInt(s.scanned)} ${s.scanned === 1 ? "repo" : "repos"}`;
-  if (c.provider === "vercel") return isRunning(s) && !s.scanned ? "Reading projects" : `${formatInt(s.scanned)} ${s.scanned === 1 ? "project" : "projects"}`;
+  if (c.provider === "vercel" || c.provider === "cloudflare" || c.provider === "netlify") return isRunning(s) && !s.scanned ? "Reading projects" : `${formatInt(s.scanned)} ${s.scanned === 1 ? "project" : "projects"}`;
   // "billing mail" is what the search kept; it is not yet a finding.
   const kept = `${formatInt(s.candidates)} billing ${s.candidates === 1 ? "email" : "emails"}`;
   if (!isRunning(s)) return `${formatInt(s.scanned)} emails scanned, ${kept}`;

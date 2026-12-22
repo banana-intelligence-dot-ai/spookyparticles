@@ -17,6 +17,24 @@ import { refreshGoogleToken, revokeGoogleToken } from "./providers/google";
 import { GithubApiError, deleteInstallation, installationToken } from "./providers/github-app";
 import { syncEta } from "./sync-eta";
 
+/** Whether the deployed database accepts a provider enum value. New connectors stay hidden until their migration lands. */
+export async function connectionProviderAvailable(provider: ConnectionProvider): Promise<boolean> {
+  try {
+    const result = await getDb().execute(sql`
+      select e.enumlabel
+      from pg_catalog.pg_enum e
+      join pg_catalog.pg_type t on t.oid = e.enumtypid
+      join pg_catalog.pg_namespace n on n.oid = t.typnamespace
+      where n.nspname = 'public'
+        and t.typname = 'connection_provider'
+        and e.enumlabel = ${provider}
+    `);
+    return result.rows.some((row) => row.enumlabel === provider);
+  } catch {
+    return false;
+  }
+}
+
 /** The public shape. Never includes token columns. */
 export function publicConnection(c: Connection) {
   return {
@@ -283,7 +301,7 @@ type RunLike = { finishedAt: Date | null; error?: string | null };
  */
 export function pickShownRun<R extends RunLike>(provider: string, runs: R[]): { run: R | null; refreshing: boolean } {
   const newest = runs[0] ?? null;
-  if (!newest || newest.finishedAt || (provider !== "vercel" && provider !== "github" && provider !== "cloudflare")) return { run: newest, refreshing: false };
+  if (!newest || newest.finishedAt || (provider !== "vercel" && provider !== "github" && provider !== "cloudflare" && provider !== "netlify")) return { run: newest, refreshing: false };
   // Only a run that finished without an error counts as done: an older failed run must not hide a newer one in flight.
   const done = runs.find((r) => r.finishedAt && !r.error);
   return done ? { run: done, refreshing: true } : { run: newest, refreshing: false };

@@ -10,21 +10,22 @@ export const DEPLOY_SEEN = "deploy.seen";
 type Seen = { id: string; state: string | null; createdAt: string | null; sha: string | null };
 
 /** Pure: event rows for production deploys not already recorded. Only finished ones, with a commit. */
-export function deploySeenRows(userId: string, repo: string, deploys: Seen[], known: Set<string>) {
+export function deploySeenRows(userId: string, repo: string, deploys: Seen[], known: Set<string>, provider: "vercel" | "netlify" = "vercel") {
+  const finished = provider === "vercel" ? new Set(["READY", "ERROR"]) : new Set(["success", "failure"]);
   return deploys
-    .filter((d) => d.sha && d.createdAt && (d.state === "READY" || d.state === "ERROR") && !known.has(`vercel:${d.id}`))
-    .map((d) => ({ userId, name: DEPLOY_SEEN, properties: { key: `vercel:${d.id}`, repo: repo.toLowerCase(), sha: d.sha, at: d.createdAt, state: d.state === "READY" ? "success" : "failure", environment: "production" } }));
+    .filter((d) => d.sha && d.createdAt && finished.has(d.state ?? "") && !known.has(`${provider}:${d.id}`))
+    .map((d) => ({ userId, name: DEPLOY_SEEN, properties: { key: `${provider}:${d.id}`, repo: repo.toLowerCase(), sha: d.sha, at: d.createdAt, state: d.state === "READY" || d.state === "success" ? "success" : "failure", environment: "production" } }));
 }
 
 /** Called by the Vercel sync. Never fails the sync: a missed row only makes an answer less complete. */
-export async function recordProductionDeploys(userId: string, repo: string, deploys: Seen[]): Promise<void> {
+export async function recordProductionDeploys(userId: string, repo: string, deploys: Seen[], provider: "vercel" | "netlify" = "vercel"): Promise<void> {
   try {
-    const keys = deploys.map((d) => `vercel:${d.id}`);
+    const keys = deploys.map((d) => `${provider}:${d.id}`);
     if (!keys.length) return;
     const db = getDb();
     const existing = await db.select({ key: sql<string>`${schema.events.properties}->>'key'` }).from(schema.events)
       .where(and(eq(schema.events.userId, userId), eq(schema.events.name, DEPLOY_SEEN), inArray(sql<string>`${schema.events.properties}->>'key'`, keys)));
-    const rows = deploySeenRows(userId, repo, deploys, new Set(existing.map((e) => e.key)));
+    const rows = deploySeenRows(userId, repo, deploys, new Set(existing.map((e) => e.key)), provider);
     if (rows.length) await db.insert(schema.events).values(rows);
   } catch (err) {
     console.warn("[commit-outcome] could not record deploys", (err as Error).message);
@@ -78,7 +79,7 @@ export async function commitOutcomeFor(userId: string, repo: string, sha: string
   const deployments = [
     ...rows.map((row): Deployment => {
       const a = row.attributes;
-      return { environment: typeof a.environment === "string" ? a.environment : "", sha: typeof a.commit_sha === "string" ? a.commit_sha : typeof a.sha === "string" ? a.sha : null, state: row.status, at: row.at?.toISOString() ?? null };
+      return { environment: typeof a.environment === "string" ? a.environment : typeof a.context === "string" ? a.context : "", sha: typeof a.commit_sha === "string" ? a.commit_sha : typeof a.sha === "string" ? a.sha : null, state: row.status, at: row.at?.toISOString() ?? null };
     }),
     ...seen.map(({ properties: p }): Deployment => ({ environment: str(p.environment) ?? "", sha: str(p.sha), state: str(p.state), at: str(p.at) })),
   ];

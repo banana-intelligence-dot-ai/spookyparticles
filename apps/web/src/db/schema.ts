@@ -101,6 +101,15 @@ export const verification = pgTable("verification", {
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
+/** Opaque account slugs for anonymous public job status pages. Created only on the first opt-in. */
+export const publicStatusPages = pgTable("public_status_pages", {
+  userId: text("user_id")
+    .primaryKey()
+    .references(() => user.id, { onDelete: "cascade" }),
+  slug: text("slug").notNull().unique(),
+  createdAt: now("created_at"),
+});
+
 // ---------------------------------------------------------------------------
 // 2. Connections
 // ---------------------------------------------------------------------------
@@ -111,6 +120,7 @@ export const connectionProvider = pgEnum("connection_provider", [
   "vercel",
   "supabase",
   "cloudflare",
+  "netlify",
 ]);
 
 export const connectionStatus = pgEnum("connection_status", ["active", "revoked", "errored"]);
@@ -245,7 +255,7 @@ export const edgeKind = pgEnum("edge_kind", [
 ]);
 
 export type Provenance = {
-  source: "github" | "gmail" | "vercel" | "supabase" | "cloudflare" | "dns" | "manual";
+  source: "github" | "gmail" | "vercel" | "supabase" | "cloudflare" | "netlify" | "dns" | "manual";
   /** The API call or message that produced the fact, e.g. "GET /repos/{owner}/{repo}/deployments". */
   call?: string;
   messageId?: string;
@@ -693,6 +703,10 @@ export const checkinJobs = pgTable(
     lastEvidenceCheckedAt: timestamp("last_evidence_checked_at", { withTimezone: true }),
     evidenceState: text("evidence_state").$type<"ok" | "not_readable" | "unavailable">(),
     status: text("status").$type<"new" | "up" | "late" | "down" | "paused" | "retired">().notNull().default("new"),
+    /** Opt-in only. Null and false both mean no public badge or status-page row. */
+    publicStatusEnabled: boolean("public_status_enabled"),
+    /** Opaque badge id, allocated on first opt-in and kept when public status is turned off. */
+    publicStatusSlug: text("public_status_slug"),
     lastPingAt: timestamp("last_ping_at", { withTimezone: true }),
     lastPingKind: text("last_ping_kind"),
     lastNote: text("last_note"),
@@ -707,7 +721,7 @@ export const checkinJobs = pgTable(
     createdAt: now("created_at"),
     updatedAt: now("updated_at"),
   },
-  (t) => [uniqueIndex("checkin_jobs_token_uq").on(t.token), uniqueIndex("checkin_jobs_user_external_ref_uq").on(t.userId, t.externalRef), index("checkin_jobs_user_idx").on(t.userId), index("checkin_jobs_due_idx").on(t.status, t.nextDueAt),
+  (t) => [uniqueIndex("checkin_jobs_token_uq").on(t.token), uniqueIndex("checkin_jobs_user_external_ref_uq").on(t.userId, t.externalRef), uniqueIndex("checkin_jobs_public_status_slug_uq").on(t.publicStatusSlug), index("checkin_jobs_user_idx").on(t.userId), index("checkin_jobs_due_idx").on(t.status, t.nextDueAt),
     // One watched cron per person: a Vercel project and a path, never twice among jobs that are not retired.
     uniqueIndex("checkin_jobs_user_vercel_cron_uq").on(t.userId, t.vercelProjectId, t.path).where(sql`${t.vercelProjectId} IS NOT NULL AND ${t.status} <> 'retired'`)],
 );

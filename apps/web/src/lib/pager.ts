@@ -33,7 +33,7 @@ export type PageResult = { ok: boolean; reason?: string };
 
 /** Keep untrusted job text short and safe for workflow inputs. */
 export function cleanPagerInput(value: string): string {
-  return value.replace(/[\r\n\t]+/g, " ").replace(/[^\x20-\x7e\p{L}\p{N}]/gu, "").slice(0, 300);
+  return value.replace(/[\r\n\t]+/g, " ").replace(/[^\x20-\x7e\p{L}\p{N}]/gu, "").replace(/spooky-report/gi, "spooky report").slice(0, 300);
 }
 
 /** Every fix job hears this, so a broken check is fixed at its cause and never made to pass by weakening it. */

@@ -10,7 +10,8 @@ export { agentClient, shouldCountAgentUse, type AgentClient } from "@/lib/agent-
 
 export type AgentDoor = "mcp" | "api" | "demo" | "discovery" | "agents_md" | "llms_txt" | "setup_md" | "setup_full_md" | "md_twin";
 type AgentUseWho = "ours" | "outside" | "unknown";
-type AgentUseProps = { door: AgentDoor; agent: AgentClient; who: AgentUseWho };
+type McpToolMetadata = { tool: string; action?: string };
+type AgentUseProps = { door: AgentDoor; agent: AgentClient; who: AgentUseWho; tool?: string; action?: string };
 
 const vercelRequestContext = Symbol.for("@vercel/request-context");
 const analyticsOrigin = "https://spookyparticles.com";
@@ -34,14 +35,16 @@ function trackWithFixedContext(props: AgentUseProps): Promise<void> | undefined 
   }
 }
 
-export function recordAgentUse(req: Request, door: AgentDoor): void {
+export function recordAgentUse(req: Request, door: AgentDoor, metadata?: McpToolMetadata): void {
+  const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization")?.trim() ?? "")?.[1];
+  if (metadata && door === "mcp" && !bearer) return;
   if (!shouldCountAgentUse(req)) return;
-  const baseProps = { door, agent: agentClient(req.headers.get("user-agent")) };
+  const toolProps = metadata ? { tool: metadata.tool, ...(metadata.action === undefined ? {} : { action: metadata.action }) } : {};
+  const baseProps = { door, agent: agentClient(req.headers.get("user-agent")), ...toolProps };
 
   try {
     after(async () => {
       let who: AgentUseWho = "outside";
-      const bearer = /^Bearer\s+(\S+)$/i.exec(req.headers.get("authorization")?.trim() ?? "")?.[1];
       if (bearer) {
         try {
           const owner = await findApiKeyOwnerByHash(sha256Hex(bearer));

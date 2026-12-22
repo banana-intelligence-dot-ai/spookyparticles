@@ -293,6 +293,10 @@ export const PUBLIC_API_REGISTRY = {
     }, [], [], false)),
     delete: operation("Delete a watched job."),
   },
+  "/api/v1/checkins/{id}/public-status": {
+    get: operation("Read a watched job's public status setting."),
+    post: bodyOperation("Change a watched job's public status setting.", jsonBody({ on: boolean }, ["on"])),
+  },
   "/api/v1/checkins/history": { get: operation("Read watched job history.") },
   "/api/v1/checkins/usage": { post: bodyOperation("Attach local agent usage to a job run.", runUsageBody, 201) },
   "/api/v1/checkins/usage/missing": { get: operation("List job runs missing local usage.") },

@@ -2,14 +2,16 @@
 import { and, desc, eq, inArray, isNotNull, isNull, max } from "drizzle-orm";
 import { start } from "workflow/api";
 import { getDb, schema } from "@/db";
-import type { Connection } from "@/db/schema";
+import type { Connection, ConnectionProvider } from "@/db/schema";
 import { backfillGmail } from "@/workflows/backfill-gmail";
 import { githubInventory } from "@/workflows/github-inventory";
 import { vercelInventory } from "@/workflows/vercel-inventory";
 import { cloudflareInventory } from "@/workflows/cloudflare-inventory";
+import { netlifyInventory } from "@/workflows/netlify-inventory";
 import { appendAudit } from "./audit";
 import { SYNC_STALE_MS } from "./sync-stale";
 import { ApiError } from "@/lib/api-error";
+import { connectionProviderAvailable } from "./connections";
 import { VERCEL_FULL_SYNC_MS, currentVercelFingerprints, shouldSkipVercelSync, storedVercelScopes } from "./vercel-change-gate";
 
 /** A mail re-read starts this far before the last finished read began, so nothing slips between. */
@@ -29,7 +31,7 @@ export function mailDue(status: string, lastStart: Date | null, nowMs: number): 
 
 export async function startSync(c: Connection, actor: string) {
   if (c.status !== "active") throw new ApiError(409, "connection_inactive", "Connection is not active");
-  if (c.provider !== "gmail" && c.provider !== "github" && c.provider !== "vercel" && c.provider !== "cloudflare") {
+  if (c.provider !== "gmail" && c.provider !== "github" && c.provider !== "vercel" && c.provider !== "cloudflare" && c.provider !== "netlify") {
     throw new ApiError(400, "sync_unsupported", `Sync is not available for ${c.provider} yet`);
   }
   const db = getDb();
@@ -77,6 +79,8 @@ export async function startSync(c: Connection, actor: string) {
         ? await start(vercelInventory, [{ connectionId: c.id, syncRunId: run.id, billing: actor !== "system:watch" || new Date().getUTCMinutes() < 5 }])
         : c.provider === "cloudflare"
           ? await start(cloudflareInventory, [{ connectionId: c.id, syncRunId: run.id }])
+          : c.provider === "netlify"
+            ? await start(netlifyInventory, [{ connectionId: c.id, syncRunId: run.id }])
           : await start(githubInventory, [{ connectionId: c.id, syncRunId: run.id, resumeAfterRepoId }]);
   await db.update(schema.syncRuns).set({ workflowRunId: wf.runId }).where(eq(schema.syncRuns.id, run.id));
   await appendAudit({
@@ -104,7 +108,7 @@ const lastHostKick = new Map<string, number>();
 export async function resyncHostsQuietly(connections: Connection[]) {
   const now = Date.now();
   for (const c of connections) {
-    if ((c.provider !== "vercel" && c.provider !== "github" && c.provider !== "cloudflare") || c.status !== "active") continue;
+    if ((c.provider !== "vercel" && c.provider !== "github" && c.provider !== "cloudflare" && c.provider !== "netlify") || c.status !== "active") continue;
     const kickedAt = lastHostKick.get(c.id) ?? 0;
     const last = kickedAt || c.lastSyncedAt?.getTime() || 0;
     // A read just before the hour must not consume the hourly billing window.
@@ -143,10 +147,12 @@ export async function resyncHostsQuietly(connections: Connection[]) {
 
 /** The same, for everything a user has connected: called from reads that only know the user. */
 export async function resyncHostsQuietlyFor(userId: string) {
+  const providers: ConnectionProvider[] = ["vercel", "github", "cloudflare"];
+  if (await connectionProviderAvailable("netlify")) providers.push("netlify");
   const rows = await getDb()
     .select()
     .from(schema.connections)
-    .where(and(eq(schema.connections.userId, userId), inArray(schema.connections.provider, ["vercel", "github", "cloudflare"]), eq(schema.connections.status, "active")));
+    .where(and(eq(schema.connections.userId, userId), inArray(schema.connections.provider, providers), eq(schema.connections.status, "active")));
   await resyncHostsQuietly(rows);
 }
 
