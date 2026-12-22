@@ -26,7 +26,7 @@
     "@spooky/tier0": "*",
     "@vercel/analytics": "^2.0.1",
     "@vercel/functions": "^3.10.5",
-    "better-auth": "^1.7.15",
+    "better-auth": "^1.7.16",
     "drizzle-orm": "^0.45.4",
     "geist": "^1.9.0",
     "next": "16.4.6",
