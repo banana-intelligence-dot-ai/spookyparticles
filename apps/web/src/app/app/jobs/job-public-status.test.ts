@@ -15,11 +15,23 @@ it("shows an accessible switch and exact copyable Markdown only while on", () =>
   expect(on).toContain(markdown.replaceAll("&", "&amp;"));
   expect(on).toContain("whitespace-pre-wrap");
   expect(on).toContain("Copy README badge Markdown for Nightly");
+  expect(on).toContain("href=\"https://spookyparticles.com/s/page_slug_1234567890ABC\"");
+  expect(on).toContain("target=\"_blank\"");
+  expect(on).toContain("rel=\"noopener\"");
+  expect(on).toContain("aria-label=\"Open page: public status for Nightly\"");
+  expect(on).toContain("inline-flex h-11 items-center");
+  expect(on).toContain(">Open page</a>");
 
   const off = renderToStaticMarkup(createElement(JobPublicStatusView, {
     jobName: "Nightly", status: { on: false, badgeUrl: null, statusPageUrl: null, markdown: null }, busy: false, error: null, onFlip: vi.fn(),
   }));
   expect(off).toContain("aria-checked=\"false\"");
   expect(off).not.toContain("Copy README badge Markdown");
+  expect(off).not.toContain("Open page");
   expect(off).not.toContain("spookyparticles.com/b/");
+
+  const missingAddress = renderToStaticMarkup(createElement(JobPublicStatusView, {
+    jobName: "Nightly", status: { on: true, badgeUrl: "https://spookyparticles.com/b/badge_slug_1234567890AB.svg", statusPageUrl: null, markdown }, busy: false, error: null, onFlip: vi.fn(),
+  }));
+  expect(missingAddress).not.toContain("Open page");
 });

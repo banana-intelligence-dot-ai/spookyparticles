@@ -28,6 +28,17 @@ export function JobPublicStatusView({ jobName, status, busy, error, onFlip, labe
           <CopyButton value={status.markdown} label={`Copy README badge Markdown for ${jobName}`} />
         </div>
       ) : null}
+      {status.on && status.statusPageUrl ? (
+        <a
+          href={status.statusPageUrl}
+          target="_blank"
+          rel="noopener"
+          aria-label={`Open page: public status for ${jobName}`}
+          className="mt-1 inline-flex h-11 items-center text-[13px] text-fg-2 underline decoration-line-3 underline-offset-4 hover:text-fg hover:decoration-fg"
+        >
+          Open page
+        </a>
+      ) : null}
       {error ? <p className="mt-2 text-[12px] text-red">{error}</p> : null}
     </section>
   );
