@@ -202,6 +202,7 @@ describe("agent instructions", () => {
     const body = setupMarkdown();
 
     expect(body).toMatch(/link-check/);
-    expect(body).toMatch(/link_check/);
+    // The MCP server no longer lists link_check, so setup.md points to the REST route only.
+    expect(body).not.toMatch(/`link_check`/);
   });
 });

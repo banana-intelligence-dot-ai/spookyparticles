@@ -17,14 +17,14 @@ These come from GitHub's docs on the [schedule event](https://docs.github.com/en
 
 Add a check-in step at the end of the job that pings a Spooky check-in link. If no ping arrives within the grace period, Spooky alerts you and your coding agent.
 
-Use the free check-in Action. It reads the link from a repository secret named `SPOOKY_PING_URL`:
+Use the free check-in Action. Save this job's link as `SPOOKY_PING_NIGHTLY_BACKUP`. Use a different name for every job:
 
 ```yaml
 - name: Check in with Spooky
   if: success()
   uses: banana-intelligence-dot-ai/spookyparticles/packages/checkin-action@<full-commit-sha>
   with:
-    ping-url: ${{ secrets.SPOOKY_PING_URL }}
+    ping-url: ${{ secrets.SPOOKY_PING_NIGHTLY_BACKUP }}
 ```
 
 Pin the full commit sha listed in the [Action's README](https://github.com/banana-intelligence-dot-ai/spookyparticles/tree/main/packages/checkin-action). The Action is MIT licensed and has no dependencies. It passes the link to curl without putting it on a command line, and a failed ping is a warning, never a failed workflow. Add `status: fail` in a step with `if: failure()` to report a failed run.
@@ -36,10 +36,10 @@ Or use plain curl as the last step:
   if: success()
   run: curl -fsS --retry 3 --max-time 10 "$SPOOKY_PING_URL"
   env:
-    SPOOKY_PING_URL: ${{ secrets.SPOOKY_PING_URL }}
+    SPOOKY_PING_URL: ${{ secrets.SPOOKY_PING_NIGHTLY_BACKUP }}
 ```
 
-Never put the link in the workflow file. Treat it like a password: anyone who has it can say your job ran.
+Never put the link in the workflow file. Treat it like a password: anyone who has it can say your job ran. A secret already in use keeps its name.
 
 The step runs after the work succeeds. If an earlier step fails, or the schedule never fires, no ping arrives. When a job that has checked in goes quiet past its grace period, or reports a failure, Spooky marks it down. You hear by email or phone push, and your coding agent hears too. You hear again when it recovers. A new job that has never checked in is shown as waiting and sends no missed run alert. The [check-ins guide](/docs/check-ins?ref=h2) has every option.
 
@@ -51,6 +51,6 @@ Paste this into your coding agent:
 Fetch and follow https://spookyparticles.com/setup.md?ref=h2
 ```
 
-Your agent sets up Spooky, creates the check-in for the workflow, and can save its link as the `SPOOKY_PING_URL` repository secret. You approve its access on screen. Or [sign up](/?ref=h2) and add the job under Jobs.
+Your agent sets up Spooky, creates the check-in for the workflow, and can save its link under a job-specific repository secret such as `SPOOKY_PING_NIGHTLY_BACKUP`. You approve its access on screen. Or [sign up](/?ref=h2) and add the job under Jobs.
 
 Free with your own agent.

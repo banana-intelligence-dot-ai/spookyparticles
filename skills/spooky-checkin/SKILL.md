@@ -14,7 +14,7 @@ Spooky reads Vercel cron jobs and their run history on its own, with no code cha
 - No key and this computer is not signed in: use **No key yet** below. It needs no account and no key.
 - `SPOOKY_API_KEY`: a Spooky Particles key. Never ask for it in chat, print it or write it to a file. Listing jobs needs a read key. Creating a job needs a write key. If this computer has only read access, run `sh ~/.config/spooky/spooky.sh start --write`; the person approves write access on screen, and the key is saved on this computer. If `SPOOKY_API_KEY` was already set, unset it when the script says so to use the new saved key.
 - Every call goes to `spookyparticles.com` over HTTPS. There are no other hosts and nothing is installed except the optional `spooky-checkin` npm package.
-  - `GET https://spookyparticles.com/api/v1/checkins` (or the MCP tool `list_jobs`) reads the job list. It writes nothing.
+  - `GET https://spookyparticles.com/api/v1/checkins` (or the MCP tool `watches` with action `list`) reads the job list. It writes nothing.
   - `POST https://spookyparticles.com/api/v1/checkins` creates one check-in job. This writes to the person's Spooky account.
   - The job's ping link (`https://spookyparticles.com/api/ping/<token>`) is called by the person's job itself, on each run. A call to it records a run, and a failure ending can alert the owner. Never call it while testing, except the one test ping on a new unclaimed check-in (see **No key yet**).
 - Ask the person to confirm before each `POST`: the job name, the period and the project it will watch.
@@ -31,7 +31,7 @@ curl -s -X POST https://spookyparticles.com/api/v1/checkins/unclaimed \
 ```
 
 1. Ping it once and check that it counted. `curl -fsS "PING_URL" && curl -fsS "PING_URL/status"` shows `"pings": 1`. If it does not, stop and show your person the answer.
-2. Save the ping link as a repo secret yourself, for example `gh secret set`. Do not ask your person to paste it. Add the ping as the job's last step, by pull request.
+2. Follow the full safe-save block in the **Start** section of setup.md. Save the ping link under a name for this job, such as `SPOOKY_PING_NIGHTLY_BACKUP`, without printing it. Do not ask your person to paste it. A secret already in use keeps its name. Add the ping as the job's last step, by pull request.
 3. Give your person the claim link, and tell them the check-in is live. They open it, sign in on that page and click **Claim**. Until then no alert reaches anyone, and the link stops working 72 hours after you made it. Never put the claim link in a repo, a log or a secret.
 
 The full steps are in the **Start** section of https://spookyparticles.com/setup.md.
@@ -42,7 +42,7 @@ The full steps are in the **Start** section of https://spookyparticles.com/setup
    - `crons` in `vercel.json`.
    - `schedule:` triggers in `.github/workflows/*.yml`.
    - Any other cron config the repo has (a host's config file, a `crontab` line in the docs).
-2. If the person uses Spooky, call the MCP tool `list_jobs` (or `GET https://spookyparticles.com/api/v1/checkins` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line). Each job shows `status`, `lastCheckIn` and `nextDue`. Vercel cron jobs appear on their own once the team is connected.
+2. If the person uses Spooky, call the MCP tool `watches` with `{"action":"list"}` (or `GET https://spookyparticles.com/api/v1/checkins` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line). Each job shows `status`, `lastCheckIn` and `nextDue`. Vercel cron jobs appear on their own once the team is connected.
 3. A schedule off Vercel with no matching job in the list is not watched.
 
 ## Fix
@@ -58,15 +58,15 @@ For each schedule off Vercel that is not watched:
    ```
 
    The answer has `job.pingUrl` and a ready `curl` line.
-2. Treat the ping link like a password: anyone with it can say the job ran. Do not put it in code. Give it to the person and ask them to store it as a secret named `SPOOKY_PING_URL` where the job runs (for GitHub Actions: repo Settings, Secrets and variables, Actions). Do not print it in logs or in the pull request.
+2. Treat the ping link like a password: anyone with it can say the job ran. Do not put it in code. For GitHub Actions, have the person store it under a name for this job, such as `SPOOKY_PING_NIGHTLY_BACKUP`, in repo Settings, Secrets and variables, Actions. Use a different name for every job. A secret already in use keeps its name. Do not print it in logs or in the pull request.
 3. On a new branch, add one line as the last step of the job, so it runs only when the job succeeds:
 
    ```bash
    curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL"
    ```
 
-   In a GitHub Actions step, pass it in with `env: SPOOKY_PING_URL: ${{ secrets.SPOOKY_PING_URL }}`.
-4. Open one pull request per job. Say in the description that the person must add the secret before merging.
+   In a GitHub Actions step, pass it in with `env: SPOOKY_PING_URL: ${{ secrets.SPOOKY_PING_NIGHTLY_BACKUP }}`. The environment variable stays `SPOOKY_PING_URL`.
+4. Open one pull request per job. Say in the description that the person must add that job's named secret before merging.
 
 ## A Vercel cron route
 
@@ -86,7 +86,7 @@ Use the `spooky-checkin` package on npm, one file with no dependencies. Guide: h
 
 ## Prove it is done
 
-- `list_jobs` shows a job for every schedule found in step 1.
+- `watches` with action `list` shows a job for every schedule found in step 1.
 - After the next run, the job's `status` is `up` and `lastCheckIn` is recent.
 - Report the pull request links. Spooky decides when the job counts as watched.
 

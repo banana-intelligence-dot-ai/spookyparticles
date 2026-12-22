@@ -31,7 +31,7 @@ Our own CI hit this on Dec 10. We changed:
 
 A job blocked by billing never runs, so it never reports in. Add a check-in step at the end of the job. If no ping arrives within the grace period, Spooky alerts you and your coding agent.
 
-Save the check-in link as the repository secret `SPOOKY_PING_URL`.
+Save this job's check-in link as a repository secret such as `SPOOKY_PING_NIGHTLY_BACKUP`. Use a different name for every job. A secret already in use keeps its name.
 
 ## How do I get a check-in link?
 
@@ -41,6 +41,6 @@ Paste this into your coding agent:
 Fetch and follow https://spookyparticles.com/setup.md?ref=h2
 ```
 
-Your agent sets up Spooky, creates the check-in for the workflow, and can save its link as the `SPOOKY_PING_URL` repository secret. You approve its access on screen. Or [sign up](/?ref=h2) and add the job under Jobs.
+Your agent sets up Spooky, creates the check-in for the workflow, and can save its link under a job-specific repository secret such as `SPOOKY_PING_NIGHTLY_BACKUP`. You approve its access on screen. Or [sign up](/?ref=h2) and add the job under Jobs.
 
 Free with your own agent.

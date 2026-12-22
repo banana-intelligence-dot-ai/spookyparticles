@@ -39,7 +39,7 @@ describe.each(PAGES)("/$slug", ({ slug, faq }) => {
 
   it("never inlines a ping link", () => {
     expect(md).not.toMatch(/\/api\/ping\/[A-Za-z0-9]/);
-    expect(md).toContain("SPOOKY_PING_URL");
+    expect(md).toMatch(/SPOOKY_PING_(?:URL|NIGHTLY_BACKUP)/);
   });
 
   it("is in the sitemap", () => {

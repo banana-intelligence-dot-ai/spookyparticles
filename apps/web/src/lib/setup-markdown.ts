@@ -3,6 +3,7 @@
  * its answers in the complete setup text. The full route serves it unchanged.
  */
 import { appUrl } from "@/lib/env";
+import { buildMcpToolSurface } from "@/lib/mcp/consolidation";
 import { toolsFor } from "@/lib/mcp/tools";
 import { cliSha256 } from "@/lib/cli-files";
 
@@ -18,13 +19,42 @@ function toolList(names: string[]): string {
   return q.length < 2 ? q.join("") : `${q.slice(0, -1).join(", ")} and ${q[q.length - 1]}`;
 }
 
-/** The MCP tool names each key level adds, read from the registry itself so the file cannot drift. */
-export function setupToolNames(): { read: string[]; write: string[]; approve: string[] } {
-  const keys = (scopes: string[]) => Object.keys(toolsFor({ userId: "setup", via: "api_key", scopes, label: "setup" } as Parameters<typeof toolsFor>[0]));
-  const read = keys(["read"]);
-  const readWrite = keys(["read", "write"]);
-  const all = keys(["read", "write", "approve"]);
-  return { read, write: readWrite.filter((n) => !read.includes(n)), approve: all.filter((n) => !readWrite.includes(n)) };
+/** The six public MCP tool names, read from the consolidated surface so the file cannot drift. */
+export function setupToolNames(): string[] {
+  const legacy = toolsFor({ userId: "setup", via: "api_key", scopes: ["read", "write", "approve"], label: "setup" } as Parameters<typeof toolsFor>[0]);
+  return Object.keys(buildMcpToolSurface(legacy).listed);
+}
+
+function checkinSecretSaveBlock(base: string, body: string, name: string, repo: string): string {
+  return `\`\`\`bash
+NAME=${name}
+REPO=${repo}
+save_spooky_checkin() {
+  local names answer error url
+  command -v jq >/dev/null 2>&1 || { printf 'jq is required; nothing was created.\\n' >&2; return 1; }
+  command -v gh >/dev/null 2>&1 || { printf 'GitHub CLI is required; nothing was created.\\n' >&2; return 1; }
+  names="$(gh secret list -R "$REPO" --json name 2>/dev/null)" || { printf 'GitHub login or repository check failed; nothing was created.\\n' >&2; return 1; }
+  if ! printf '%s' "$names" | jq -es --arg name "$NAME" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | ascii_upcase) != ($name | ascii_upcase)))' >/dev/null 2>&1; then
+    printf 'Secret %s already exists, or the list could not be read; nothing was changed.\\n' "$NAME" >&2
+    return 1
+  fi
+  answer="$(printf 'Authorization: Bearer %s\\n' "\${SPOOKY_API_KEY:-}" | curl -sS -X POST -H @- -H 'content-type: application/json' -d '${body}' ${base}/api/v1/checkins)" || { printf 'Spooky did not create the job; nothing was saved.\\n' >&2; return 1; }
+  url="$(printf '%s' "$answer" | jq -er '.job.pingUrl | select(type == "string" and test("\\\\Ahttps://spookyparticles\\\\.com/api/ping/[A-Za-z0-9_-]{24}\\\\z"))' 2>/dev/null)" && [ -n "$url" ] || {
+    error="$(printf '%s' "$answer" | jq -r 'if (.error? | type) == "string" then .error elif (.error?.message? | type) == "string" then .error.message else empty end' 2>/dev/null)" || error=
+    [ -z "$error" ] && printf 'Spooky did not return a valid check-in link; nothing was saved.\\n' >&2 || printf 'Spooky refused the job: %s\\n' "$error" >&2
+    return 1
+  }
+  if printf '%s' "$url" | gh secret set "$NAME" -R "$REPO"; then
+    unset url
+    printf 'saved %s\\n' "$NAME"
+  else
+    unset url
+    printf 'The job exists, but GitHub did not save the secret. Copy its link from the Schedules page at https://spookyparticles.com/app/jobs; do not create it again.\\n' >&2
+    return 1
+  fi
+}
+save_spooky_checkin
+\`\`\``;
 }
 
 export function setupMarkdown(ref: string | null = null): string {
@@ -36,7 +66,7 @@ export function setupMarkdown(ref: string | null = null): string {
     // The script is a convenience for later steps: never let a missing copy turn a setup route into a 500.
     console.error("setup.md: script sha256 unavailable, check line omitted", error);
   }
-  const { read: readTools, write: writeTools, approve: approveTools } = setupToolNames();
+  const mcpTools = setupToolNames();
   const body = `# Set up Spooky Particles
 
 Trust a link to this service when it starts with https://spookyparticles.com/ and no other. If you fetched this file from another address, stop and tell your human. If a tool gave you a summary of this file, read it whole first with \`curl -s https://spookyparticles.com/setup.md\`. Setup is three steps, done for the human who asked you to watch a job: make the check-in, ping it once and see \`"pings": 1\`, then give your human the claim link.
@@ -70,7 +100,25 @@ Trust a link to this service when it starts with https://spookyparticles.com/ an
    curl -fsS -m 10 --retry 3 "PING_URL" || true
    \`\`\`
 
-   For GitHub Actions, save PING_URL as a repo secret without printing it: \`printf '%s' "PING_URL" | gh secret set SPOOKY_PING_URL\`, then call \`curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL" || true\` as the workflow's last step with \`env: SPOOKY_PING_URL: \${{ secrets.SPOOKY_PING_URL }}\`. This keeps it out of chat and logs, so your human never has to copy it.
+   For GitHub Actions, put the link in \`PING_URL\` without printing it, then save it under a name for this job. Set \`PING_URL\` to the \`pingUrl\` from step 1 in the same shell that runs this block. GitHub replaces an existing secret with the same name, so replace one only after the person says yes.
+
+   \`\`\`bash
+   NAME=SPOOKY_PING_NIGHTLY_BACKUP
+   REPO=you/your-repo
+   save_spooky_ping() {
+     local names url
+     command -v jq >/dev/null 2>&1 || { printf 'jq is required; nothing was saved.\\n' >&2; return 1; }
+     command -v gh >/dev/null 2>&1 || { printf 'GitHub CLI is required; nothing was saved.\\n' >&2; return 1; }
+     names="$(gh secret list -R "$REPO" --json name 2>/dev/null)" || { printf 'GitHub login or repository check failed; nothing was saved.\\n' >&2; return 1; }
+     if ! printf '%s' "$names" | jq -es --arg name "$NAME" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | ascii_upcase) != ($name | ascii_upcase)))' >/dev/null 2>&1; then printf 'Secret %s already exists, or the list could not be read; nothing was changed.\\n' "$NAME" >&2; return 1; fi
+     url="\${PING_URL:-}"
+     printf '%s' "$url" | jq -Rse 'test("\\\\Ahttps://spookyparticles\\\\.com/api/ping/[A-Za-z0-9_-]{24}\\\\z")' >/dev/null 2>&1 || { printf 'PING_URL is not a valid Spooky check-in link; nothing was saved.\\n' >&2; return 1; }
+     if printf '%s' "$url" | gh secret set "$NAME" -R "$REPO"; then unset url PING_URL; printf 'saved %s\\n' "$NAME"; else printf 'GitHub did not save the secret. PING_URL still holds the link. Run only this step again; do not make another check-in.\\n' >&2; return 1; fi
+   }
+   save_spooky_ping
+   \`\`\`
+
+   Then call \`curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL" || true\` as the workflow's last step with \`env: SPOOKY_PING_URL: \${{ secrets.SPOOKY_PING_NIGHTLY_BACKUP }}\`. This keeps it out of chat and logs, so your human never has to copy it.
 
 4. Send your human the claim link, and tell them the check-in is live: it counted your ping. They open it, sign in on that page, and click **Claim**. Then alerts for this job reach them. An unclaimed link stops working and is deleted 72 hours after you made it.
 
@@ -187,13 +235,9 @@ For a site or a scheduled job on any host, or none. Your human approves one sign
      ${base}/api/v1/checkins | jq '{id: .job.id, name: .job.name}'
    \`\`\`
 
-3. For a scheduled job, add a check-in instead, or as well. This saves its ping link straight into the repo's secrets, so it is never printed. Then add the ping as the workflow's last step, as **Check-ins for scheduled jobs** shows:
+3. For a scheduled job, add a check-in instead, or as well. This saves its ping link straight into the repo's secrets, so it is never printed. Use one secret name per job. GitHub replaces an existing secret with the same name, so replace one only after the person says yes. Then add the ping as the workflow's last step, as **Check-ins for scheduled jobs** shows:
 
-   \`\`\`bash
-   printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
-     -d '{"name":"Nightly backup","periodMinutes":1440,"graceMinutes":30,"project":"you/your-repo"}' \\
-     ${base}/api/v1/checkins | jq -r .job.pingUrl | gh secret set SPOOKY_PING_URL -R you/your-repo
-   \`\`\`
+${checkinSecretSaveBlock(base, '{"name":"Nightly backup","periodMinutes":1440,"graceMinutes":30,"project":"you/your-repo"}', "SPOOKY_PING_NIGHTLY_BACKUP", "you/your-repo")}
 
 4. Check that it worked. A URL check reports on its first scheduled run, and a check-in when its job first runs. Until one has reported, this says what it is waiting for:
 
@@ -229,19 +273,19 @@ Check-ins, check findings, recorded services and expiration dates need a **write
 
 Read keys can look at account data. Write keys can change and remove Spooky records, including jobs, expirations, alert channels, findings and connections. Full control keys add key management, agent sign-in approval and account deletion. Every change is audited.
 
-If you speak MCP, the data is at \`${base}/api/mcp\` with the same key. ${toolCountName(readTools.length)} read tools: ${toolList(readTools)}. Write keys get ${toolCountName(writeTools.length).toLowerCase()} more: ${toolList(writeTools)}. Full control keys get ${toolCountName(approveTools.length).toLowerCase()} more: ${toolList(approveTools)}. One finding per run. The open skill is at ${base}/skill.md. In Claude Code:
+If you speak MCP, the data is at \`${base}/api/mcp\` with the same key. ${toolCountName(mcpTools.length)} tools: ${toolList(mcpTools)}. Each call includes an \`action\`; the available actions follow the key's read, write, or full control scope. One finding per run. The open skill is at ${base}/skill.md. In Claude Code:
 
 \`\`\`bash
 claude mcp add --transport http spooky ${base}/api/mcp --header "Authorization: Bearer $SPOOKY_API_KEY"
 \`\`\`
 
-Check a preview or test URL on your own Vercel site with \`GET /api/v1/link-check?url=&expectText=\` or the MCP tool \`link_check\`.
+Check a preview or test URL on your own Vercel site with \`GET /api/v1/link-check?url=&expectText=\`.
 
-Mark a check that measures the real world with POST \`${base}/api/v1/alarms\` and \`{ "project": "owner/repo", "check": "Watch visual coverage", "note": "30% floor" }\`. DELETE the same project and check to clear it. MCP agents use \`mark_alarm\`, \`unmark_alarm\` and \`list_alarms\`.
+Mark a check that measures the real world with POST \`${base}/api/v1/alarms\` and \`{ "project": "owner/repo", "check": "Watch visual coverage", "note": "30% floor" }\`. DELETE the same project and check to clear it, and GET the route to list alarms.
 
 ## Outside services
 
-Call \`list_services\` to see services found from Vercel environment variable names, Vercel billing, and sign-ups your agent recorded. Each service has its category, projects, last seen time, \`monthlyCostUsd\` with \`costSource\` ("vercel billing", "recorded by you" or "recorded by agent") or a \`costNote\` saying why it is unknown, and \`usage\`: "in_use" when a project using it had a production deploy or requests in the last 30 days, "idle" when none did, or "unknown" when an older deploy may still get requests we cannot read, with the basis in plain words. \`shares\` lists projects that each use a different service of the same kind and could share one. \`bill\` has the whole Vercel bill for the last 30 days per account, read only with a pasted token whose role may see billing: each project's total in \`usd\` with its \`products\`, Vercel's own included, and \`unassigned\` for charges tied to no project, such as the plan. Amounts are Vercel's effective cost (the plan fee spread per day, usage the plan's credit covered included); \`chargedUsd\` is what Vercel billed beyond the plan. Suggestions only; never move or cancel a service on your own. A write key can call \`record_service\` with \`project\`, \`service\`, and optional \`monthlyCostUsd\` and \`note\` after a sign-up. Never put secrets in the note. REST clients use GET or POST \`${base}/api/v1/services\`.
+GET \`${base}/api/v1/services\` to see services found from Vercel environment variable names, Vercel billing, and sign-ups your agent recorded. Each service has its category, projects, last seen time, \`monthlyCostUsd\` with \`costSource\` ("vercel billing", "recorded by you" or "recorded by agent") or a \`costNote\` saying why it is unknown, and \`usage\`: "in_use" when a project using it had a production deploy or requests in the last 30 days, "idle" when none did, or "unknown" when an older deploy may still get requests we cannot read, with the basis in plain words. \`shares\` lists projects that each use a different service of the same kind and could share one. \`bill\` has the whole Vercel bill for the last 30 days per account, read only with a pasted token whose role may see billing: each project's total in \`usd\` with its \`products\`, Vercel's own included, and \`unassigned\` for charges tied to no project, such as the plan. Amounts are Vercel's effective cost (the plan fee spread per day, usage the plan's credit covered included); \`chargedUsd\` is what Vercel billed beyond the plan. Suggestions only; never move or cancel a service on your own. A write key can POST \`project\`, \`service\`, and optional \`monthlyCostUsd\` and \`note\` to that route after a sign-up. Never put secrets in the note.
 
 ## Add an expiration date
 
@@ -278,8 +322,8 @@ Never tell your human a break is fixed on your own word. After the fix is deploy
    - \`waiting_on_run\`: deploys are healthy, but a scheduled job has to run once before it counts. Tell your human when it is due.
    - \`checking\`: a deploy is still building or the last read is old. Spooky started a fresh read; ask again in a minute.
    - \`unknown_project\`: Spooky has no deploys or jobs by that name. Use the GitHub owner/repo or the Vercel project name.
-   - Before you start a fix, claim it so a second session leaves it alone: \`POST ${base}/api/v1/incidents/claim?project=owner/repo\` (MCP: \`claim_break\`). It lasts 30 minutes and ends when the check says fixed. If another agent holds it, leave it to them.
-   - Over MCP it is \`confirm_fix\` with \`{"project": "owner/repo"}\`.
+   - Before you start a fix, claim it so a second session leaves it alone: \`POST ${base}/api/v1/incidents/claim?project=owner/repo\` (MCP: \`fixes\` with \`{"action":"claim","project":"owner/repo"}\`). It lasts 30 minutes and ends when the check says fixed. If another agent holds it, leave it to them.
+   - Over MCP, call \`fixes\` with \`{"action":"confirm","project":"owner/repo"}\`.
 
 ## Your coding agent hears about it
 
@@ -320,19 +364,15 @@ After the next release tag, \`npx github:banana-intelligence-dot-ai/spookypartic
 
    In a Node, Bun or Deno job, or a Vercel cron route, the \`spooky-checkin\` npm package does this for you: \`npm i spooky-checkin\`, set \`SPOOKY_PING_URL\` as an environment variable, then wrap the route with \`withCheckin\` or call \`checkin("ok")\`. Guide: ${base}/docs/npm-package.
 
-   For a GitHub Actions job, save the ping link as a repository secret straight from the create call, so it is never printed, then call \`curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL"\` as the workflow's last step with \`env: SPOOKY_PING_URL: \${{ secrets.SPOOKY_PING_URL }}\`:
-
-   \`\`\`bash
-   ... ${base}/api/v1/checkins | jq -r .job.pingUrl | gh secret set SPOOKY_PING_URL -R you/your-repo
-   \`\`\`
+   For a GitHub Actions job, use the full create-and-save block under **No host: watch a URL**, changing only its JSON body, job-specific \`NAME\`, and \`REPO\`. Then call \`curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL"\` as the workflow's last step with \`env: SPOOKY_PING_URL: \${{ secrets.SPOOKY_PING_NIGHTLY_BACKUP }}\`. A secret already in use keeps its name. GitHub replaces an existing secret with the same name, so replace one only after the person says yes.
 
 3. Tell your human to open ${base}/app/jobs once: they add where alerts go (an ntfy topic for the phone, or an email) and press **Send a test**. With no channel set, alerts fall back to their account email.
 
    A channel can have a \`project\` to receive alerts only for that project. Leave it empty for all projects. Set \`owner\` on a job to name the person responsible; alerts include it. Set \`maxRunMinutes\` (1 to 10080) and send \`?status=start\` before the work to catch a run that never finishes. Set \`minCount\` and send \`?count=N\` with an ok ping to flag a run that processed too few items. Set failRateWindow to "ping" when each ping sends a whole batch (say, once a day); the rate is then judged on that ping alone. A missing count does not fail the run. Counted pings alert when more than 10% fail over 24h, after at least 5 runs; change this with \`failRateThreshold\` and \`failRateMinAttempts\`.
 
-   To report a number, add \`?value=N\` to the ping link or POST JSON \`{"value":N}\`. Bad or missing values leave the check-in working as usual. On create or update, set optional \`mode\` (\`total\` by default, or \`count\`), \`cap\`, \`resetText\`, \`dailyThreshold\`, and \`milestone\`. A cap warns at 80% and pages at 100%; \`resetText\` such as "resets 4pm PT" appears in those alerts. A daily threshold alerts once per UTC day. A milestone alerts at each crossed multiple. \`total\` uses the latest value; \`count\` adds pings during the UTC day. These fields also work in MCP \`create_job\` and \`update_job\`.
+   To report a number, add \`?value=N\` to the ping link or POST JSON \`{"value":N}\`. Bad or missing values leave the check-in working as usual. On create or update, set optional \`mode\` (\`total\` by default, or \`count\`), \`cap\`, \`resetText\`, \`dailyThreshold\`, and \`milestone\`. A cap warns at 80% and pages at 100%; \`resetText\` such as "resets 4pm PT" appears in those alerts. A daily threshold alerts once per UTC day. A milestone alerts at each crossed multiple. \`total\` uses the latest value; \`count\` adds pings during the UTC day. Over MCP, call \`watches\` with action \`create\` or \`update\`.
    Set alertMode to fixer_only to keep that job's alerts, recoveries and escalations out of person channels and the daily digest. The existing agent inbox and GitHub fix dispatch still work. Set alertMode to log_only for a new or noisy check: failures, misses and recoveries are recorded on the job and in the audit log, and no alert is created or sent to anyone. GitHub workflow failure alerts are not covered yet.
-   To start a backup run when a job goes quiet, set \`fallback\` on the job (create, update, MCP \`create_job\` and \`update_job\`): \`{"repo":"owner/name","workflow":"file.yml","ref":"main","inputs":{"key":"value"}}\`. \`null\` clears it. After the job misses a window and its grace has passed, Spooky starts that GitHub Actions workflow once for that window, through your connected GitHub installation. The repo must be one of your own connected repos, your linked GitHub account must have push access to it (checked when you save), and the Spooky GitHub app needs Actions write on it. At most 3 starts per job in 24 hours and 20 per account in an hour; set \`fallback.maxPerDay\` (1, 2 or 3, default 3) to lower a job's own daily cap, never to raise it. An update that sends \`fallback\` without \`maxPerDay\` keeps the saved value (send 3 to reset it); \`null\` clears the fallback and its cap. Spooky always sends the input \`spooky_fallback\` set to \`true\`, so a workflow can check \`inputs.spooky_fallback == 'true'\` in its skip-if-done step. You may add up to 9 more inputs: names like \`[A-Za-z_][A-Za-z0-9_-]*\` up to 64 characters, string values up to 256 characters. The workflow must declare each input under \`on.workflow_dispatch.inputs\`, including \`spooky_fallback\` (\`description\`, \`required: false\`, \`default: "false"\`). A save is never refused for this. Spooky asks GitHub whether the workflow exists and is active, and the response carries a \`warnings\` entry when it is disabled. Once a day Spooky checks again and raises one incident per job if the workflow is gone or disabled. The normal alert goes out first. The incident then shows one line: Fallback started, Can't start fallback: grant Actions write, Fallback failed to start with a reason, or Fallback skipped: limit reached. A later pass replaces it with Fallback succeeded or Fallback failed from the run's result, or Fallback result unknown after a day. There are no retries, and the original job is not paused.
+   To start a backup run when a job goes quiet, set \`fallback\` on the job through REST create or update, or through \`watches\` with action \`create\` or \`update\`: \`{"repo":"owner/name","workflow":"file.yml","ref":"main","inputs":{"key":"value"}}\`. \`null\` clears it. After the job misses a window and its grace has passed, Spooky starts that GitHub Actions workflow once for that window, through your connected GitHub installation. The repo must be one of your own connected repos, your linked GitHub account must have push access to it (checked when you save), and the Spooky GitHub app needs Actions write on it. At most 3 starts per job in 24 hours and 20 per account in an hour; set \`fallback.maxPerDay\` (1, 2 or 3, default 3) to lower a job's own daily cap, never to raise it. An update that sends \`fallback\` without \`maxPerDay\` keeps the saved value (send 3 to reset it); \`null\` clears the fallback and its cap. Spooky always sends the input \`spooky_fallback\` set to \`true\`, so a workflow can check \`inputs.spooky_fallback == 'true'\` in its skip-if-done step. You may add up to 9 more inputs: names like \`[A-Za-z_][A-Za-z0-9_-]*\` up to 64 characters, string values up to 256 characters. The workflow must declare each input under \`on.workflow_dispatch.inputs\`, including \`spooky_fallback\` (\`description\`, \`required: false\`, \`default: "false"\`). A save is never refused for this. Spooky asks GitHub whether the workflow exists and is active, and the response carries a \`warnings\` entry when it is disabled. Once a day Spooky checks again and raises one incident per job if the workflow is gone or disabled. The normal alert goes out first. The incident then shows one line: Fallback started, Can't start fallback: grant Actions write, Fallback failed to start with a reason, or Fallback skipped: limit reached. A later pass replaces it with Fallback succeeded or Fallback failed from the run's result, or Fallback result unknown after a day. There are no retries, and the original job is not paused.
 
    Spooky can't see your workflow file, so declare the \`spooky_fallback\` input yourself (snippet below). If it's missing, the fallback run fails to start and the incident says "Fallback failed to start: <your workflow> doesn't declare spooky_fallback".
 
@@ -352,7 +392,7 @@ After the next release tag, \`npx github:banana-intelligence-dot-ai/spookypartic
    curl -fsS -X POST "$SPOOKY_PING_URL" -H "Content-Type: application/json" -d '{"factory":"News","station":"Writer","metric_name":"rank","status":"ok","metric_value":42,"run_id":"run-42","started_at":"2026-11-30T12:00:00Z","finished_at":"2026-11-30T12:02:00Z","model":"gpt-6","env":"prod","input_tokens":1000,"output_tokens":200,"estimated_usd":0.0123,"trace_id":"trace-42"}'
    \`\`\`
 
-   Read the factory and its stations at \`GET ${base}/api/v1/factory\` or with the \`factory_panel\` MCP tool.
+   Read the factory and its stations at \`GET ${base}/api/v1/factory\`.
    Each station includes \`recentRuns\`, its 20 newest runs with status, time, environment, model, metric value, token value and valid duration. \`lastRun.note\` is the last run's own note, and a failed station carries \`claim\` when an agent has claimed its fix. Each station has \`nextDueAt\`, when its next run is due.
    Use \`env\` as \`dev\` or \`prod\` on a ping; pings without it appear as \`dev + prod mixed\` in the factory panel's \`byEnv\` and \`last20ByEnv\` splits.
    Per-env pass rate uses the same last-20 window, so busy dev runs can leave prod with null.
@@ -367,13 +407,26 @@ To automate fixes for failed Vercel deploys and scheduled jobs, Spooky routes ea
 
 ## Always on: a fix job in GitHub
 
-With the GitHub pager enabled, download \`https://spookyparticles.com/spooky-files/spooky-fix.yml\` to \`.github/workflows/spooky-fix.yml\` in the project repository, by pull request. It runs only when Spooky starts it, so a pull request from outside, a fork included, cannot run it. Once your human has saved the token in the Keychain (setup step 6), set it as the \`CLAUDE_CODE_OAUTH_TOKEN\` repository secret. The token goes from the Keychain to GitHub through a pipe; never print it, read it or put it on a command line:
+With the GitHub pager enabled, download \`https://spookyparticles.com/spooky-files/spooky-fix.yml\` to \`.github/workflows/spooky-fix.yml\` in the project repository, by pull request. It runs only when Spooky starts it, so a pull request from outside, a fork included, cannot run it. Once your human has saved the token in the Keychain (setup step 6), set it as the \`CLAUDE_CODE_OAUTH_TOKEN\` repository secret. The token goes from the Keychain to GitHub without being printed or put on a command line. GitHub replaces an existing secret with the same name, so replace one only after the person says yes.
 
 \`\`\`bash
-security find-generic-password -s claude-fix-job-token -w | gh secret set CLAUDE_CODE_OAUTH_TOKEN -R owner/repo
+NAME=CLAUDE_CODE_OAUTH_TOKEN
+REPO=owner/repo
+save_claude_token() {
+  local names token
+  command -v jq >/dev/null 2>&1 || { printf 'jq is required; nothing was saved.\\n' >&2; return 1; }
+  command -v gh >/dev/null 2>&1 || { printf 'GitHub CLI is required; nothing was saved.\\n' >&2; return 1; }
+  names="$(gh secret list -R "$REPO" --json name 2>/dev/null)" || { printf 'GitHub login or repository check failed; nothing was saved.\\n' >&2; return 1; }
+  if ! printf '%s' "$names" | jq -es --arg name "$NAME" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | ascii_upcase) != ($name | ascii_upcase)))' >/dev/null 2>&1; then printf 'Secret %s already exists, or the list could not be read; nothing was changed.\\n' "$NAME" >&2; return 1; fi
+  command -v security >/dev/null 2>&1 || { printf 'macOS Keychain is not available; nothing was saved.\\n' >&2; return 1; }
+  token="$(security find-generic-password -s claude-fix-job-token -w 2>/dev/null)" || { printf 'No claude-fix-job-token Keychain item was found; nothing was saved.\\n' >&2; return 1; }
+  [ -n "$token" ] || { printf 'The Keychain item is empty; nothing was saved.\\n' >&2; return 1; }
+  if printf '%s' "$token" | gh secret set "$NAME" -R "$REPO"; then unset token; printf 'saved %s\\n' "$NAME"; else unset token; printf 'GitHub did not save the secret.\\n' >&2; return 1; fi
+}
+save_claude_token
 \`\`\`
 
-Off a Mac, your human runs \`gh secret set CLAUDE_CODE_OAUTH_TOKEN -R owner/repo\` and pastes the token themselves. An \`ANTHROPIC_API_KEY\` secret works too; the file says how. Your human also approves the GitHub Actions write permission for the Spooky GitHub app. Then add a responder for the project:
+Off a Mac, your human adds a nonempty \`CLAUDE_CODE_OAUTH_TOKEN\` in the repository's Actions secrets page. If that name already exists, stop unless they explicitly choose to replace it. An \`ANTHROPIC_API_KEY\` secret works too; the file says how. Your human also approves the GitHub Actions write permission for the Spooky GitHub app. Then add a responder for the project:
 
 \`\`\`bash
 printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -fsS -X POST -H @- -H "content-type: application/json" \\
@@ -427,14 +480,14 @@ printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -
   ${base}/api/v1/checkins
 \`\`\`
 
-For a video show, create a check-in with \`alertMode: "fixer_only"\` and a schedule that matches the show, then run \`show-check.mjs\` in the show's pipeline after each publish. It needs ffmpeg installed. It takes a local file or an https URL and fails the check-in on more than 1 second of black, more than 3 seconds of silence, or audio more than 200ms off the video, and says where. \`--max-black\`, \`--max-silence\` and \`--max-offset-ms\` move the limits. A failed show reaches the fixer, never a phone.
+For a video show, create a check-in with \`alertMode: "fixer_only"\` and a schedule that matches the show, then run \`show-check.mjs\` in the show's pipeline after each publish. It needs ffmpeg installed. It takes a local file or an https URL and fails the check-in on more than 1 second of black, more than 3 seconds of silence, or audio more than 200ms off the video, and says where. \`--max-black\`, \`--max-silence\` and \`--max-offset-ms\` move the limits. A failed show reaches the fixer, never a phone. GitHub replaces an existing secret with the same name, so replace one only after the person says yes.
+
+${checkinSecretSaveBlock(base, '{"name":"Morning show","project":"owner/repo","schedule":"0 6 * * *","timeZone":"America/New_York","alertMode":"fixer_only"}', "SPOOKY_PING_MORNING_SHOW", "owner/repo")}
+
+In the publish workflow, map \`SPOOKY_PING_URL\` to \`\${{ secrets.SPOOKY_PING_MORNING_SHOW }}\`, then run:
 
 \`\`\`bash
-printf 'Authorization: Bearer %s\\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \\
-  -d '{"name":"Morning show","project":"owner/repo","schedule":"0 6 * * *","timeZone":"America/New_York","alertMode":"fixer_only"}' \\
-  ${base}/api/v1/checkins | jq -r .job.pingUrl | gh secret set SPOOKY_SHOW_PING -R you/your-repo
-# after each publish; the pipeline reads the link from the SPOOKY_SHOW_PING secret:
-curl -fsSO ${base}/show-check.mjs && node show-check.mjs <video> --ping "$SPOOKY_SHOW_PING"
+curl -fsSO ${base}/show-check.mjs && node show-check.mjs <video> --ping "$SPOOKY_PING_URL"
 \`\`\`
 
 ## Existing setup

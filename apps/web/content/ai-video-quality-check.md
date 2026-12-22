@@ -10,22 +10,46 @@ The default limits are more than 1 second of black, more than 3 seconds of silen
 
 ## How do I connect it to a Spooky check-in?
 
-Create a scheduled check-in for the show with `alertMode` set to `fixer_only`. The setup guide uses a daily schedule and pipes the ping link straight to a repository secret:
+Create a scheduled check-in for the show with `alertMode` set to `fixer_only`. Use one secret name per job. GitHub replaces an existing secret with the same name, so replace one only after the person says yes.
 
 ```bash
-printf 'Authorization: Bearer %s\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \
-  -d '{"name":"Morning show","project":"owner/repo","schedule":"0 6 * * *","timeZone":"America/New_York","alertMode":"fixer_only"}' \
-  https://spookyparticles.com/api/v1/checkins | jq -r .job.pingUrl | gh secret set SPOOKY_SHOW_PING -R you/your-repo
+NAME=SPOOKY_PING_MORNING_SHOW
+REPO=owner/repo
+save_spooky_checkin() {
+  local names answer error url
+  command -v jq >/dev/null 2>&1 || { printf 'jq is required; nothing was created.\n' >&2; return 1; }
+  command -v gh >/dev/null 2>&1 || { printf 'GitHub CLI is required; nothing was created.\n' >&2; return 1; }
+  names="$(gh secret list -R "$REPO" --json name 2>/dev/null)" || { printf 'GitHub login or repository check failed; nothing was created.\n' >&2; return 1; }
+  if ! printf '%s' "$names" | jq -es --arg name "$NAME" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | ascii_upcase) != ($name | ascii_upcase)))' >/dev/null 2>&1; then
+    printf 'Secret %s already exists, or the list could not be read; nothing was changed.\n' "$NAME" >&2
+    return 1
+  fi
+  answer="$(printf 'Authorization: Bearer %s\n' "${SPOOKY_API_KEY:-}" | curl -sS -X POST -H @- -H 'content-type: application/json' -d '{"name":"Morning show","project":"owner/repo","schedule":"0 6 * * *","timeZone":"America/New_York","alertMode":"fixer_only"}' https://spookyparticles.com/api/v1/checkins)" || { printf 'Spooky did not create the job; nothing was saved.\n' >&2; return 1; }
+  url="$(printf '%s' "$answer" | jq -er '.job.pingUrl | select(type == "string" and test("\\Ahttps://spookyparticles\\.com/api/ping/[A-Za-z0-9_-]{24}\\z"))' 2>/dev/null)" && [ -n "$url" ] || {
+    error="$(printf '%s' "$answer" | jq -r 'if (.error? | type) == "string" then .error elif (.error?.message? | type) == "string" then .error.message else empty end' 2>/dev/null)" || error=
+    [ -z "$error" ] && printf 'Spooky did not return a valid check-in link; nothing was saved.\n' >&2 || printf 'Spooky refused the job: %s\n' "$error" >&2
+    return 1
+  }
+  if printf '%s' "$url" | gh secret set "$NAME" -R "$REPO"; then
+    unset url
+    printf 'saved %s\n' "$NAME"
+  else
+    unset url
+    printf 'The job exists, but GitHub did not save the secret. Copy its link from the Schedules page at https://spookyparticles.com/app/jobs; do not create it again.\n' >&2
+    return 1
+  fi
+}
+save_spooky_checkin
 ```
 
-Read the secret into `SPOOKY_SHOW_PING` in the publish pipeline. Do not print the link. The [quickstart](/docs/quickstart) explains agent access; the [check-ins guide](/docs/check-ins) covers scheduled jobs.
+Map the secret to `SPOOKY_PING_URL: ${{ secrets.SPOOKY_PING_MORNING_SHOW }}` in the publish pipeline. Do not print the link. A secret already in use keeps its name. The [quickstart](/docs/quickstart) explains agent access; the [check-ins guide](/docs/check-ins) covers scheduled jobs.
 
 ## What command runs after publication?
 
 Put the script in the pipeline and pass the video path or HTTPS URL. This command uses the script served by Spooky; in a pipeline, obtain it before this step and run:
 
 ```bash
-node show-check.mjs video.mp4 --ping "$SPOOKY_SHOW_PING"
+node show-check.mjs video.mp4 --ping "$SPOOKY_PING_URL"
 ```
 
 The script posts `ok` or `fail` and a short note to the check-in. It exits `0` when the video passes, `1` when the video fails, and `2` for a usage or tool error. If a ping does not land, it exits `2` whatever the video verdict. It never prints the ping link.

@@ -52,7 +52,8 @@ describe("setup.md with no host", () => {
     expect(s).toContain('with `"access":"write"` in the step 1 body');
     expect(s).toContain("They can skip **Install on GitHub** and **Connect Vercel**.");
     expect(s).toContain('"probe":{"url":"https://example.com/","page":{}}');
-    expect(s).toContain("https://spookyparticles.com/api/v1/checkins | jq -r .job.pingUrl | gh secret set SPOOKY_PING_URL");
+    expect(s).toContain("NAME=SPOOKY_PING_NIGHTLY_BACKUP");
+    expect(s).toContain('gh secret set "$NAME"');
     expect(s).toContain("sh \"$HOME/.config/spooky/spooky.sh\" verify");
     expect(s).toContain("`PASS`");
     expect(s.indexOf('"page":{}')).toBeLessThan(s.indexOf("sh \"$HOME/.config/spooky/spooky.sh\" verify"));

@@ -18,7 +18,8 @@ describe("setup markdown", () => {
     expect(body).toContain("/api/v1/checkins/unclaimed");
     expect(body).toContain('"pings": 1');
     expect(body).toContain("claimLink");
-    expect(body).toContain("gh secret set SPOOKY_PING_URL");
+    expect(body).toContain("NAME=SPOOKY_PING_NIGHTLY_BACKUP");
+    expect(body).toContain('gh secret set "$NAME"');
     expect(body).toContain("/setup-full.md");
     expect(body).not.toContain("The full setup below signs in");
     expect(body).not.toContain("## Before you go further");
@@ -108,7 +109,7 @@ describe("setup markdown", () => {
     const head = body.slice(0, body.indexOf("## Start: a check-in link, no account"));
     expect(head).toContain("If a tool gave you a summary of this file, read it whole first");
     expect(head).toContain('ping it once and see `"pings": 1`');
-    expect(body).toContain("save PING_URL as a repo secret without printing it");
+    expect(body).toContain("put the link in `PING_URL` without printing it");
     expect(body).toContain("so your human never has to copy it.");
     expect(body).not.toMatch(/Do not ask|you must do|Do not skip/);
   });
@@ -299,9 +300,10 @@ describe("setup markdown: show check link stays secret", () => {
     const body = setupMarkdown();
     const start = body.indexOf("For a video show");
     const block = body.slice(body.indexOf("```bash", start), body.indexOf("```\n", body.indexOf("```bash", start) + 7));
-    expect(block).toContain("gh secret set SPOOKY_SHOW_PING");
+    expect(block).toContain("NAME=SPOOKY_PING_MORNING_SHOW");
+    expect(block).toContain('gh secret set "$NAME"');
     for (const line of block.split("\n")) expect(line.trimEnd()).not.toMatch(/jq -r \.job\.pingUrl$/);
-    expect(block).toContain('node show-check.mjs <video> --ping "$SPOOKY_SHOW_PING"');
+    expect(body).toContain('node show-check.mjs <video> --ping "$SPOOKY_PING_URL"');
     expect(block).not.toContain("$PING\"");
   });
 });

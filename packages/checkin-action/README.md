@@ -7,15 +7,15 @@ One composite action with no dependencies. It runs `curl` on the runner. MIT lic
 ## Use it
 
 1. Get a check-in link for the job. In Spooky, open Jobs and add a job, or ask your coding agent to set Spooky up with [setup.md](https://spookyparticles.com/setup.md).
-2. Save the link as a repository secret named `SPOOKY_PING_URL`. Treat it like a password: anyone who has it can say your job ran.
+2. Save the link under a name for this job, such as `SPOOKY_PING_NIGHTLY_BACKUP`. Use a different name for every job. Treat it like a password: anyone who has it can say your job ran. A secret already in use keeps its name.
 3. Add the step at the end of the job:
 
 ```yaml
 - name: Check in with Spooky
   if: success()
-  uses: banana-intelligence-dot-ai/spookyparticles/packages/checkin-action@74e9da2b9e600a11fe7a6a7dbac4a1d9392e9fac
+  uses: banana-intelligence-dot-ai/spookyparticles/packages/checkin-action@__PUBLISHED_SHA__
   with:
-    ping-url: ${{ secrets.SPOOKY_PING_URL }}
+    ping-url: ${{ secrets.SPOOKY_PING_NIGHTLY_BACKUP }}
 ```
 
 To report a failure too, add a second step:
@@ -23,9 +23,9 @@ To report a failure too, add a second step:
 ```yaml
 - name: Report a failed run to Spooky
   if: failure()
-  uses: banana-intelligence-dot-ai/spookyparticles/packages/checkin-action@74e9da2b9e600a11fe7a6a7dbac4a1d9392e9fac
+  uses: banana-intelligence-dot-ai/spookyparticles/packages/checkin-action@__PUBLISHED_SHA__
   with:
-    ping-url: ${{ secrets.SPOOKY_PING_URL }}
+    ping-url: ${{ secrets.SPOOKY_PING_NIGHTLY_BACKUP }}
     status: fail
     note: nightly job failed
 ```
@@ -56,7 +56,7 @@ The same check-in as a plain step:
   if: success()
   run: curl -fsS --retry 3 --max-time 10 "$SPOOKY_PING_URL"
   env:
-    SPOOKY_PING_URL: ${{ secrets.SPOOKY_PING_URL }}
+    SPOOKY_PING_URL: ${{ secrets.SPOOKY_PING_NIGHTLY_BACKUP }}
 ```
 
 ## License

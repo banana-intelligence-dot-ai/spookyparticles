@@ -131,12 +131,36 @@ printf 'Authorization: Bearer %s\n' "$SPOOKY_API_KEY" | curl -s -X PATCH -H @- -
 
 ## GitHub Actions
 
-Save the ping link as a repository secret straight from the create call, so it is never printed.
+Save the ping link as a repository secret straight from the create call, so it is never printed. Use one secret name per job. GitHub replaces an existing secret with the same name, so replace one only after the person says yes.
 
 ```bash
-printf 'Authorization: Bearer %s\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H "content-type: application/json" \
-  -d '{"name":"Nightly backup","periodMinutes":1440,"graceMinutes":30,"project":"you/your-repo"}' \
-  https://spookyparticles.com/api/v1/checkins | jq -r .job.pingUrl | gh secret set SPOOKY_PING_URL -R you/your-repo
+NAME=SPOOKY_PING_NIGHTLY_BACKUP
+REPO=you/your-repo
+save_spooky_checkin() {
+  local names answer error url
+  command -v jq >/dev/null 2>&1 || { printf 'jq is required; nothing was created.\n' >&2; return 1; }
+  command -v gh >/dev/null 2>&1 || { printf 'GitHub CLI is required; nothing was created.\n' >&2; return 1; }
+  names="$(gh secret list -R "$REPO" --json name 2>/dev/null)" || { printf 'GitHub login or repository check failed; nothing was created.\n' >&2; return 1; }
+  if ! printf '%s' "$names" | jq -es --arg name "$NAME" 'length == 1 and (.[0] | type == "array" and all(.[]; (.name | ascii_upcase) != ($name | ascii_upcase)))' >/dev/null 2>&1; then
+    printf 'Secret %s already exists, or the list could not be read; nothing was changed.\n' "$NAME" >&2
+    return 1
+  fi
+  answer="$(printf 'Authorization: Bearer %s\n' "${SPOOKY_API_KEY:-}" | curl -sS -X POST -H @- -H 'content-type: application/json' -d '{"name":"Nightly backup","periodMinutes":1440,"graceMinutes":30,"project":"you/your-repo"}' https://spookyparticles.com/api/v1/checkins)" || { printf 'Spooky did not create the job; nothing was saved.\n' >&2; return 1; }
+  url="$(printf '%s' "$answer" | jq -er '.job.pingUrl | select(type == "string" and test("\\Ahttps://spookyparticles\\.com/api/ping/[A-Za-z0-9_-]{24}\\z"))' 2>/dev/null)" && [ -n "$url" ] || {
+    error="$(printf '%s' "$answer" | jq -r 'if (.error? | type) == "string" then .error elif (.error?.message? | type) == "string" then .error.message else empty end' 2>/dev/null)" || error=
+    [ -z "$error" ] && printf 'Spooky did not return a valid check-in link; nothing was saved.\n' >&2 || printf 'Spooky refused the job: %s\n' "$error" >&2
+    return 1
+  }
+  if printf '%s' "$url" | gh secret set "$NAME" -R "$REPO"; then
+    unset url
+    printf 'saved %s\n' "$NAME"
+  else
+    unset url
+    printf 'The job exists, but GitHub did not save the secret. Copy its link from the Schedules page at https://spookyparticles.com/app/jobs; do not create it again.\n' >&2
+    return 1
+  fi
+}
+save_spooky_checkin
 ```
 
 Then make the last step of the workflow ping it.
@@ -145,8 +169,10 @@ Then make the last step of the workflow ping it.
 - name: Check in with Spooky
   run: curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL"
   env:
-    SPOOKY_PING_URL: ${{ secrets.SPOOKY_PING_URL }}
+    SPOOKY_PING_URL: ${{ secrets.SPOOKY_PING_NIGHTLY_BACKUP }}
 ```
+
+A secret already in use keeps its name.
 
 ## Where alerts go
 
