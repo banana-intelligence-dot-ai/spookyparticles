@@ -896,7 +896,7 @@ export function toolsFor(actor: Actor): ToolRegistry {
       }),
     }),
     watch_vercel_crons: write({
-      description: "Create one check-in for each cron on the account's installed Vercel projects that nothing watches yet. Read-only toward Vercel. A repeat call adds none. Fails with a short message if the crons cannot be read, and then creates nothing.",
+      description: "Create one check-in for each cron on the account's installed Vercel projects that nothing watches yet. Read-only toward Vercel. A repeat call adds none. Returns schedulesRefused when Vercel refused its separate Schedules list and project-setting crons were still watched. Fails with a short message if the crons cannot be read, and then creates nothing.",
       inputSchema: empty,
       validate: (input) => validate(input, [], []),
       run: async () => viaApi(() => watchFoundCrons(actor)),

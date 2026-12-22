@@ -33,7 +33,7 @@ export async function vercelInventory(input: { connectionId: string; syncRunId: 
         schedulesRead = synced.schedulesRead;
         envListRead = synced.envListRead;
       }
-      await saveVercelCronOffer(connectionId, nodeId, list.projects, !list.truncated && !list.schedulesRefused);
+      await saveVercelCronOffer(connectionId, nodeId, list.projects, !list.truncated);
       // After the projects, so a charge tagged with a project can link to it. Billing moves daily, so the 5-minute watcher reads it once an hour.
       if (billing) await syncVercelBilling({ connectionId, userId, accountNodeId: nodeId, scope });
     }

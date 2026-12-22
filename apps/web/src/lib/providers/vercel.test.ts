@@ -77,6 +77,7 @@ describe("listProjects schedules refusal", () => {
     vi.stubGlobal("fetch", fetcher);
     const { projects, schedulesRefused } = await listProjects("token", { kind: "team", id: "team_1", slug: "team", name: "Team" });
     expect(projects.map((p) => p.schedulesKnown)).toEqual([false, false, false]);
+    expect(projects.map((p) => p.schedulesRefused)).toEqual([true, true, true]);
     expect(schedulesRefused).toBe(true);
     expect(fetcher.mock.calls.filter(([url]) => new URL(url as URL).origin === "https://vercel-schedules.com")).toHaveLength(1);
   });
@@ -108,6 +109,7 @@ describe("listProjects schedules refusal", () => {
     vi.stubGlobal("fetch", fetcher);
     const result = await listProjects("token", { kind: "team", id: "team_1", slug: "team", name: "Team" });
     expect(result.projects.map((project) => project.schedulesKnown)).toEqual([true, false, true]);
+    expect(result.projects.map((project) => project.schedulesRefused)).toEqual([false, true, false]);
     expect(result).toMatchObject({ schedulesRead: true, schedulesRefused: true });
     expect(scheduleProjects).toEqual(["prj_1", "prj_2", "prj_3"]);
   });

@@ -192,6 +192,8 @@ export type VercelProject = {
   schedules?: Schedule[];
   /** False when the separate Schedules API failed. Legacy crons in schedules are still usable. */
   schedulesKnown?: boolean;
+  /** True when a 401 or 403 refused the separate Schedules list. Project-setting crons are still usable. */
+  schedulesRefused?: boolean;
   cronDeploymentId?: string | null;
   protection?: { ssoProtection: { deploymentType: string | null } | null; passwordProtection: boolean; trustedIps: boolean } | null;
   env?: { key: string; targets: string[]; type: string }[] | null;
@@ -319,6 +321,7 @@ export function pickProject(raw: Record<string, unknown>): VercelProject {
     latest,
     schedules: pickSchedules(raw),
     schedulesKnown: false,
+    schedulesRefused: false,
     webAnalytics: webAnalyticsOn(raw.webAnalytics),
     cronDeploymentId: raw.crons && typeof raw.crons === "object" ? str((raw.crons as Record<string, unknown>).deploymentId) : null,
     protection: hasProtection ? {
@@ -390,17 +393,19 @@ export async function listProjectSchedules(token: string, scope: VercelScope, pr
  * the scope (each refused call cost about a second and a half per project).
  */
 async function withProjectSchedules(token: string, scope: VercelScope, project: VercelProject, tracker: ReadTracker, skip = false): Promise<VercelProject> {
-  if (skip || (tracker.refused && !tracker.read)) return { ...project, schedulesKnown: false };
+  if (skip) return { ...project, schedulesKnown: false, schedulesRefused: false };
+  if (tracker.refused && !tracker.read) return { ...project, schedulesKnown: false, schedulesRefused: true };
   try {
     const read = await listProjectSchedules(token, scope, project.id);
     tracker.read = true;
-    return { ...project, schedules: mergeSchedules(project.schedules ?? [], read.schedules), schedulesKnown: !read.incomplete };
+    return { ...project, schedules: mergeSchedules(project.schedules ?? [], read.schedules), schedulesKnown: !read.incomplete, schedulesRefused: false };
   } catch (err) {
     // Status only: the response body and the token never reach the log.
     const status = err instanceof VercelApiError ? err.status : null;
-    if (status === 401 || status === 403) tracker.refused = true;
+    const refused = status === 401 || status === 403;
+    if (refused) tracker.refused = true;
     console.warn("[vercel] schedules read failed", project.id, status ?? (err as Error).name);
-    return { ...project, schedulesKnown: false };
+    return { ...project, schedulesKnown: false, schedulesRefused: refused };
   }
 }
 

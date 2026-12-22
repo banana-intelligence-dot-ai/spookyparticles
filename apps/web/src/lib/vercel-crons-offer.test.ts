@@ -74,7 +74,7 @@ describe("Vercel crons offer", () => {
     const html = renderToStaticMarkup(createElement(VercelCronsOffer, { count: 2, state: "ready", onWatch: () => undefined }));
     expect(text(html)).toContain("We found 2 Vercel crons. Watch them?");
     expect(html.match(/<button/g)).toHaveLength(1);
-    expect(await watchFoundCrons(actor)).toEqual({ watched: 2 });
+    expect(await watchFoundCrons(actor)).toEqual({ watched: 2, schedulesRefused: false });
     expect(inserts).toBe(2);
     expect(rows.map((r) => r.userId)).toEqual(["u1", "u1"]);
   });
@@ -82,7 +82,7 @@ describe("Vercel crons offer", () => {
   // Test 2
   it("a second click or a reload makes no duplicates", async () => {
     await watchFoundCrons(actor);
-    expect(await watchFoundCrons(actor)).toEqual({ watched: 0 });
+    expect(await watchFoundCrons(actor)).toEqual({ watched: 0, schedulesRefused: false });
     expect(await findUnwatchedCrons("u1")).toEqual([]);
     expect(inserts).toBe(2);
   });
@@ -92,7 +92,7 @@ describe("Vercel crons offer", () => {
     mock.listProjects.mockResolvedValue(project([]));
     expect(await findUnwatchedCrons("u1")).toEqual([]);
     expect(renderToStaticMarkup(createElement(VercelCronsOffer, { count: 0, state: "ready", onWatch: () => undefined }))).toBe("");
-    expect(await watchFoundCrons(actor)).toEqual({ watched: 0 });
+    expect(await watchFoundCrons(actor)).toEqual({ watched: 0, schedulesRefused: false });
     expect(inserts).toBe(0);
   });
 
@@ -101,7 +101,7 @@ describe("Vercel crons offer", () => {
     connections = [];
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     expect(await findUnwatchedCrons("u1")).toEqual([]);
-    expect(await watchFoundCrons(actor)).toEqual({ watched: 0 });
+    expect(await watchFoundCrons(actor)).toEqual({ watched: 0, schedulesRefused: false });
     expect(mock.listProjects).not.toHaveBeenCalled();
     expect(mock.getAccessToken).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
@@ -122,19 +122,43 @@ describe("Vercel crons offer", () => {
     expect(cronsFound(1)).toBe("We found 1 Vercel cron. Watch them?");
   });
 
-  it("treats unknown or refused schedules as a failed read, with nothing created", async () => {
+  it("treats an unknown schedules read as failed, with nothing created", async () => {
     mock.listProjects.mockResolvedValue({ ...TWO, projects: [{ ...TWO.projects[0], schedulesKnown: false }] });
     await expect(watchFoundCrons(actor)).rejects.toMatchObject({ status: 502, message: CRONS_FAILED });
-    mock.listProjects.mockResolvedValue({ ...TWO, schedulesRefused: true });
-    await expect(findUnwatchedCrons("u1")).rejects.toMatchObject({ status: 502 });
     expect(inserts).toBe(0);
+  });
+
+  it("offers project-setting crons when the Schedules list was refused, and says there may be more", async () => {
+    const refused = { ...TWO, schedulesRefused: true, projects: TWO.projects.map((p) => ({ ...p, schedulesKnown: false, schedulesRefused: true })) };
+    mock.listProjects.mockResolvedValue(refused);
+    expect((await findUnwatchedCrons("u1")).map((c) => c.path)).toEqual(["/api/one", "/api/two"]);
+    expect(await watchFoundCrons(actor)).toEqual({ watched: 2, schedulesRefused: true });
+    const html = renderToStaticMarkup(createElement(VercelCronsOffer, { count: 2, state: "ready", schedulesRefused: true, onWatch: () => undefined }));
+    expect(text(html)).toContain("Vercel's Schedules list could not be read, so there may be more.");
+  });
+
+  it("offers nothing for another schedules failure, a failed projects page, or a truncated project list", async () => {
+    for (const result of [
+      { ...TWO, projects: TWO.projects.map((p) => ({ ...p, schedulesKnown: false })) },
+      { ...TWO, projectsPageFailed: true },
+      { ...TWO, truncated: true },
+    ]) {
+      mock.listProjects.mockResolvedValue(result);
+      await expect(findUnwatchedCrons("u1")).rejects.toMatchObject({ status: 502 });
+    }
+    expect(inserts).toBe(0);
+  });
+
+  it("shows no card when zero project-setting crons were found and the Schedules list was refused", async () => {
+    const html = renderToStaticMarkup(createElement(VercelCronsOffer, { count: 0, state: "ready", schedulesRefused: true, onWatch: () => undefined }));
+    expect(html).toBe("");
   });
 
   it("leaves out one bad cron before any write, so it neither blocks the rest nor leaves half", async () => {
     mock.listProjects.mockResolvedValue(project([{ path: "/api/bad", schedule: "not a cron", timeZone: null }, { path: "/api/one", schedule: "0 1 * * *", timeZone: null }]));
     expect((await findUnwatchedCrons("u1")).map((c) => c.path)).toEqual(["/api/one"]);
-    expect(await watchFoundCrons(actor)).toEqual({ watched: 1 });
-    expect(await watchFoundCrons(actor)).toEqual({ watched: 0 });
+    expect(await watchFoundCrons(actor)).toEqual({ watched: 1, schedulesRefused: false });
+    expect(await watchFoundCrons(actor)).toEqual({ watched: 0, schedulesRefused: false });
     expect(inserts).toBe(1);
   });
 
@@ -169,7 +193,7 @@ describe("Vercel crons offer", () => {
 
     it("after the click the stored list shows nothing, with no live read from the GET", async () => {
       nodes = node(offer());
-      expect(await watchFoundCrons(actor)).toEqual({ watched: 2 });
+      expect(await watchFoundCrons(actor)).toEqual({ watched: 2, schedulesRefused: false });
       mock.listProjects.mockClear();
       expect(await storedUnwatchedCrons("u1")).toEqual([]);
       expect(mock.listProjects).not.toHaveBeenCalled();
@@ -180,6 +204,13 @@ describe("Vercel crons offer", () => {
       expect(savedAttributes).toMatchObject({ [CRON_OFFER_ATTRIBUTE]: { complete: true, crons: [{ path: "/api/one" }, { path: "/api/two" }] } });
       await saveCronOffer("u1", "conn-1", "node-1", [{ ...TWO.projects[0], schedulesKnown: false }], true);
       expect(savedAttributes).toMatchObject({ [CRON_OFFER_ATTRIBUTE]: { complete: false } });
+    });
+
+    it("the next sync replaces an old incomplete offer with refused-list crons, with no migration", async () => {
+      nodes = node(offer({ complete: false }));
+      expect(await storedUnwatchedCrons("u1")).toEqual([]);
+      await saveCronOffer("u1", "conn-1", "node-1", TWO.projects.map((p) => ({ ...p, schedulesKnown: false, schedulesRefused: true })), true);
+      expect(savedAttributes).toMatchObject({ [CRON_OFFER_ATTRIBUTE]: { complete: true, schedulesRefused: true, crons: [{ path: "/api/one" }, { path: "/api/two" }] } });
     });
   });
 

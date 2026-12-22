@@ -159,7 +159,7 @@ export async function listScopeProjects(connectionId: string, accountNodeId: str
   try { registrations = await listAccountDomains(token, scope); } catch (err) {
     if (!(err instanceof VercelApiError && [401, 403, 404].includes(err.status))) console.error("[vercel] account domains", (err as Error).message);
   }
-  return { ...list, registrations, projects: list.projects.map(slimForSync), skipSchedules: schedules.skip, skipEnvList, schedulesRead: schedules.read, envListRead: false };
+  return { ...list, registrations, projects: list.projects.map((project) => slimForSync(storedSchedulesRefusal ? { ...project, schedulesRefused: true } : project)), skipSchedules: schedules.skip, skipEnvList, schedulesRead: schedules.read, envListRead: false };
 }
 
 const deploymentAttributes = (d: VercelDeployment, project: VercelProject) => ({
@@ -464,7 +464,7 @@ export async function saveVercelCronOffer(connectionId: string, accountNodeId: s
     if (!c || c.provider !== "vercel" || !readVercelInstallMeta(c.scopes)) return;
     // Loaded here, not at the top: the offer module pulls in the check-in create path, which this file's other importers must not load.
     const { saveCronOffer } = await import("@/lib/vercel-crons-offer");
-    await saveCronOffer(c.userId, c.id, accountNodeId, projects.map((p) => ({ id: p.id, name: p.name, schedules: p.schedules, schedulesKnown: p.schedulesKnown })), complete);
+    await saveCronOffer(c.userId, c.id, accountNodeId, projects.map((p) => ({ id: p.id, name: p.name, schedules: p.schedules, schedulesKnown: p.schedulesKnown, schedulesRefused: p.schedulesRefused })), complete);
   } catch { /* A side feature: the card waits for the next sync rather than failing this one. */ }
 }
 
