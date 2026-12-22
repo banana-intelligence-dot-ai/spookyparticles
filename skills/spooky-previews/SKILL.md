@@ -7,11 +7,13 @@ description: Make sure a Vercel project's preview links are not open to the worl
 
 Covers Standard item 6: preview links are not open to the world. See [the Standard, Close the doors](https://github.com/banana-intelligence-dot-ai/spookyparticles/blob/main/docs/standard/STANDARD.md#close-the-doors).
 
+See the `spooky` skill's **How to call the API** section.
+
 Every pull request gets a preview link. Without protection, anyone who has the link can open work that is not released yet. This is one Vercel setting. Only the person changes it.
 
 ## Check
 
-1. If the person uses Spooky, call the MCP tool `list_findings` (or `GET https://spookyparticles.com/api/v1/checks` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line). Look for the check `previews_open`. `open` means previews are public. `unknown` with reason `needs_read_token` means Spooky could not read the setting.
+1. If the person uses Spooky, call `GET https://spookyparticles.com/api/v1/checks` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line. Look for the check `previews_open`. `open` means previews are public. `unknown` with reason `needs_read_token` means Spooky could not read the setting.
 2. Without Spooky, read the project with the Vercel CLI, logged in as the person: `vercel api /v9/projects/<project name>`. Look at `ssoProtection`, `passwordProtection` and `trustedIps`. If all three are null, previews are open.
 3. Or open a recent preview link in a private browser window. If it loads without asking you to log in, it is open.
 

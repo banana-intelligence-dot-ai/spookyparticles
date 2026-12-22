@@ -14,7 +14,7 @@ Spooky does not check this item yet. Until it does, the person confirms it.
 1. Ask the person which Vercel plan the team is on. The plan name is shown in the Vercel dashboard next to the team name.
 2. **Hobby (free):** there is no bill to run up. When a free limit is reached, Vercel pauses the feature instead of charging. The item is met. Say so and stop.
 3. **Pro or above:** ask the person to open Vercel, the team, Settings, Billing, and look for Spend Management. If it is on with an amount, the item is met.
-4. If the person uses Spooky, `bill` in `GET https://spookyparticles.com/api/v1/services` (or the MCP tool `list_services`) shows the last 30 days of the Vercel bill per project and product. Use it to suggest a sensible amount.
+4. If the person uses Spooky, `bill` in `GET https://spookyparticles.com/api/v1/services` shows the last 30 days of the Vercel bill per project and product. Use it to suggest a sensible amount.
 
 ## Fix
 

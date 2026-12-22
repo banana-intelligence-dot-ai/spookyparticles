@@ -7,6 +7,8 @@ description: Make every scheduled job watched, so a missed or failed run raises 
 
 Covers Standard item 4: every scheduled job is watched, and a missed or failed run raises an alert. See [the Standard, Keep it running](https://github.com/banana-intelligence-dot-ai/spookyparticles/blob/main/docs/standard/STANDARD.md#keep-it-running).
 
+See the `spooky` skill's **How to call the API** section.
+
 Spooky reads Vercel cron jobs and their run history on its own, with no code change, when the team is connected with a pasted token. With Sign in with Vercel alone, Vercel does not share run history, so a Vercel cron route needs a check-in too (see "A Vercel cron route" below). Jobs that run anywhere else (GitHub Actions, another host, a machine under a desk) need a check-in: a link the job calls when it finishes. If the call does not arrive on time, Spooky alerts.
 
 ## Requirements and network calls
@@ -14,7 +16,7 @@ Spooky reads Vercel cron jobs and their run history on its own, with no code cha
 - No key and this computer is not signed in: use **No key yet** below. It needs no account and no key.
 - `SPOOKY_API_KEY`: a Spooky Particles key. Never ask for it in chat, print it or write it to a file. Listing jobs needs a read key. Creating a job needs a write key. If this computer has only read access, run `sh ~/.config/spooky/spooky.sh start --write`; the person approves write access on screen, and the key is saved on this computer. If `SPOOKY_API_KEY` was already set, unset it when the script says so to use the new saved key.
 - Every call goes to `spookyparticles.com` over HTTPS. There are no other hosts and nothing is installed except the optional `spooky-checkin` npm package.
-  - `GET https://spookyparticles.com/api/v1/checkins` (or the MCP tool `watches` with action `list`) reads the job list. It writes nothing.
+  - `GET https://spookyparticles.com/api/v1/checkins` (or the MCP tool `watches` with `{"action":"list"}`) reads the job list. It writes nothing.
   - `POST https://spookyparticles.com/api/v1/checkins` creates one check-in job. This writes to the person's Spooky account.
   - The job's ping link (`https://spookyparticles.com/api/ping/<token>`) is called by the person's job itself, on each run. A call to it records a run, and a failure ending can alert the owner. Never call it while testing, except the one test ping on a new unclaimed check-in (see **No key yet**).
 - Ask the person to confirm before each `POST`: the job name, the period and the project it will watch.
@@ -42,7 +44,7 @@ The full steps are in the **Start** section of https://spookyparticles.com/setup
    - `crons` in `vercel.json`.
    - `schedule:` triggers in `.github/workflows/*.yml`.
    - Any other cron config the repo has (a host's config file, a `crontab` line in the docs).
-2. If the person uses Spooky, call the MCP tool `watches` with `{"action":"list"}` (or `GET https://spookyparticles.com/api/v1/checkins` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line). Each job shows `status`, `lastCheckIn` and `nextDue`. Vercel cron jobs appear on their own once the team is connected.
+2. If the person uses Spooky, call the MCP tool `watches` with `{"action":"list"}` (or `GET https://spookyparticles.com/api/v1/checkins` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line). MCP jobs show `status`, `lastCheckIn`, and `nextDue`; REST jobs show `status`, `lastPingAt`, and `nextDueAt`. Vercel cron jobs appear on their own once the team is connected.
 3. A schedule off Vercel with no matching job in the list is not watched.
 
 ## Fix
@@ -86,7 +88,7 @@ Use the `spooky-checkin` package on npm, one file with no dependencies. Guide: h
 
 ## Prove it is done
 
-- `watches` with action `list` shows a job for every schedule found in step 1.
+- `watches` with `{"action":"list"}` shows a job for every schedule found in step 1.
 - After the next run, the job's `status` is `up` and `lastCheckIn` is recent.
 - Report the pull request links. Spooky decides when the job counts as watched.
 

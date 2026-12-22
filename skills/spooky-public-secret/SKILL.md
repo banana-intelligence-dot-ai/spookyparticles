@@ -7,11 +7,13 @@ description: Find a secret that the browser can read (a NEXT_PUBLIC_ or other pu
 
 Covers Standard item 5: no secret sits in a variable the browser can read. See [the Standard, Close the doors](https://github.com/banana-intelligence-dot-ai/spookyparticles/blob/main/docs/standard/STANDARD.md#close-the-doors).
 
+See the `spooky` skill's **How to call the API** section.
+
 Any variable with a public prefix is copied into the scripts every visitor downloads. The prefixes are `NEXT_PUBLIC_`, `PUBLIC_`, `VITE_`, `NUXT_PUBLIC_`, `EXPO_PUBLIC_`, `GATSBY_` and `REACT_APP_`. A secret there is already public.
 
 ## Check
 
-1. If the person uses Spooky, call the MCP tool `list_findings` (or `GET https://spookyparticles.com/api/v1/checks` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line). Look for the check `secret_in_public_code` with state `open`. Its evidence names the kind of key and where it was found, never the key.
+1. If the person uses Spooky, call `GET https://spookyparticles.com/api/v1/checks` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line. Look for the check `secret_in_public_code` with state `open`. Its evidence names the kind of key and where it was found, never the key. Take it with `POST /api/v1/checks/<finding id>/take` before starting work. A 200 response returns the finding and its attempt, including when that attempt was already in progress, so continue with it. A 409 `not_available` response means the finding was fixed or dismissed, is waiting on a pull request or a person, or used its three tries; tell the person and stop.
 2. In the repo, list variable names with a public prefix that look secret. Look at names only, never values:
 
    ```bash
@@ -30,7 +32,7 @@ One key per pull request.
    - "This key was public, so treat it as leaked. Make a new one at <provider> and turn off the old one."
    - "In Vercel, Project, Settings, Environment Variables, add the new key under `<new name>` and mark it Sensitive."
    - "When the new code is live, you can remove the old public variable. That is your call; the agent will not delete it."
-4. Report back to Spooky with `report_finding` and the pull request link, if the finding came from Spooky.
+4. Report back to Spooky with `POST /api/v1/checks/<finding id>/report` and `{"outcome":"pr_opened","prUrl":"<pull request URL>"}`, if the finding came from Spooky.
 
 ## Prove it is done
 

@@ -227,7 +227,7 @@ describe("setup markdown: the downloaded script", () => {
       mkdirSync(join(dir, "bin"));
       mkdirSync(join(dir, "here/agent-inbox"), { recursive: true });
       // Fake curl: writes $FAKE_BODY to the -o file and records the URL it was asked for.
-      writeFileSync(join(dir, "bin/curl"), '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -o) shift; out=$1 ;; http*) echo "$1" >> "$FAKE_LOG" ;; esac; shift; done\ncp "$FAKE_BODY" "$out"\n', { mode: 0o755 });
+      writeFileSync(join(dir, "bin/curl"), '#!/bin/sh\nwhile [ $# -gt 0 ]; do case "$1" in -o) shift; out=$1 ;; http*) echo "$1" >> "$FAKE_LOG" ;; esac; shift; done\n[ "${FAKE_FAIL:-}" != 1 ] || exit 22\ncp "$FAKE_BODY" "$out"\n', { mode: 0o755 });
       const real = join(process.cwd(), "../../scripts/agent-inbox/install.sh");
       const run = (body: string) =>
         spawnSync("sh", ["-c", `${fn}\nhere=${dir}/here; base_url=http://example.test; part install.sh`], { env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, FAKE_BODY: body, FAKE_LOG: join(dir, "log") }, encoding: "utf8" });
@@ -237,7 +237,15 @@ describe("setup markdown: the downloaded script", () => {
       const refused = run(join(dir, "bad"));
       expect(refused.status).toBe(1);
       expect(refused.stderr).toContain("Refusing install.sh");
+      const downloadAgain = 'Download the current script: mkdir -p ~/.config/spooky && curl -fsS https://spookyparticles.com/spooky.sh -o "$HOME/.config/spooky/spooky.sh"';
+      expect(refused.stderr).toContain(downloadAgain);
       expect(readFileSync(target, "utf8")).toBe("stale\n");
+      const notFetched = spawnSync("sh", ["-c", `${fn}\nhere=${dir}/here; base_url=http://example.test; part install.sh`], {
+        env: { ...process.env, PATH: `${dir}/bin:${process.env.PATH}`, FAKE_BODY: join(dir, "bad"), FAKE_LOG: join(dir, "log"), FAKE_FAIL: "1" }, encoding: "utf8",
+      });
+      expect(notFetched.status).toBe(1);
+      expect(notFetched.stderr).toContain("Could not fetch install.sh from http://example.test.");
+      expect(notFetched.stderr).toContain(downloadAgain);
       const ok = run(real);
       expect(ok.status).toBe(0);
       expect(readFileSync(target)).toEqual(readFileSync(real));

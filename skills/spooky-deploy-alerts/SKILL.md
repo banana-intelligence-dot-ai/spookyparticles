@@ -7,13 +7,15 @@ description: Make sure someone hears when a Vercel production deploy fails, and 
 
 Covers Standard item 2: someone hears when a production deploy fails. See [the Standard, Keep it running](https://github.com/banana-intelligence-dot-ai/spookyparticles/blob/main/docs/standard/STANDARD.md#keep-it-running).
 
+See the `spooky` skill's **How to call the API** section.
+
 Spooky reads the deploy results of every connected project and alerts when a production deploy fails. Each failure comes with the line from the build log that names the cause.
 
 ## Check
 
-1. If the person uses Spooky, call the MCP tool `list_projects` (or `GET https://spookyparticles.com/api/v1/projects` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line). The project should be listed with its latest deployment state and time. If it is missing, Spooky is not watching it.
+1. If the person uses Spooky, call the MCP tool `projects` with `{"action":"list"}` (or `GET https://spookyparticles.com/api/v1/projects` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line). The project should be listed with its latest deployment state and time. If it is missing, Spooky is not watching it.
 2. Call `GET https://spookyparticles.com/api/v1/alert-channels`. At least one channel should be listed.
-3. Call `whats_broken` (or `GET /api/v1/incidents?project=<name>`). It lists failed deployments now, each with the log line that names the failure.
+3. Call the MCP tool `breaks` with `{"action":"current"}` (or `GET /api/v1/incidents?project=<name>`). It lists failed deployments now, each with the log line that names the failure.
 4. Without Spooky: `vercel ls <project> --prod` shows recent production deploys and their state. `vercel inspect <deployment url> --logs` shows a build log.
 
 ## Fix
@@ -28,8 +30,8 @@ Spooky reads the deploy results of every connected project and alerts when a pro
 
 ## Prove it is done
 
-- The project is in `list_projects` and at least one alert channel is listed.
-- For a build fix: the build passes locally, the preview deploy for the pull request is `READY` (`did_my_push_land` with the repo and commit, or `vercel ls`), and the pull request link is in your report.
+- The project is in the result from `projects` with `{"action":"list"}`, and at least one alert channel is listed.
+- For a build fix: the build passes locally, the preview deploy for the pull request is `READY` (`releases` with `{"action":"push_status","repo":"owner/repo","sha":"abc1234"}`, or `vercel ls`), and the pull request link is in your report.
 - Spooky clears the incident on its own when a production deploy succeeds. Never say it is fixed before that.
 
 ## Rules

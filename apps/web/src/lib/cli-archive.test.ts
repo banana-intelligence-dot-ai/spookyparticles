@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -12,7 +12,9 @@ const archive = join(root, "scripts/cli-archive");
 const manifest = JSON.parse(readFileSync(join(archive, "manifest.json"), "utf8")) as {
   versions: { commit: string; script: string; fetch: string; pins: Record<string, string> }[];
 };
+type Manifest = typeof manifest;
 const published = ["b1059080", "367fd4a7", "522f6d51", "134f5236", "e3a91e80", "c4c54810", "68979e58", "50e565e0", "33473567", "2185ab22"];
+const publishedScripts = ["c045aa74b47e193e2c6d6fb206b7ef39f102d9a3245676c5a0df5f0016ccd6b4"];
 const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
 const archived = (name: string) => readFileSync(join(archive, name));
 const sourcePart: Record<string, string> = { "install.sh": "scripts/agent-inbox/install.sh", "spooky-inbox.sh": "scripts/agent-inbox/spooky-inbox.sh", "spooky-fixer.sh": "scripts/agent-inbox/spooky-fixer.sh", "SKILL.md": "skills/spooky/SKILL.md" };
@@ -20,6 +22,7 @@ const sourcePart: Record<string, string> = { "install.sh": "scripts/agent-inbox/
 function defects(entries = manifest.versions, files = new Map(readdirSync(archive).map((name) => [name, archived(name)]))) {
   const found: string[] = [];
   for (const commit of published) if (!entries.some((v) => v.commit === commit)) found.push(`missing version ${commit}`);
+  for (const script of publishedScripts) if (!entries.some((v) => v.script === script)) found.push(`missing script ${script}`);
   for (const v of entries) {
     for (const [name, sha] of [["spooky.sh", v.script], ...Object.entries(v.pins)]) {
       const key = `${sha}-${name}`;
@@ -35,16 +38,42 @@ function defects(entries = manifest.versions, files = new Map(readdirSync(archiv
   return found;
 }
 
+function baseRef(cwd = root, env: Record<string, string | undefined> = process.env): { ref: string; branch: string } | null {
+  const candidates = env.GITHUB_BASE_REF ? [`origin/${env.GITHUB_BASE_REF}`, "origin/master", "origin/main"] : ["origin/master", "origin/main"];
+  for (const candidate of candidates) {
+    const result = spawnSync("git", ["rev-parse", "--verify", `${candidate}^{commit}`], { cwd, encoding: "utf8" });
+    if (result.status !== 0) continue;
+    const head = spawnSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" });
+    return { ref: head.status === 0 && head.stdout.trim() === result.stdout.trim() ? "HEAD^1" : candidate, branch: candidate };
+  }
+  if (env.CI === "true" || env.GITHUB_ACTIONS === "true") {
+    throw new Error(`CLI archive guard found no base ref (${candidates.join(", ")}). CI must check out the full base-branch history.`);
+  }
+  return null;
+}
+
+function baseManifest(cwd = root, env: Record<string, string | undefined> = process.env): Manifest | null {
+  const ref = baseRef(cwd, env);
+  if (!ref) return null;
+  try {
+    return JSON.parse(execFileSync("git", ["show", `${ref.ref}:scripts/cli-archive/manifest.json`], { cwd, stdio: ["ignore", "pipe", "ignore"] }).toString()) as Manifest;
+  } catch {
+    if (env.CI === "true" || env.GITHUB_ACTIONS === "true") {
+      throw new Error(`CLI archive guard could not read scripts/cli-archive/manifest.json from ${ref.ref}. CI must check out the full base-branch history.`);
+    }
+    return null;
+  }
+}
+
+function baseDefects(prior: Manifest | null, current = manifest): string[] {
+  if (!prior) return [];
+  return prior.versions.filter((entry) => !current.versions.some((candidate) => JSON.stringify(candidate) === JSON.stringify(entry))).map((entry) => `published base entry changed or missing: ${entry.script}`);
+}
+
 describe("published CLI archive", () => {
   it("keeps every published version and detects missing, changed, and unarchived bytes", () => {
     expect(defects()).toEqual([]);
-    try {
-      const prior = JSON.parse(execFileSync("git", ["show", "HEAD:scripts/cli-archive/manifest.json"], { cwd: root, stdio: ["ignore", "pipe", "ignore"] }).toString()) as typeof manifest;
-      for (const entry of prior.versions) expect(manifest.versions).toContainEqual(entry);
-    } catch (error) {
-      if (String(error).includes("AssertionError")) throw error;
-      // The first archive has no predecessor in HEAD.
-    }
+    expect(baseDefects(baseManifest())).toEqual([]);
     expect(defects(manifest.versions.filter((v) => v.commit !== "50e565e0"))).toContain("missing version 50e565e0");
     const files = new Map(readdirSync(archive).map((name) => [name, archived(name)]));
     const key = `${manifest.versions[7].script}-spooky.sh`;
@@ -56,6 +85,50 @@ describe("published CLI archive", () => {
     const changed = structuredClone(manifest.versions);
     changed[changed.length - 1].pins["install.sh"] = "0".repeat(64);
     expect(defects(changed)).toContain("current install.sh not archived");
+  });
+
+  it("goes red for dropped, edited, and deleted published entries before and after commit", () => {
+    const scenarios = [
+      { name: "dropped entry", expected: `missing script ${publishedScripts[0]}`, change(dir: string) { const file = join(dir, "scripts/cli-archive/manifest.json"); const value = JSON.parse(readFileSync(file, "utf8")) as Manifest; value.versions = value.versions.filter((entry) => entry.script !== publishedScripts[0]); writeFileSync(file, JSON.stringify(value, null, 2) + "\n"); } },
+      { name: "edited entry", expected: "published base entry changed or missing", change(dir: string) { const file = join(dir, "scripts/cli-archive/manifest.json"); const value = JSON.parse(readFileSync(file, "utf8")) as Manifest; const entry = value.versions.find((candidate) => candidate.script === publishedScripts[0]); if (!entry) throw new Error("published fixture missing"); entry.fetch = "edited"; writeFileSync(file, JSON.stringify(value, null, 2) + "\n"); } },
+      { name: "deleted file", expected: `missing ${publishedScripts[0]}-spooky.sh`, change(dir: string) { unlinkSync(join(dir, "scripts/cli-archive", `${publishedScripts[0]}-spooky.sh`)); } },
+    ];
+    for (const scenario of scenarios) for (const committed of [false, true]) {
+      const dir = mkdtempSync(join(tmpdir(), "spooky-archive-guard-"));
+      try {
+        execFileSync("git", ["clone", "--shared", "--quiet", root, dir]);
+        const ref = baseRef(root);
+        const branch = ref?.branch ?? "origin/master";
+        if (ref) execFileSync("git", ["update-ref", `refs/remotes/${branch}`, execFileSync("git", ["rev-parse", ref.ref], { cwd: root, encoding: "utf8" }).trim()], { cwd: dir });
+        if (!existsSync(join(dir, "node_modules"))) symlinkSync(join(root, "node_modules"), join(dir, "node_modules"), "dir");
+        copyFileSync(join(root, "scripts/spooky.sh"), join(dir, "scripts/spooky.sh"));
+        copyFileSync(join(root, "skills/spooky/SKILL.md"), join(dir, "skills/spooky/SKILL.md"));
+        cpSync(archive, join(dir, "scripts/cli-archive"), { recursive: true });
+        execFileSync("git", ["add", "scripts/spooky.sh", "scripts/cli-archive"], { cwd: dir });
+        execFileSync("git", ["-c", "user.name=Archive Guard", "-c", "user.email=archive-guard@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "--allow-empty", "--quiet", "-m", "valid archive baseline"], { cwd: dir });
+        scenario.change(dir);
+        if (committed) {
+          execFileSync("git", ["add", "-A"], { cwd: dir });
+          execFileSync("git", ["-c", "user.name=Archive Guard", "-c", "user.email=archive-guard@example.test", "-c", "commit.gpgsign=false", "-c", "core.hooksPath=/dev/null", "commit", "--quiet", "-m", scenario.name], { cwd: dir });
+        }
+        copyFileSync(join(root, "apps/web/src/lib/cli-archive.test.ts"), join(dir, "apps/web/src/lib/cli-archive.test.ts"));
+        const result = spawnSync(join(root, "node_modules/.bin/vitest"), ["run", "src/lib/cli-archive.test.ts", "--testNamePattern", "keeps every published"], {
+          cwd: join(dir, "apps/web"), env: { ...process.env, CI: "true", GITHUB_BASE_REF: branch.slice(7) }, encoding: "utf8",
+        });
+        const output = `${result.stdout}\n${result.stderr}`;
+        expect(result.status, `${scenario.name}, committed=${committed}\n${output}`).not.toBe(0);
+        expect(output, `${scenario.name}, committed=${committed}`).toContain(scenario.expected);
+      } finally { rmSync(dir, { recursive: true, force: true }); }
+    }
+  }, 120000);
+
+  it("fails clearly in CI when the base branch is unavailable, but keeps fixed checks locally", () => {
+    const dir = mkdtempSync(join(tmpdir(), "spooky-archive-no-base-"));
+    try {
+      expect(() => baseManifest(dir, { CI: "true", GITHUB_BASE_REF: "missing" })).toThrow("CI must check out the full base-branch history");
+      expect(baseManifest(dir, {})).toBeNull();
+      expect(defects(manifest.versions.filter((entry) => entry.script !== publishedScripts[0]))).toContain(`missing script ${publishedScripts[0]}`);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it("serves frozen plain names and rejects invalid route names", async () => {

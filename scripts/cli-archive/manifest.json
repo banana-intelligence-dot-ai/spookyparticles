@@ -85,6 +85,17 @@
         "spooky-fixer.sh": "b57f43596f44d51b9d09a561638d643ce65c7494f1f4f8e41d2a48a2571ceab7",
         "SKILL.md": "6a92952107ccc2099ecc63d3b31503020ae6c09163f5cadd58f5d895fd54bf7b"
       }
+    },
+    {
+      "commit": "current",
+      "script": "912a42850d6ef11f8d94b863e65e9a5dcc017690ff873330fab6fff3e21c25d6",
+      "fetch": "sha256",
+      "pins": {
+        "install.sh": "5d7a5e0d87cf13e9aeeb44a6e31db1580b57c731b252539f87a89fa7919a227f",
+        "spooky-inbox.sh": "e8ae42c9fac094faf501105f6a1200a314f80b744441f05fd5541f543892e677",
+        "spooky-fixer.sh": "b57f43596f44d51b9d09a561638d643ce65c7494f1f4f8e41d2a48a2571ceab7",
+        "SKILL.md": "e78e34155a6761267755ac9a7306cef1646c76f6706b3c7c438561a4a04ef8ea"
+      }
     }
   ]
 }

@@ -19,7 +19,7 @@ pin_for() {
     install.sh) echo 5d7a5e0d87cf13e9aeeb44a6e31db1580b57c731b252539f87a89fa7919a227f ;;
     spooky-inbox.sh) echo e8ae42c9fac094faf501105f6a1200a314f80b744441f05fd5541f543892e677 ;;
     spooky-fixer.sh) echo b57f43596f44d51b9d09a561638d643ce65c7494f1f4f8e41d2a48a2571ceab7 ;;
-    SKILL.md) echo 6a92952107ccc2099ecc63d3b31503020ae6c09163f5cadd58f5d895fd54bf7b ;;
+    SKILL.md) echo e78e34155a6761267755ac9a7306cef1646c76f6706b3c7c438561a4a04ef8ea ;;
   esac
 }
 # END pins
@@ -27,6 +27,10 @@ pin_for() {
 sha_of() {
   if command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
   else sha256sum "$1" | cut -d' ' -f1; fi
+}
+
+download_current_script() {
+  printf 'Download the current script: mkdir -p ~/.config/spooky && curl -fsS https://spookyparticles.com/spooky.sh -o "$HOME/.config/spooky/spooky.sh"\n' >&2
 }
 
 # Run from a repo checkout, the siblings sit next to this file. Run from the site copy
@@ -40,10 +44,16 @@ part() {
   if [ -f "$target" ] && [ "$(sha_of "$target")" = "$want" ]; then return 0; fi
   mkdir -p "$here/agent-inbox" || return 1
   tmp="$target.tmp.$$"
-  curl -fsS "$base_url/spooky-files/$want-$1" -o "$tmp" || { rm -f "$tmp"; printf 'Could not fetch %s from %s.\n' "$1" "$base_url" >&2; return 1; }
+  curl -fsS "$base_url/spooky-files/$want-$1" -o "$tmp" || {
+    rm -f "$tmp"
+    printf 'Could not fetch %s from %s.\n' "$1" "$base_url" >&2
+    download_current_script
+    return 1
+  }
   if [ "$(sha_of "$tmp")" != "$want" ]; then
     rm -f "$tmp"
-    printf 'Refusing %s: its sha256 is not the pinned value. Nothing was run. Download the current script: mkdir -p ~/.config/spooky && curl -fsS https://spookyparticles.com/spooky.sh -o "$HOME/.config/spooky/spooky.sh"\n' "$1" >&2
+    printf 'Refusing %s: its sha256 is not the pinned value. Nothing was run.\n' "$1" >&2
+    download_current_script
     return 1
   fi
   mv "$tmp" "$target"

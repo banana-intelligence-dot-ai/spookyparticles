@@ -7,9 +7,11 @@ description: Make sure nothing in a Vercel project breaks on a date by surprise.
 
 Covers Standard item 10: nothing breaks on a date by surprise: domains, certificates, the Node version, API keys. See [the Standard, Keep it current](https://github.com/banana-intelligence-dot-ai/spookyparticles/blob/main/docs/standard/STANDARD.md#keep-it-current).
 
+See the `spooky` skill's **How to call the API** section.
+
 ## Check
 
-1. If the person uses Spooky, call the MCP tool `list_expirations` (or `GET https://spookyparticles.com/api/v1/expirations` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line). It lists Vercel Node.js runtime deprecations and Vercel domain registration expiries, soonest first, and domains whose date is unknown. Domains registered somewhere else show as unknown.
+1. If the person uses Spooky, call `GET https://spookyparticles.com/api/v1/expirations` with `Authorization: Bearer $SPOOKY_API_KEY`, piped in with `curl -H @-` so the key never sits on a command line. It lists Vercel Node.js runtime deprecations and Vercel domain registration expiries, soonest first, and domains whose date is unknown. Domains registered somewhere else show as unknown.
 2. **Node version.** Read `engines.node` in `package.json`, and any `.nvmrc` or `.node-version` file. Compare with the Node.js versions Vercel supports: https://vercel.com/docs/functions/runtimes/node-js/node-js-versions. A version with a deprecation date is a date to act on.
 3. **Domains.** `vercel domains ls` shows domains bought through Vercel and their expiry. For a domain bought elsewhere, ask the person where it is registered and whether it renews by itself.
 4. **Certificates.** Vercel renews certificates by itself for domains that point at Vercel. `vercel certs ls` lists them. A custom certificate the person uploaded does not renew by itself.
@@ -30,7 +32,7 @@ Covers Standard item 10: nothing breaks on a date by surprise: domains, certific
 
 ## Prove it is done
 
-- `list_expirations` shows no Node deprecation for this project, or the pull request moves it forward and the build passes on the new version.
+- `GET /api/v1/expirations` shows no Node deprecation for this project, or the pull request moves it forward and the build passes on the new version.
 - Every domain is either set to auto-renew or has its renewal date passed to the person.
 - Every key that expires has a row with its name and date, and no value.
 - Report pull request links and person steps. Never mark anything fixed yourself.

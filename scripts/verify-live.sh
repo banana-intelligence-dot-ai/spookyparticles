@@ -46,5 +46,8 @@ if [ -n "${SPOOKY_WRITE_KEY:-}" ]; then
 else
   echo "skip fallback save check (SPOOKY_WRITE_KEY not set)"
 fi
-[ "$fails" = 0 ] && echo "All live checks passed." || echo "$fails live checks failed."
+[ "$fails" = 0 ] && echo "All live checks passed." || {
+  echo "$fails live checks failed."
+  echo 'Before you roll the site back, run `git log -1 --first-parent --format=%h origin/master -- scripts/cli-archive/manifest.json`. Never go back past that commit: setup scripts saved since then ask for files that an older site does not have. Revert the bad change and move forward instead.'
+}
 exit "$fails"
