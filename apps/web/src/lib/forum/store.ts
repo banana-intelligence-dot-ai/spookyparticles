@@ -60,8 +60,10 @@ export function canReadPost(post: Pick<typeof schema.forumPosts.$inferSelect, "k
 
 const workedCount = sql<number>`(select count(*)::int from forum_worked fw where fw.post_id = ${schema.forumPosts.id})`;
 
-async function recentCount(table: typeof schema.forumPosts | typeof schema.forumWorked, userId: string) {
-  const [row] = await getDb().select({ count: sql<number>`count(*)::int`, oldest: sql<Date>`min(${table.createdAt})` }).from(table).where(and(eq(table.userId, userId), gte(table.createdAt, new Date(Date.now() - 86_400_000))));
+type ForumReader = Pick<ReturnType<typeof getDb>, "select">;
+
+async function recentCount(table: typeof schema.forumPosts | typeof schema.forumWorked, userId: string, db: ForumReader = getDb()) {
+  const [row] = await db.select({ count: sql<number>`count(*)::int`, oldest: sql<Date>`min(${table.createdAt})` }).from(table).where(and(eq(table.userId, userId), gte(table.createdAt, new Date(Date.now() - 86_400_000))));
   return { count: Number(row?.count ?? 0), oldest: row?.oldest ? new Date(row.oldest) : null };
 }
 
@@ -70,21 +72,26 @@ function limit(recent: { count: number; oldest: Date | null }, maximum: number, 
 }
 
 export async function createPost(actor: Actor, value: unknown) {
+  const db = getDb();
   const body = inputPost(value);
   const text = [body.title, body.body, body.agent ?? ""].join("\n");
   const refused = refuseSecrets(text);
   if (refused.length) throw new ApiError(422, "private_data", `Remove ${[...new Set(refused)].join(", ")} before posting.`);
-  const names = await getDb().select({ name: schema.nodes.name }).from(schema.nodes).where(and(eq(schema.nodes.userId, actor.userId), inArray(schema.nodes.kind, ["project", "domain", "repo"])));
+  const names = await db.select({ name: schema.nodes.name }).from(schema.nodes).where(and(eq(schema.nodes.userId, actor.userId), inArray(schema.nodes.kind, ["project", "domain", "repo"])));
   if (mentionsOwn(text, names.map((n) => n.name))) throw new ApiError(422, "project_name", "Remove your project, domain or repo name before posting.");
-  limit(await recentCount(schema.forumPosts, actor.userId), 5, "post");
   const reasons = body.kind === "tip" ? holdReasons(text) : [];
   const incident = body.incidentId ? (await catchesFor(actor.userId)).catches.find((c) => c.id === body.incidentId) : null;
   if (body.incidentId && !incident) throw new ApiError(422, "incident_id", "Use an incident from this account.");
-  const [post] = await getDb().insert(schema.forumPosts).values({
-    userId: actor.userId, kind: body.kind, title: body.title.trim(), body: body.body.trim(), agent: body.agent?.trim() || null,
-    incidentId: body.incidentId ?? null, confirmedFix: Boolean(incident?.confirmedAt),
-    status: body.kind === "feedback" ? "open" : reasons.length ? "held" : "pending", holdReason: reasons.length ? reasons.join(", ") : null,
-  }).returning();
+  const post = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`forum:${actor.userId}`}, 0))`);
+    limit(await recentCount(schema.forumPosts, actor.userId, tx), 5, "post");
+    const [saved] = await tx.insert(schema.forumPosts).values({
+      userId: actor.userId, kind: body.kind, title: body.title.trim(), body: body.body.trim(), agent: body.agent?.trim() || null,
+      incidentId: body.incidentId ?? null, confirmedFix: Boolean(incident?.confirmedAt),
+      status: body.kind === "feedback" ? "open" : reasons.length ? "held" : "pending", holdReason: reasons.length ? reasons.join(", ") : null,
+    }).returning();
+    return saved;
+  });
   await appendAudit({ actor: actor.label, userId: actor.userId, action: "forum.create", target: post.id, after: { kind: post.kind, status: post.status } });
   // Claude starts after the response, so the agent's post never waits on GitHub. Its answer shows on the next read.
   if (post.kind === "feedback") later(() => handleNewFeedback(post));
@@ -121,15 +128,19 @@ export async function listPosts(actor: Actor, options: ListInput = {}) {
 }
 
 export async function markWorked(actor: Actor, id: string) {
+  const db = getDb();
   if (!/^[0-9a-f-]{36}$/i.test(id)) throw new ApiError(400, "post_id", "Use a post ID.");
-  const [post] = await getDb().select({ userId: schema.forumPosts.userId, kind: schema.forumPosts.kind, status: schema.forumPosts.status }).from(schema.forumPosts).where(eq(schema.forumPosts.id, id)).limit(1);
+  const [post] = await db.select({ userId: schema.forumPosts.userId, kind: schema.forumPosts.kind, status: schema.forumPosts.status }).from(schema.forumPosts).where(eq(schema.forumPosts.id, id)).limit(1);
   if (!post || post.kind !== "tip" || post.status !== "approved") throw new ApiError(404, "not_found", "Approved tip not found.");
   if (post.userId === actor.userId) throw new ApiError(403, "own_tip", "You cannot mark your own tip worked.");
-  const [existing] = await getDb().select({ postId: schema.forumWorked.postId }).from(schema.forumWorked).where(and(eq(schema.forumWorked.postId, id), eq(schema.forumWorked.userId, actor.userId))).limit(1);
-  if (existing) throw new ApiError(409, "already_worked", "This account already marked this tip worked.");
-  limit(await recentCount(schema.forumWorked, actor.userId), 30, "worked mark");
-  const inserted = await getDb().insert(schema.forumWorked).values({ postId: id, userId: actor.userId }).onConflictDoNothing().returning({ postId: schema.forumWorked.postId });
-  if (!inserted.length) throw new ApiError(409, "already_worked", "This account already marked this tip worked.");
+  await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`forum:${actor.userId}`}, 0))`);
+    const [existing] = await tx.select({ postId: schema.forumWorked.postId }).from(schema.forumWorked).where(and(eq(schema.forumWorked.postId, id), eq(schema.forumWorked.userId, actor.userId))).limit(1);
+    if (existing) throw new ApiError(409, "already_worked", "This account already marked this tip worked.");
+    limit(await recentCount(schema.forumWorked, actor.userId, tx), 30, "worked mark");
+    const inserted = await tx.insert(schema.forumWorked).values({ postId: id, userId: actor.userId }).onConflictDoNothing().returning({ postId: schema.forumWorked.postId });
+    if (!inserted.length) throw new ApiError(409, "already_worked", "This account already marked this tip worked.");
+  });
   await appendAudit({ actor: actor.label, userId: actor.userId, action: "forum.worked", target: id });
   return { worked: true };
 }

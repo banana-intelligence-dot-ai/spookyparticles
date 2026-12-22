@@ -4,8 +4,9 @@
  * with read-only tools bound to the caller. Nothing here logs message text.
  */
 import type Anthropic from "@anthropic-ai/sdk";
-import { anthropic, apiReason } from "@/lib/extract/claude";
+import { anthropic, apiReason, usageOf, type ModelUsage } from "@/lib/extract/claude";
 import { ApiError } from "@/lib/api-error";
+import { assertModelBudget, ModelBudgetExceeded, recordModelUsage, type ModelStage } from "@/lib/model-usage";
 import { setupMarkdown } from "@/lib/setup-markdown";
 import { helpData } from "./data";
 import { capMessages, type HelpMessage } from "./input";
@@ -30,6 +31,8 @@ export type HelpDeps = {
   data: HelpData;
   setup: () => string;
   now: () => number;
+  assertBudget: (userId: string, stage?: ModelStage) => Promise<void>;
+  recordUsage: (input: { userId: string; connectionId: null; stage: "help"; usage: ModelUsage }) => Promise<void>;
 };
 
 const UNSURE = "I could not finish that answer. Try a shorter question, or read the setup guide at /setup.md.";
@@ -58,6 +61,18 @@ export async function askHelp(userId: string, messages: HelpMessage[], deps: Hel
     const mustAnswer = round === MAX_ROUNDS - 1 || deps.now() - started > TOTAL_BUDGET_MS - REQUEST_TIMEOUT_MS;
     let m: Anthropic.Beta.BetaMessage;
     try {
+      await deps.assertBudget(userId, "help");
+    } catch (err) {
+      if (err instanceof ModelBudgetExceeded) {
+        if (round > 0) return finish(UNSURE);
+        const message = err.cap === "day"
+          ? "Help has reached today's limit. Read /setup.md, or try again tomorrow."
+          : "Help has reached this account's limit for the last 30 days. Read /setup.md.";
+        throw new ApiError(429, "help_budget", message);
+      }
+      throw new ApiError(502, "help_unavailable", "Help is not available right now. Try again in a minute, or read /setup.md.");
+    }
+    try {
       m = await deps.client().beta.messages.create(
         {
           model: HELP_MODEL,
@@ -78,6 +93,7 @@ export async function askHelp(userId: string, messages: HelpMessage[], deps: Hel
       console.error("[help] model call failed", apiReason(err));
       throw new ApiError(502, "help_unavailable", "Help is not available right now. Try again in a minute, or read /setup.md.");
     }
+    await deps.recordUsage({ userId, connectionId: null, stage: "help", usage: usageOf(m.model, m) });
     if (m.stop_reason === "refusal") return finish(OFF_TOPIC_LINE);
     if (m.stop_reason !== "tool_use") return finish(textOf(m.content));
     // Pass the whole turn back unchanged (thinking and fallback blocks included).
@@ -104,6 +120,8 @@ export async function helpFor(userId: string, body: unknown, deps?: Partial<Help
     data: deps?.data ?? helpData,
     setup: deps?.setup ?? setupMarkdown,
     now: deps?.now ?? Date.now,
+    assertBudget: deps?.assertBudget ?? assertModelBudget,
+    recordUsage: deps?.recordUsage ?? recordModelUsage,
   });
 }
 

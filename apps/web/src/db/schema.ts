@@ -562,7 +562,7 @@ export const modelUsage = pgTable(
     id: uuid("id").primaryKey().defaultRandom(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     connectionId: uuid("connection_id").references(() => connections.id, { onDelete: "set null" }),
-    stage: text("stage").$type<"sender_verdict" | "extract_cheap" | "extract_escalate" | "recipe_build">().notNull(),
+    stage: text("stage").$type<"sender_verdict" | "extract_cheap" | "extract_escalate" | "recipe_build" | "help">().notNull(),
     model: text("model").notNull(),
     inputTokens: integer("input_tokens").notNull(),
     outputTokens: integer("output_tokens").notNull(),

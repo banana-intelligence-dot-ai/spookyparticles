@@ -40,10 +40,10 @@ part() {
   if [ -f "$target" ] && [ "$(sha_of "$target")" = "$want" ]; then return 0; fi
   mkdir -p "$here/agent-inbox" || return 1
   tmp="$target.tmp.$$"
-  curl -fsS "$base_url/spooky-files/$1" -o "$tmp" || { rm -f "$tmp"; printf 'Could not fetch %s from %s.\n' "$1" "$base_url" >&2; return 1; }
+  curl -fsS "$base_url/spooky-files/$want-$1" -o "$tmp" || { rm -f "$tmp"; printf 'Could not fetch %s from %s.\n' "$1" "$base_url" >&2; return 1; }
   if [ "$(sha_of "$tmp")" != "$want" ]; then
     rm -f "$tmp"
-    printf 'Refusing %s: its sha256 is not the pinned value. Nothing was run.\n' "$1" >&2
+    printf 'Refusing %s: its sha256 is not the pinned value. Nothing was run. Download the current script: mkdir -p ~/.config/spooky && curl -fsS https://spookyparticles.com/spooky.sh -o "$HOME/.config/spooky/spooky.sh"\n' "$1" >&2
     return 1
   fi
   mv "$tmp" "$target"

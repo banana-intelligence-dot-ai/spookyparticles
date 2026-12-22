@@ -5,7 +5,17 @@
 import { appUrl } from "@/lib/env";
 import { buildMcpToolSurface } from "@/lib/mcp/consolidation";
 import { toolsFor } from "@/lib/mcp/tools";
-import { cliSha256 } from "@/lib/cli-files";
+import { cliSha256, currentPartSha256 } from "@/lib/cli-files";
+
+/** The current fixer's address. Without its checksum, use the frozen plain name, so the page still answers. */
+function fixerFile(): string {
+  try {
+    return `${currentPartSha256("spooky-fixer.sh")}-spooky-fixer.sh`;
+  } catch (error) {
+    console.error("setup.md: fixer sha256 unavailable, plain name used", error);
+    return "spooky-fixer.sh";
+  }
+}
 
 function toolCountName(count: number): string {
   const small = ["Zero", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen"];
@@ -205,7 +215,7 @@ Only on your human's yes to the full setup (see the end of **Start**) do you go 
    \`\`\`
 
    They paste the token at both prompts. Then you do the rest for each project repo, as **Always on: a fix job in GitHub** shows: add the workflow by pull request, set the secret without seeing it, add the responder. Skip any repo they leave out.
-7. Offer the fixer on this computer too, so an agent tries a fix when no session is open. It needs Claude Code or Codex signed in on this computer, and \`gh\` signed in for private repos. It proposes code fixes in their repos, as commits or pull requests their own rules allow. On a yes, this clones every repo they deploy into \`~/spooky-fixer\` and writes its config (to leave repos out, you download \`https://spookyparticles.com/spooky-files/spooky-fixer.sh\` to \`~/.config/spooky/agent-inbox/spooky-fixer.sh\` and your human runs \`sh ~/.config/spooky/agent-inbox/spooky-fixer.sh --setup\` in their own terminal instead):
+7. Offer the fixer on this computer too, so an agent tries a fix when no session is open. It needs Claude Code or Codex signed in on this computer, and \`gh\` signed in for private repos. It proposes code fixes in their repos, as commits or pull requests their own rules allow. On a yes, this clones every repo they deploy into \`~/spooky-fixer\` and writes its config (to leave repos out, you download \`https://spookyparticles.com/spooky-files/${fixerFile()}\` to \`~/.config/spooky/agent-inbox/spooky-fixer.sh\` and your human runs \`sh ~/.config/spooky/agent-inbox/spooky-fixer.sh --setup\` in their own terminal instead):
 
    \`\`\`bash
    sh "$HOME/.config/spooky/spooky.sh" fixer

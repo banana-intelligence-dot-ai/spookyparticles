@@ -24,7 +24,7 @@ export const nextConfig: NextConfig = {
     "/vibeops": ["./content/vibeops.md"],
     "/automate-fixes": ["./content/automate-fixes.md"],
     "/releases": ["./content/releases.md"],
-    // setupMarkdown() prints the sha256 of content/cli/spooky.sh, so every route that can call it needs the file.
+    // setupMarkdown() prints the sha256 of content/cli/spooky.sh. The glob also traces cli/archive/** for every historical script route.
     "/setup.md": ["./content/cli/**"],
     "/api/v1/help": ["./content/cli/**"],
     "/api/mcp": ["./content/cli/**"],

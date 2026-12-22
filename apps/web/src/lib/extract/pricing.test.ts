@@ -2,6 +2,11 @@ import { describe, expect, it } from "vitest";
 import { costCents, tokenValueUsd, tokenValueUsdForModels } from "./pricing";
 
 describe("costCents", () => {
+  it("charges for cache writes and preserves the cost when they are absent", () => {
+    expect(costCents({ model: "claude-sonnet-5-5", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 10_000 })).toBe(3);
+    expect(costCents({ model: "claude-sonnet-5-5", inputTokens: 10_000, outputTokens: 1_000, cacheReadTokens: 0 })).toBe(3);
+  });
+
   it("prices all three token classes for each model", () => {
     expect(costCents({ model: "claude-haiku-5-5", inputTokens: 50_000, outputTokens: 100_000, cacheReadTokens: 50_000 })).toBe(6);
     expect(costCents({ model: "claude-sonnet-5-5", inputTokens: 100_000, outputTokens: 100_000, cacheReadTokens: 100_000 })).toBe(121);
@@ -16,6 +21,7 @@ describe("costCents", () => {
 
   it("uses Haiku's long-context rate over 100,000 prompt tokens", () => {
     expect(costCents({ model: "claude-haiku-5-5", inputTokens: 100_001, outputTokens: 10_000, cacheReadTokens: 0 })).toBe(8);
+    expect(costCents({ model: "claude-haiku-5-5", inputTokens: 90_000, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 10_001 })).toBe(6);
   });
 });
 

@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/lib/actor";
 
-const state = vi.hoisted(() => ({ responses: [] as unknown[][], sets: [] as unknown[], audit: vi.fn(), admin: vi.fn(), dispatch: vi.fn(), deliver: vi.fn() }));
+const state = vi.hoisted(() => ({ responses: [] as unknown[][], sets: [] as unknown[], executes: [] as unknown[], transactions: vi.fn(), audit: vi.fn(), admin: vi.fn(), dispatch: vi.fn(), deliver: vi.fn() }));
 vi.mock("@/db", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/db")>();
   const chain = (): Record<string, unknown> => {
     const query: Record<string, unknown> = {};
     for (const method of ["select", "from", "where", "orderBy", "limit", "update", "values", "returning"]) query[method] = () => query;
     query.set = (value: unknown) => { state.sets.push(value); return query; };
+    query.execute = async (statement: unknown) => { state.executes.push(statement); return { rows: [] }; };
+    query.transaction = (run: (tx: Record<string, unknown>) => Promise<unknown>) => state.transactions(run, chain());
     query.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => Promise.resolve(state.responses.shift() ?? []).then(resolve, reject);
     return query;
   };
@@ -29,6 +31,8 @@ const feedback = (overrides: Record<string, unknown> = {}) => ({ id, userId: "ag
 beforeEach(() => {
   state.responses = [];
   state.sets = [];
+  state.executes = [];
+  state.transactions.mockReset().mockImplementation((run, tx) => run(tx));
   state.audit.mockReset().mockResolvedValue(undefined);
   state.admin.mockReset().mockResolvedValue(true);
   state.dispatch.mockReset().mockResolvedValue({ ok: true });
@@ -121,6 +125,22 @@ describe("new feedback drafts itself", () => {
     expect(state.dispatch).not.toHaveBeenCalled();
   });
 
+  it("serializes the daily count and claim, so one remaining draft starts once", async () => {
+    let tail = Promise.resolve<unknown>(undefined);
+    state.transactions.mockImplementation((run, tx) => {
+      const next = tail.then(() => run(tx));
+      tail = next.catch(() => undefined);
+      return next;
+    });
+    const other = feedback({ id: "22222222-2222-4222-8222-222222222222" });
+    state.responses.push([maker("maker")], [maker("maker")], [{ n: DAILY_DRAFTS - 1 }], [{ id }], [{ n: DAILY_DRAFTS }]);
+    const outcomes = await Promise.all([autoDraft(feedback()), autoDraft(other)]);
+    expect(outcomes.sort()).toEqual(["capped", "started"]);
+    expect(state.dispatch).toHaveBeenCalledOnce();
+    expect(state.transactions).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(state.executes)).toContain("pg_advisory_xact_lock");
+  });
+
   it("a row on the admin address that is not verified is not a maker (#90 r2)", async () => {
     state.responses.push([maker("stranger", false)]);
     await expect(autoDraft(feedback())).resolves.toBe("no_maker");
@@ -134,7 +154,7 @@ describe("new feedback drafts itself", () => {
 
   it("tries the next maker when one connection fails, and reports failure when all do", async () => {
     state.dispatch.mockResolvedValueOnce({ ok: false, reason: "http 404" }).mockResolvedValueOnce({ ok: true });
-    state.responses.push([maker("m1"), maker("m2")], [{ n: 0 }], [{ id }], [], [{ id }]);
+    state.responses.push([maker("m1"), maker("m2")], [{ n: 0 }], [{ id }], [], [{ n: 0 }], [{ id }]);
     await expect(autoDraft(feedback())).resolves.toBe("started");
     expect(state.dispatch.mock.calls.map((c) => c[0])).toEqual(["m1", "m2"]);
     state.dispatch.mockReset().mockResolvedValue({ ok: false, reason: "http 404" });

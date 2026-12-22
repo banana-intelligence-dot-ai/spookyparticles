@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ApiError } from "@/lib/http";
+import { ModelBudgetExceeded } from "@/lib/model-usage";
 import { askHelp, helpFor, HelpLimitError, HELP_MODEL, HELP_MAX_TOKENS, type HelpDeps } from "./ask";
 import { capMessages, HELP_MAX_CHARS, HELP_MAX_MESSAGES } from "./input";
 import { createHelpLimiter } from "./limits";
@@ -178,35 +179,69 @@ describe("createHelpLimiter", () => {
 });
 
 type Create = (body: Record<string, unknown>, opts: Record<string, unknown>) => Promise<unknown>;
-function deps(create: Create, data: HelpData = fakeData()): HelpDeps {
-  return { client: () => ({ beta: { messages: { create } } }) as never, data, setup: () => "# setup", now: () => 0 };
+function deps(create: Create, data: HelpData = fakeData(), budget = vi.fn(async () => undefined), usage = vi.fn(async () => undefined)): HelpDeps {
+  return { client: () => ({ beta: { messages: { create } } }) as never, data, setup: () => "# setup", now: () => 0, assertBudget: budget, recordUsage: usage };
 }
 
 describe("askHelp", () => {
   it("calls Sonnet with the tools, runs a tool round, and answers with links", async () => {
+    const budget = vi.fn(async () => undefined);
+    const usage = vi.fn(async () => undefined);
     const create = vi.fn<Create>()
-      .mockResolvedValueOnce({ stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "whats_broken", input: {} }] })
-      .mockResolvedValueOnce({ stop_reason: "end_turn", content: [{ type: "text", text: "me/site failed — a type error. See /app/projects." }] });
-    const out = await askHelp("me", [{ role: "user", content: "Why is this red?" }], deps(create));
+      .mockResolvedValueOnce({ model: "claude-sonnet-5-5", usage: { input_tokens: 10, output_tokens: 2, cache_creation_input_tokens: 37_000 }, stop_reason: "tool_use", content: [{ type: "tool_use", id: "t1", name: "whats_broken", input: {} }] })
+      .mockResolvedValueOnce({ model: "claude-sonnet-5-5-fallback", usage: { input_tokens: 20, output_tokens: 4, cache_read_input_tokens: 3, cache_creation_input_tokens: null }, stop_reason: "end_turn", content: [{ type: "text", text: "me/site failed — a type error. See /app/projects." }] });
+    const out = await askHelp("me", [{ role: "user", content: "Why is this red?" }], deps(create, fakeData(), budget, usage));
     expect(out).toEqual({ answer: "me/site failed, a type error. See /app/projects.", links: [{ label: "Projects", href: "/app/projects" }] });
     const [body, opts] = create.mock.calls[0];
     expect(body).toMatchObject({ model: HELP_MODEL, max_tokens: HELP_MAX_TOKENS, fallbacks: "default", tool_choice: { type: "auto" } });
     expect(opts).toMatchObject({ timeout: 20_000, maxRetries: 1 });
     const second = create.mock.calls[1][0].messages as { role: string; content: unknown }[];
     expect(second.at(-1)).toMatchObject({ role: "user", content: [{ type: "tool_result", tool_use_id: "t1" }] });
+    expect(budget).toHaveBeenCalledTimes(2);
+    expect(budget).toHaveBeenNthCalledWith(1, "me", "help");
+    expect(budget).toHaveBeenNthCalledWith(2, "me", "help");
+    expect(usage.mock.calls).toEqual([
+      [{ userId: "me", connectionId: null, stage: "help", usage: { model: "claude-sonnet-5-5", inputTokens: 10, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 37_000 } }],
+      [{ userId: "me", connectionId: null, stage: "help", usage: { model: "claude-sonnet-5-5-fallback", inputTokens: 20, outputTokens: 4, cacheReadTokens: 3, cacheWriteTokens: 0 } }],
+    ]);
+  });
+
+  it("makes no model call when a database budget is spent", async () => {
+    const create = vi.fn<Create>();
+    const day = deps(create, fakeData(), vi.fn(async () => { throw new ModelBudgetExceeded("day"); }));
+    await expect(askHelp("me", [{ role: "user", content: "q" }], day)).rejects.toMatchObject({
+      status: 429, code: "help_budget", message: "Help has reached today's limit. Read /setup.md, or try again tomorrow.",
+    });
+    const user = deps(create, fakeData(), vi.fn(async () => { throw new ModelBudgetExceeded("user"); }));
+    await expect(askHelp("me", [{ role: "user", content: "q" }], user)).rejects.toMatchObject({
+      status: 429, code: "help_budget", message: "Help has reached this account's limit for the last 30 days. Read /setup.md.",
+    });
+    const broken = deps(create, fakeData(), vi.fn(async () => { throw new Error("database down"); }));
+    await expect(askHelp("me", [{ role: "user", content: "q" }], broken)).rejects.toMatchObject({ status: 502, code: "help_unavailable" });
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("stops with the unsure answer when the budget is spent between tool rounds", async () => {
+    const create = vi.fn<Create>().mockResolvedValue({ model: HELP_MODEL, usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "tool_use", content: [{ type: "tool_use", id: "t", name: "list_jobs", input: {} }] });
+    const budget = vi.fn().mockResolvedValueOnce(undefined).mockRejectedValueOnce(new ModelBudgetExceeded("day"));
+    const out = await askHelp("me", [{ role: "user", content: "q" }], deps(create, fakeData(), budget));
+    expect(out.answer).toContain("I could not finish that answer");
+    expect(create).toHaveBeenCalledOnce();
   });
 
   it("forces an answer on the last round and answers a refusal with the off-topic line", async () => {
-    const loop = vi.fn<Create>().mockResolvedValue({ stop_reason: "tool_use", content: [{ type: "tool_use", id: "t", name: "list_jobs", input: {} }] });
+    const loop = vi.fn<Create>().mockResolvedValue({ model: HELP_MODEL, usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "tool_use", content: [{ type: "tool_use", id: "t", name: "list_jobs", input: {} }] });
     await askHelp("me", [{ role: "user", content: "q" }], deps(loop));
     expect(loop).toHaveBeenCalledTimes(4);
     expect(loop.mock.calls[3][0]).toMatchObject({ tool_choice: { type: "none" } });
-    const refuse = vi.fn<Create>().mockResolvedValue({ stop_reason: "refusal", content: [] });
-    expect((await askHelp("me", [{ role: "user", content: "q" }], deps(refuse))).answer).toBe(OFF_TOPIC_LINE);
+    const refuse = vi.fn<Create>().mockResolvedValue({ model: HELP_MODEL, usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "refusal", content: [] });
+    const refusalUsage = vi.fn(async () => undefined);
+    expect((await askHelp("me", [{ role: "user", content: "q" }], deps(refuse, fakeData(), vi.fn(async () => undefined), refusalUsage))).answer).toBe(OFF_TOPIC_LINE);
+    expect(refusalUsage).toHaveBeenCalledOnce();
   });
 
   it("scrubs a key the model repeats", async () => {
-    const create = vi.fn<Create>().mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: "Your key sp_live1234567890 was pasted." }] });
+    const create = vi.fn<Create>().mockResolvedValue({ model: HELP_MODEL, usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "end_turn", content: [{ type: "text", text: "Your key sp_live1234567890 was pasted." }] });
     expect((await askHelp("me", [{ role: "user", content: "q" }], deps(create))).answer).toBe("Your key [hidden] was pasted.");
   });
 

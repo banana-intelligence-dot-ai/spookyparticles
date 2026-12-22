@@ -15,6 +15,12 @@ const create = vi.fn();
 vi.mock("@/lib/extract/claude", () => ({
   anthropic: () => ({ beta: { messages: { create } } }),
   apiReason: () => "model error",
+  usageOf: (model: string, message: { usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } }) => ({ model, inputTokens: message.usage.input_tokens, outputTokens: message.usage.output_tokens, cacheReadTokens: message.usage.cache_read_input_tokens ?? 0, cacheWriteTokens: message.usage.cache_creation_input_tokens ?? 0 }),
+}));
+vi.mock("@/lib/model-usage", () => ({
+  assertModelBudget: vi.fn(async () => undefined),
+  recordModelUsage: vi.fn(async () => undefined),
+  ModelBudgetExceeded: class ModelBudgetExceeded extends Error {},
 }));
 
 const { POST } = await import("@/app/api/v1/help/route");
@@ -26,7 +32,7 @@ const ask = (content = "How does the fixer work?") => post({ messages: [{ role: 
 let n = 0;
 beforeEach(() => {
   create.mockReset();
-  create.mockResolvedValue({ stop_reason: "end_turn", content: [{ type: "text", text: "It runs on your computer. See /setup.md." }] });
+  create.mockResolvedValue({ model: "claude-sonnet-5-5", usage: { input_tokens: 1, output_tokens: 1 }, stop_reason: "end_turn", content: [{ type: "text", text: "It runs on your computer. See /setup.md." }] });
   requireActor.mockReset();
   // A fresh user per test, so the in-memory limit starts full.
   const userId = `user-${++n}`;

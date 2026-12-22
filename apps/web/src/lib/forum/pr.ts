@@ -6,7 +6,7 @@
  * so the workflow only lets Claude edit files, and a fixed step pushes a new branch: never the default one.
  */
 import { adminUserIds } from "@/lib/admin";
-import { and, count, eq, gte } from "drizzle-orm";
+import { and, count, eq, gte, sql } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Actor } from "@/lib/actor";
 import { appendAudit } from "@/lib/audit";
@@ -57,11 +57,22 @@ export async function notifyMakers(post: Post, outcome: Exclude<AutoOutcome, "st
 }
 
 /** Claim one open feedback post and start the workflow through a maker's GitHub connection. Undoes its own claim on failure. */
-async function startDraft(makerId: string, post: Post, actorLabel: string): Promise<{ claimed: boolean; ok: boolean; reason?: string }> {
+async function startDraft(makerId: string, post: Post, actorLabel: string, enforceDailyCap = false): Promise<{ claimed: boolean; ok: boolean; capped?: boolean; reason?: string }> {
   const db = getDb();
-  // Only open feedback moves, so a double tap or a racing request starts one run.
-  const [claimed] = await db.update(schema.forumPosts).set({ status: "answered", answer: PR_ANSWER, answeredAt: new Date(), updatedAt: new Date() })
-    .where(and(eq(schema.forumPosts.id, post.id), eq(schema.forumPosts.kind, "feedback"), eq(schema.forumPosts.status, "open"))).returning({ id: schema.forumPosts.id });
+  const claim = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended('forum-auto-draft', 0))`);
+    if (enforceDailyCap) {
+      const [recent] = await tx.select({ n: count() }).from(schema.forumPosts)
+        .where(and(eq(schema.forumPosts.answer, PR_ANSWER), gte(schema.forumPosts.answeredAt, new Date(Date.now() - 86_400_000))));
+      if ((recent?.n ?? 0) >= DAILY_DRAFTS) return { capped: true as const, claimed: null };
+    }
+    // Only open feedback moves, so a double tap or a racing request starts one run.
+    const [claimed] = await tx.update(schema.forumPosts).set({ status: "answered", answer: PR_ANSWER, answeredAt: new Date(), updatedAt: new Date() })
+      .where(and(eq(schema.forumPosts.id, post.id), eq(schema.forumPosts.kind, "feedback"), eq(schema.forumPosts.status, "open"))).returning({ id: schema.forumPosts.id });
+    return { capped: false as const, claimed };
+  });
+  if (claim.capped) return { claimed: false, ok: false, capped: true };
+  const claimed = claim.claimed;
   if (!claimed) return { claimed: false, ok: false };
   let result: { ok: boolean; reason?: string };
   try {
@@ -91,12 +102,9 @@ export async function autoDraft(post: Post): Promise<AutoOutcome> {
   if (injectionReasons([post.title, post.body].join("\n")).length) return "held";
   const makers = await makerIds();
   if (!makers.length) return "no_maker";
-  // Counts live claims, which are written before each dispatch and undone on failure.
-  const [recent] = await getDb().select({ n: count() }).from(schema.forumPosts)
-    .where(and(eq(schema.forumPosts.answer, PR_ANSWER), gte(schema.forumPosts.answeredAt, new Date(Date.now() - 86_400_000))));
-  if ((recent?.n ?? 0) >= DAILY_DRAFTS) return "capped";
   for (const maker of makers) {
-    const r = await startDraft(maker, post, "system:feedback");
+    const r = await startDraft(maker, post, "system:feedback", true);
+    if (r.capped) return "capped";
     if (r.ok) return "started";
     if (!r.claimed) return "failed";
   }

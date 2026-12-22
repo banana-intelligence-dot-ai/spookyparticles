@@ -90,16 +90,17 @@ export function emailBlock(e: EmailText, maxChars: number): string {
   return `<email>\n${lines.join("\n")}\n</email>`;
 }
 
-export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number };
+export type ModelUsage = { model: string; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheWriteTokens?: number };
 
 export type ModelResult<T> = { ok: true; value: T; usage: ModelUsage } | { ok: false; reason: string; usage: ModelUsage | null };
 
-function usageOf(model: string, m: { usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null } }): ModelUsage {
+export function usageOf(model: string, m: { usage: { input_tokens: number; output_tokens: number; cache_read_input_tokens?: number | null; cache_creation_input_tokens?: number | null } }): ModelUsage {
   return {
     model,
     inputTokens: m.usage.input_tokens,
     outputTokens: m.usage.output_tokens,
     cacheReadTokens: m.usage.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: m.usage.cache_creation_input_tokens ?? 0,
   };
 }
 

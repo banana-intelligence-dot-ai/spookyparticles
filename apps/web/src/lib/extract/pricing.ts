@@ -17,8 +17,9 @@ function priceFor(model: string, longContext: boolean) {
 
 /** Round each call up to a cent so a small call cannot silently bypass a cap. */
 export function costCents(usage: ModelUsage): number {
-  const price = priceFor(usage.model, usage.inputTokens + usage.cacheReadTokens > 100_000) ?? PRICES["claude-opus-5-5"];
-  return Math.ceil((usage.inputTokens * price.input + usage.outputTokens * price.output + usage.cacheReadTokens * price.cacheRead) / 10_000);
+  const cacheWriteTokens = usage.cacheWriteTokens ?? 0;
+  const price = priceFor(usage.model, usage.inputTokens + usage.cacheReadTokens + cacheWriteTokens > 100_000) ?? PRICES["claude-opus-5-5"];
+  return Math.ceil((usage.inputTokens * price.input + usage.outputTokens * price.output + usage.cacheReadTokens * price.cacheRead + cacheWriteTokens * price.cacheWrite) / 10_000);
 }
 
 /** API-rate value in dollars for usage recovered from an agent session log. */

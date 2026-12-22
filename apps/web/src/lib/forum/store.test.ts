@@ -1,13 +1,15 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Actor } from "@/lib/actor";
 
-const state = vi.hoisted(() => ({ responses: [] as unknown[][], values: [] as unknown[], audit: vi.fn(), admin: vi.fn(), catches: vi.fn() }));
+const state = vi.hoisted(() => ({ responses: [] as unknown[][], values: [] as unknown[], executes: [] as unknown[], transactions: vi.fn(), audit: vi.fn(), admin: vi.fn(), catches: vi.fn() }));
 vi.mock("@/db", async (importOriginal) => {
   const original = await importOriginal<typeof import("@/db")>();
   const chain = (): Record<string, unknown> => {
     const query: Record<string, unknown> = {};
     for (const method of ["select", "from", "where", "orderBy", "limit", "insert", "returning", "onConflictDoNothing", "update", "set"]) query[method] = () => query;
     query.values = (value: unknown) => { state.values.push(value); return query; };
+    query.execute = async (statement: unknown) => { state.executes.push(statement); return { rows: [] }; };
+    query.transaction = (run: (tx: Record<string, unknown>) => Promise<unknown>) => state.transactions(run, chain());
     query.then = (resolve: (value: unknown) => unknown, reject: (reason: unknown) => unknown) => Promise.resolve(state.responses.shift() ?? []).then(resolve, reject);
     return query;
   };
@@ -26,6 +28,8 @@ const row = (overrides: Record<string, unknown> = {}) => ({ id, userId: "owner",
 beforeEach(() => {
   state.responses = [];
   state.values = [];
+  state.executes = [];
+  state.transactions.mockReset().mockImplementation((run, tx) => run(tx));
   state.audit.mockReset().mockResolvedValue(undefined);
   state.admin.mockReset().mockResolvedValue(false);
   state.catches.mockReset().mockResolvedValue({ catches: [] });
@@ -75,6 +79,24 @@ describe("forum store", () => {
     await expect(createPost(actor("owner"), { kind: "tip", title: "Tip", body: "Export GET." })).rejects.toBeInstanceOf(ForumLimitError);
   });
 
+  it("serializes the post count and insert, so one remaining post saves once", async () => {
+    let tail = Promise.resolve<unknown>(undefined);
+    state.transactions.mockImplementation((run, tx) => {
+      const next = tail.then(() => run(tx));
+      tail = next.catch(() => undefined);
+      return next;
+    });
+    state.responses.push([], [], [{ count: 4, oldest: null }], [row()], [{ count: 5, oldest: new Date(Date.now() - 1000) }]);
+    const results = await Promise.allSettled([
+      createPost(actor("owner"), { kind: "tip", title: "First", body: "Export GET." }),
+      createPost(actor("owner"), { kind: "tip", title: "Second", body: "Export POST." }),
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual(["fulfilled", "rejected"]);
+    expect(state.transactions).toHaveBeenCalledTimes(2);
+    expect(state.values).toHaveLength(1);
+    expect(JSON.stringify(state.executes)).toContain("pg_advisory_xact_lock");
+  });
+
   it("creates private feedback, audits metadata only, and marks suspicious tips held", async () => {
     state.responses.push([], [{ count: 0, oldest: null }], [row({ kind: "feedback", status: "open", body: "A private note" })]);
     expect(await createPost(actor("owner"), { kind: "feedback", title: "Help", body: "A private note" })).toMatchObject({ kind: "feedback", status: "open" });
@@ -111,6 +133,8 @@ describe("forum store", () => {
     expect(await markWorked(actor("viewer"), id)).toEqual({ worked: true });
     expect(state.values[0]).toEqual({ postId: id, userId: "viewer" });
     expect(state.audit).toHaveBeenCalledWith(expect.objectContaining({ action: "forum.worked", target: id }));
+    expect(state.transactions).toHaveBeenCalledOnce();
+    expect(JSON.stringify(state.executes)).toContain("pg_advisory_xact_lock");
   });
 
   it("lets a write key hide a tip but only a person or a full control key approve one", async () => {

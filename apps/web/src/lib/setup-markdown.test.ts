@@ -1,4 +1,5 @@
 import { execFileSync, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -240,7 +241,7 @@ describe("setup markdown: the downloaded script", () => {
       const ok = run(real);
       expect(ok.status).toBe(0);
       expect(readFileSync(target)).toEqual(readFileSync(real));
-      expect(readFileSync(join(dir, "log"), "utf8")).toContain("http://example.test/spooky-files/install.sh");
+      expect(readFileSync(join(dir, "log"), "utf8")).toContain(`http://example.test/spooky-files/${createHash("sha256").update(readFileSync(real)).digest("hex")}-install.sh`);
       writeFileSync(join(dir, "log"), "");
       expect(run(join(dir, "bad")).status).toBe(0); // already matches its pin: no fetch
       expect(readFileSync(join(dir, "log"), "utf8")).toBe("");
@@ -251,7 +252,10 @@ describe("setup markdown: the downloaded script", () => {
 
   it("serves only the allowlisted files, byte for byte", async () => {
     const { CLI_FILES, readCliFile } = await import("./cli-files");
-    for (const [name, from] of Object.entries(CLI_FILES)) expect(readCliFile(name)!.equals(readFileSync(join(process.cwd(), "../..", from)))).toBe(true);
+    for (const [name, from] of Object.entries(CLI_FILES)) {
+      if (["install.sh", "spooky-inbox.sh", "spooky-fixer.sh", "SKILL.md"].includes(name)) continue; // Plain pinned names are frozen to historical bytes.
+      expect(readCliFile(name)!.equals(readFileSync(join(process.cwd(), "../..", from)))).toBe(true);
+    }
     expect(readCliFile("../package.json")).toBeNull();
     expect(readCliFile("constructor")).toBeNull();
   });
@@ -267,7 +271,7 @@ describe("setup markdown: the downloaded script", () => {
 describe("setup markdown: script sha is not fatal", () => {
   it("omits the check line and still answers when the script copy is missing", async () => {
     vi.resetModules();
-    vi.doMock("@/lib/cli-files", () => ({ cliSha256: () => { throw new Error("cli file missing"); } }));
+    vi.doMock("@/lib/cli-files", () => ({ cliSha256: () => { throw new Error("cli file missing"); }, currentPartSha256: () => { throw new Error("cli file missing"); } }));
     const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
     const { setupMarkdown: fresh } = await import("./setup-markdown");
     const body = fresh();
