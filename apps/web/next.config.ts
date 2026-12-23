@@ -28,6 +28,7 @@ export const nextConfig: NextConfig = {
     "/setup.md": ["./content/cli/**"],
     "/api/v1/help": ["./content/cli/**"],
     "/api/mcp": ["./content/cli/**"],
+    "/mcp": ["./content/cli/**"],
     "/api/mcp/demo": ["./content/cli/**"],
     "/spooky.sh": ["./content/cli/**"],
     "/spooky-files/[name]": ["./content/cli/**"],

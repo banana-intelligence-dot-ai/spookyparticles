@@ -18,7 +18,7 @@ const request = (method: string, params?: object, id: number | string = 1) => ({
 describe("MCP JSON-RPC protocol", () => {
   it("negotiates a supported version and falls back to the newest", async () => {
     const supported = await handleMessage(request("initialize", { protocolVersion: "2025-03-26" }), tools);
-    expect(supported).toMatchObject({ result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "spooky-particles" } } });
+    expect(supported).toMatchObject({ result: { protocolVersion: "2025-03-26", capabilities: { tools: {} }, serverInfo: { name: "spooky-particles", title: "Spooky" } } });
     const fallback = await handleMessage(request("initialize", { protocolVersion: "2099-01-01" }), tools);
     expect(fallback).toMatchObject({ result: { protocolVersion: "2025-06-18" } });
   });

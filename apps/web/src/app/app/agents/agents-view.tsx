@@ -18,7 +18,7 @@ import { ConnectAgent, RevokeControl, scopeWords, type KeyAccess, type NewKey } 
 
 type Create = (name: string, access: KeyAccess, expiresOn: string | null) => Promise<NewKey | string>;
 
-export function AgentsView() {
+export function AgentsView({ extra = null }: { extra?: React.ReactNode }) {
   const agents = useApi<AgentsReport>("/api/v1/agents", { pollMs: () => 60_000 });
   // The clock is read in an effect, once per refresh: never Date.now() during render.
   const [now, setNow] = useState<number | null>(null);
@@ -37,13 +37,13 @@ export function AgentsView() {
   };
 
   if (agents.error) return <ErrorLine message={agents.error} />;
-  return <AgentsScreen report={now === null ? null : agents.data} now={now ?? 0} onCreate={create} onRevoke={revoke} />;
+  return <AgentsScreen report={now === null ? null : agents.data} now={now ?? 0} onCreate={create} onRevoke={revoke} extra={extra} />;
 }
 
 const link = "underline decoration-line-3 underline-offset-4 hover:decoration-fg";
 
 /** Presentational, so the dev preview draws the real screen against fixtures. */
-export function AgentsScreen({ report, now, onCreate, onRevoke }: { report: AgentsReport | null; now: number; onCreate: Create; onRevoke: (id: string) => Promise<string | null> }) {
+export function AgentsScreen({ report, now, onCreate, onRevoke, extra = null }: { report: AgentsReport | null; now: number; onCreate: Create; onRevoke: (id: string) => Promise<string | null>; extra?: React.ReactNode }) {
   const [connecting, setConnecting] = useState(false);
   // ?connect=1 (the setup step on Now) arrives with the connect form open. Read once, after mount.
   useEffect(() => {
@@ -56,13 +56,15 @@ export function AgentsScreen({ report, now, onCreate, onRevoke }: { report: Agen
 
   return (
     <>
-      <PageHeader title="Agents" lede="The coding agents that hear about your breaks, and what each one did. Read only unless you choose otherwise. Revoke one and its key stops working at once.">
+      <PageHeader title="Agents" lede="Your agents and their work. Read only unless you choose otherwise. Revoke a key to stop its access.">
         {!connecting ? (
           <button type="button" className={buttonStyles.primary} onClick={() => setConnecting(true)}>
             Connect with an agent
           </button>
         ) : null}
       </PageHeader>
+
+      {extra}
 
       {connecting ? <ConnectAgent now={now} onCreate={onCreate} onClose={() => setConnecting(false)} /> : null}
       {!report ? <p className="text-[16px] text-fg-2">Loading…</p> : null}

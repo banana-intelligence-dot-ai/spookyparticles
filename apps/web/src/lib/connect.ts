@@ -2,7 +2,7 @@
  * Shared shape of our own connection flows (not the sign-in flow):
  * start: require a session, seal state (+ PKCE verifier) into a cookie, redirect.
  * return: verify the cookie against the same session, finish with the provider,
- * start the first sync, land back in the app.
+ * and offer a new Google login with its mailbox for confirmation.
  *
  * Gmail uses the OAuth code flow below. GitHub uses a GitHub App installation
  * (src/lib/github-connect.ts) and shares the state cookie and helpers.
@@ -13,8 +13,11 @@ import { appUrl } from "./env";
 import { OAUTH_COOKIE, createOAuthState, oauthCookieOptions, verifyOAuthState } from "./oauth-state";
 import { track } from "./analytics/server";
 import { saveConnection } from "./connections";
-import { linkSignInIdentity, type ProvenIdentity } from "./identity";
+import type { ProvenIdentity } from "./identity";
 import { startSync } from "./sync";
+import { and, eq } from "drizzle-orm";
+import { getDb, schema } from "@/db";
+import { PENDING_LOGIN_COOKIE, pendingCookieOptions, prepareGmailLogin } from "./pending-login";
 
 export type ConnectProvider = "gmail" | "github";
 
@@ -32,8 +35,16 @@ export function callbackUrl(provider: "gmail") {
 export async function sessionUserId(req: Request): Promise<string | null> {
   // Request time only; these routes must never be prerendered.
   await connection();
-  const s = await getAuth().api.getSession({ headers: req.headers });
+  let s;
+  try { s = await getAuth().api.getSession({ headers: req.headers }); }
+  catch { console.error("[connect] session lookup failed"); return null; }
   return s?.user.id ?? null;
+}
+
+async function sessionDetails(req: Request) {
+  await connection();
+  try { return await getAuth().api.getSession({ headers: req.headers, query: { disableCookieCache: true } }); }
+  catch { console.error("[connect] session lookup failed"); return null; }
 }
 
 export function appRedirect(path: string, params: Record<string, string>) {
@@ -63,10 +74,18 @@ export async function redirectWithState(
   provider: ConnectProvider,
   target: (o: { state: string; challenge: string }) => string,
 ) {
-  const userId = await sessionUserId(req);
-  if (!userId) return signInRedirect();
+  const session = await sessionDetails(req);
+  if (!session) return signInRedirect();
+  const userId = session.user.id;
   const next = safeNext(new URL(req.url).searchParams.get("next"));
-  const { state, challenge, cookieValue } = createOAuthState(userId, provider, next);
+  const { state, challenge, cookieValue } = createOAuthState(userId, provider, next, provider === "gmail" ? session.session.id : undefined);
+  if (provider === "gmail") {
+    try { await getDb().insert(schema.verification).values({
+      id: crypto.randomUUID(), identifier: `gmail-state:${state}`,
+      value: JSON.stringify({ userId, sessionId: session.session.id }), expiresAt: new Date(Date.now() + 600_000),
+    }); }
+    catch { console.error("[connect] state save failed"); return appRedirect(next, { error: "provider_error", provider }); }
+  }
   const res = NextResponse.redirect(target({ state, challenge }));
   res.cookies.set(OAUTH_COOKIE, cookieValue, oauthCookieOptions);
   await track(userId, "consent_screen_shown", { provider });
@@ -100,12 +119,23 @@ export async function finishConnect(
   exchange: (code: string, redirectUri: string, verifier: string) => Promise<ExchangedIdentity>,
 ) {
   const url = new URL(req.url);
-  const userId = await sessionUserId(req);
-  if (!userId) return signInRedirect();
+  const session = await sessionDetails(req);
+  if (!session) return signInRedirect();
+  const userId = session.user.id;
 
-  const verified = verifyOAuthState(readStateCookie(req), url.searchParams.get("state"), userId, provider);
+  const verified = verifyOAuthState(readStateCookie(req), url.searchParams.get("state"), userId, provider, session.session.id);
   const next = safeNext(verified?.next);
   const fail = (code: string) => appRedirect(next, { error: code, provider });
+
+  const state = url.searchParams.get("state");
+  if (!verified || !state) return fail("state_mismatch");
+  let consumed;
+  try { consumed = await getDb().delete(schema.verification).where(and(
+    eq(schema.verification.identifier, `gmail-state:${state}`),
+    eq(schema.verification.value, JSON.stringify({ userId, sessionId: session.session.id })),
+  )).returning({ id: schema.verification.id }); }
+  catch { console.error("[connect] state lookup failed"); return fail("provider_error"); }
+  if (consumed.length !== 1) return fail("state_mismatch");
 
   const providerError = url.searchParams.get("error");
   if (providerError) {
@@ -114,37 +144,49 @@ export async function finishConnect(
   }
 
   const code = url.searchParams.get("code");
-  if (!verified || !code) return fail("state_mismatch");
+  if (!code) return fail("state_mismatch");
 
   let identity: ExchangedIdentity;
   try {
     identity = await exchange(code, callbackUrl(provider), verified.verifier);
   } catch (err) {
-    console.error("[connect] exchange failed", provider, (err as Error).message);
+    console.error("[connect] exchange failed", provider);
     return fail("exchange_failed");
   }
 
   const { identity: proven, ...conn } = identity;
-  const connection = await saveConnection({ userId, provider, ...conn, actor: `user:${userId}` });
+  let existing: { userId: string } | undefined;
+  if (proven) {
+    try {
+      [existing] = await getDb().select({ userId: schema.account.userId }).from(schema.account)
+        .where(and(eq(schema.account.providerId, proven.provider), eq(schema.account.accountId, proven.accountId))).limit(1);
+    } catch { console.error("[connect] identity lookup failed"); return fail("provider_error"); }
+  }
+  if (proven && !existing) {
+    let sealed;
+    try { sealed = await prepareGmailLogin({ userId, sessionId: session.session.id, accountId: proven.accountId,
+      email: proven.email ?? "", next, mailbox: identity }); }
+    catch { console.error("[connect] confirmation save failed"); return fail("provider_error"); }
+    if (!sealed) return fail("login_cookie_too_large");
+    const response = NextResponse.redirect(new URL("/app/confirm-login", appUrl()));
+    response.cookies.set(PENDING_LOGIN_COOKIE, sealed, pendingCookieOptions);
+    response.cookies.delete({ name: OAUTH_COOKIE, path: oauthCookieOptions.path });
+    return response;
+  }
+
+  let connection;
+  try { connection = await saveConnection({ userId, provider, ...conn, actor: `user:${userId}` }); }
+  catch { console.error("[connect] mailbox save failed"); return fail("provider_error"); }
   await track(userId, "consent_granted", { provider, connection_id: connection.id });
 
   // One person, one account: the Google account that owns this inbox now signs in here too.
-  let identityNote: string | null = null;
-  if (proven) {
-    try {
-      const r = await linkSignInIdentity(userId, proven, `user:${userId}`);
-      if (r === "belongs_to_other_account") identityNote = "other_account";
-    } catch (err) {
-      console.error("[connect] identity link failed", (err as Error).message);
-    }
-  }
-
   try {
     await startSync(connection, `user:${userId}`);
   } catch (err) {
     // The connection is saved; the user can start the sync from the page.
-    console.error("[connect] first sync did not start", provider, connection.id, (err as Error).message);
+    console.error("[connect] first sync did not start", provider, connection.id);
   }
 
-  return appRedirect(next, identityNote ? { connected: provider, identity: identityNote } : { connected: provider });
+  return appRedirect(next, existing && existing.userId !== userId
+    ? { connected: provider, identity: "other_account" } : { connected: provider });
 }

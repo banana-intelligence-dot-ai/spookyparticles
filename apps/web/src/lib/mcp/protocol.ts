@@ -26,7 +26,7 @@ type ResolvedTool = { definition: Tool; input: Record<string, unknown>; metadata
 export class ToolError extends Error {}
 
 export type McpProfile = {
-  serverInfo?: { name: string; version: string };
+  serverInfo?: { name: string; title?: string; version: string };
   instructions?: string;
   resultLabel?: Record<string, unknown>;
   errorMessageSuffix?: string;
@@ -76,7 +76,7 @@ async function handleOne(message: unknown, tools: ToolRegistry | McpToolSurface,
         ...(profile?.resultLabel ?? {}),
         protocolVersion: versions.includes(message.params.protocolVersion) ? message.params.protocolVersion : versions[0],
         capabilities: { tools: {} },
-        serverInfo: profile?.serverInfo ?? { name: "spooky-particles", version: "1.0.0" },
+        serverInfo: profile?.serverInfo ?? { name: "spooky-particles", title: "Spooky", version: "1.0.0" },
         ...(profile?.instructions ? { instructions: profile.instructions } : {}),
       });
     }

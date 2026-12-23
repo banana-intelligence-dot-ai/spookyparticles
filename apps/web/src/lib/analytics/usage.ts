@@ -27,7 +27,10 @@ export function cleanArrival(input: Record<string, unknown>): Arrival {
 }
 
 /** Events the browser may report without a sign-in. Everything else is written by the server. */
-export const CLIENT_EVENTS = new Set(["landed", "signin_clicked", "outbound_clicked", "signed_in", "setup_prompt_copied", "move_to_vercel_clicked"]);
+export const CLIENT_EVENTS = new Set(["landed", "signin_clicked", "outbound_clicked", "signed_in", "setup_prompt_copied", "move_to_vercel_clicked", "claude_address_copied"]);
+
+/** Client events stored as a bare count, even when the person is signed in. */
+export const COUNT_ONLY_EVENTS = new Set(["claude_address_copied"]);
 
 /** The north-star funnel, in order, for the stats read. */
 export const FUNNEL = ["landed", "setup_prompt_copied", "setup_md_read", "agent_signin_started", "signin_clicked", "signed_up", "consent_granted:github", "consent_granted:gmail", "consent_granted:vercel", "agent_key_created", "reading_complete", "alert_sent"] as const;

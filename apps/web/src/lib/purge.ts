@@ -1,4 +1,4 @@
-import { and, eq, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, eq, inArray, isNull, like, lt, lte, or } from "drizzle-orm";
 import { getDb, schema } from "@/db";
 import type { Connection } from "@/db/schema";
 import { missingChecksTable, missingTable } from "@/lib/checks/store";
@@ -22,6 +22,14 @@ export async function purgeExpiredUnclaimed(now: Date): Promise<number> {
     .where(and(isNull(schema.unclaimedCheckins.claimedAt), lte(schema.unclaimedCheckins.expiresAt, now)))
     .returning({ id: schema.unclaimedCheckins.id });
   return deleted.length;
+}
+
+export async function purgeExpiredOAuth(now: Date): Promise<number> {
+  const gone = await getDb().delete(schema.verification).where(and(
+    or(like(schema.verification.identifier, "oauth-code:%"), like(schema.verification.identifier, "oauth-request:%")),
+    lt(schema.verification.expiresAt, now),
+  )).returning({ id: schema.verification.id });
+  return gone.length;
 }
 
 /** Call from a scheduler. No cron route is changed here. */

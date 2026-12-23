@@ -94,7 +94,7 @@ it("keyless notifications/initialized is accepted with 202", async () => {
 it("keyless tools/call still returns 401", async () => {
   const res = await post(rpc("tools/call", { name: "list_findings", arguments: {} }));
   expect(res.status).toBe(401);
-  expect(res.headers.get("www-authenticate")).toBe("Bearer");
+  expect(res.headers.get("www-authenticate")).toBe('Bearer resource_metadata="http://localhost:3000/.well-known/oauth-protected-resource/api/mcp"');
   expect((await res.json()).error).toBe("A Bearer agent key is required");
 });
 
@@ -271,6 +271,7 @@ it("keyed behavior is unchanged: key works, bad key is 401, tools/call runs", as
   mocks.requireActor.mockRejectedValueOnce(new ApiError(401, "unauthorized", "bad"));
   const bad = await post(rpc("ping"), key);
   expect(bad.status).toBe(401);
+  expect(bad.headers.get("www-authenticate")).toContain('error="invalid_token"');
   expect((await bad.json()).error).toBe("Invalid Bearer agent key");
   expect((await post(rpc("ping"), { authorization: "Basic abc" })).status).toBe(200);
 });

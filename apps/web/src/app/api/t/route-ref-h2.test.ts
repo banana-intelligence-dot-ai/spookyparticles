@@ -87,3 +87,10 @@ describe("landed records ref and source_host (log-only)", () => {
     expect(rows[0].value.props).toEqual({ provider: "github" });
   });
 });
+
+it("stores a copied Claude address as a bare count, even when signed in", async () => {
+  mocks.userId = "person";
+  await beacon({ event: "claude_address_copied", ref: "x", path: "/app/agents", props: { note: "anything" } });
+  expect(rows).toHaveLength(1);
+  expect(rows[0].value).toMatchObject({ event: "claude_address_copied", userId: null, ref: null, path: null, props: {} });
+});

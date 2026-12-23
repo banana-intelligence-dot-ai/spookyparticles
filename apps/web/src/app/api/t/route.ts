@@ -6,7 +6,7 @@
  * No IP, no user agent, no cookie is stored. Answers 204 whatever happens.
  */
 import { connection } from "next/server";
-import { CLIENT_EVENTS, cleanArrival, recordUsage, rememberArrival } from "@/lib/analytics/usage";
+import { CLIENT_EVENTS, COUNT_ONLY_EVENTS, cleanArrival, recordUsage, rememberArrival } from "@/lib/analytics/usage";
 import { sourceHost } from "@/lib/analytics/ref";
 import { getAuth } from "@/lib/auth";
 
@@ -20,6 +20,10 @@ export async function POST(req: Request) {
     const body = JSON.parse(raw) as { event?: unknown; props?: unknown } & Record<string, unknown>;
     const event = typeof body.event === "string" ? body.event : "";
     if (!CLIENT_EVENTS.has(event)) return new Response(null, { status: 204 });
+    if (COUNT_ONLY_EVENTS.has(event)) {
+      await recordUsage({ event });
+      return new Response(null, { status: 204, headers: { "cache-control": "no-store" } });
+    }
     const arrival = cleanArrival(body);
     const session = await getAuth().api.getSession({ headers: req.headers }).catch(() => null);
     const userId = session?.user.id ?? null;

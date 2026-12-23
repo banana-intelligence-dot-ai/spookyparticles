@@ -21,7 +21,7 @@ const chain = vi.hoisted(() => {
 vi.mock("next/server", () => ({ connection: async () => {} }));
 vi.mock("@/db", async (original) => ({ ...await original<typeof import("@/db")>(), getDb: () => ({ select: () => chain, insert: () => chain }) }));
 vi.mock("@/lib/fallback-check", () => ({ sweepFallbackWorkflows: vi.fn() }));
-vi.doMock("@/lib/purge", () => ({ purgeRevokedConnectionData: vi.fn(async () => ({})), executeDueDeletions: vi.fn(async () => ({ accounts: 0, rows: 0 })), purgeExpiredUnclaimed: unclaimedMocks.purgeExpiredUnclaimed }));
+vi.doMock("@/lib/purge", () => ({ purgeRevokedConnectionData: vi.fn(async () => ({})), executeDueDeletions: vi.fn(async () => ({ accounts: 0, rows: 0 })), purgeExpiredOAuth: vi.fn(async () => 0), purgeExpiredUnclaimed: unclaimedMocks.purgeExpiredUnclaimed }));
 vi.doMock("@/lib/unclaimed-checkins", () => ({ liveUnclaimedCount: unclaimedMocks.liveUnclaimedCount, unclaimedAlarm: unclaimedMocks.unclaimedAlarm }));
 vi.doMock("@/lib/own-checkins", () => ({ UNCLAIMED_CHECKIN_NAME: "Unclaimed check-in links under 80% of the cap", pingOwnCheckin: unclaimedMocks.pingOwnCheckin }));
 for (const mod of ["fallback", "probes", "sync", "push-no-deploy-store", "alerts/push-not-deployed", "vercel-monitor", "sitemap-check", "vercel-watch", "checks/sweep", "alerts/digest", "pager", "self-outage", "agent-first", "x-posts/run", "onboarding-watch", "north-star", "checkins"]) {

@@ -10,7 +10,7 @@
  * "Email addresses: read" so private emails resolve at sign-in.
  */
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, addOAuthServerContext, createAuthMiddleware, getAuthoritativeSessionFromCtx } from "better-auth/api";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
 import { getDb, schema } from "@/db";
@@ -18,6 +18,7 @@ import { track } from "./analytics/server";
 import { e2eAuthorizeEndpoints, e2eOAuthOrigin, installE2EFetchRewrite } from "./auth-e2e";
 import { appUrl, vercelSignInConfig } from "./env";
 import { withSignInFacts } from "./sign-in-notice";
+import { holdAuthLogin, rememberLoginInfo } from "./pending-login";
 
 function createAuth() {
   const vercelConfig = vercelSignInConfig();
@@ -77,6 +78,9 @@ function createAuth() {
       } : {}),
     },
     databaseHooks: {
+      account: { create: { before: async (account, context) => {
+        if (context) await holdAuthLogin(account, context);
+      } } },
       user: {
         create: {
           // No account on an email the provider did not verify: GitHub can return an unverified primary
@@ -95,6 +99,13 @@ function createAuth() {
       },
     },
     hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/link-social") return;
+        if (ctx.body?.idToken) throw new APIError("FORBIDDEN", { message: "Use the provider page to add a login." });
+        const session = await getAuthoritativeSessionFromCtx(ctx);
+        if (!session) throw new APIError("UNAUTHORIZED", { message: "Sign in again." });
+        await addOAuthServerContext({ linkSessionId: session.session.id });
+      }),
       // A refused sign-in comes back with ?error=. Add only the way they just tried. The existing account's
       // sign-in ways are never looked up or named: the notice is the same for every account_not_linked.
       after: createAuthMiddleware(async (ctx) => {
@@ -106,6 +117,15 @@ function createAuth() {
       }),
     },
     plugins: [nextCookies()],
+    user: { validateUserInfo: async ({ user, source }, context) => {
+      if (source.action !== "link-account" || source.method !== "oauth") return;
+      await rememberLoginInfo(user);
+      const session = await getAuthoritativeSessionFromCtx(context);
+      const state = await import("better-auth/api").then(({ getOAuthState }) => getOAuthState());
+      if (!session || !state?.link || session.user.id !== state.link.userId || session.session.id !== state.serverContext?.linkSessionId) {
+        return { error: "login_unavailable" };
+      }
+    } },
   });
 }
 

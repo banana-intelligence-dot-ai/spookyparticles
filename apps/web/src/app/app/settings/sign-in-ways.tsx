@@ -31,7 +31,7 @@ export function SignInWays({
   const addVercel = async () => {
     setLinkingVercel(true);
     setLinkError(false);
-    const result = await authClient.linkSocial({ provider: "vercel", callbackURL: "/app/settings" });
+    const result = await authClient.linkSocial({ provider: "vercel", callbackURL: "/app/settings", errorCallbackURL: "/login-message" });
     if (result.error) setLinkError(true);
     setLinkingVercel(false);
   };

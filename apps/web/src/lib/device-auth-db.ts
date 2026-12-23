@@ -102,7 +102,7 @@ export function liveDeviceCountSql(now: Date): SQL {
 
 export function writeApprovalsSql(userId: string, since: Date): SQL {
   return sql`select count(*)::int as n from audit_log
-    where user_id = ${userId} and action = 'device.approved' and created_at >= ${ts(since)}
+    where user_id = ${userId} and action in ('device.approved', 'oauth.approved') and created_at >= ${ts(since)}
       and after @> ${JSON.stringify({ access: "write" })}::jsonb`;
 }
 

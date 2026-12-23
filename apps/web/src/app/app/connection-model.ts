@@ -58,6 +58,7 @@ export const CONNECT_ERRORS: Record<string, string> = {
   state_mismatch: "That link expired or came from another session. Try again.",
   exchange_failed: "The provider did not return a token. Try again.",
   provider_error: "The provider returned an error. Try again.",
+  login_cookie_too_large: "This login is too large for your browser cookie. Nothing was saved. Try again from Settings.",
   install_failed: "GitHub did not return an installation. Try again.",
   installation_not_yours:
     "That installation belongs to a GitHub account that is not linked here. Add that GitHub account, then install again.",

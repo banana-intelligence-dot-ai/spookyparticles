@@ -40,7 +40,7 @@ export type NowActions = {
 const err = (r: { ok: boolean; error?: string }) => (r.ok ? null : (r.error ?? "That didn't save. Try again."));
 
 /** `firstRef` and `hasJobs` are read on the server (page.tsx): the link tag or landing path they arrived with, and whether a watched, non-retired job exists. */
-export function NowView({ firstRef = null, firstPath = null, hasJobs = false, watched = { count: 0, jobs: [], installId: null }, installUrl = null, signedInWithVercel = false, example = null }: { watched?: FirstRunWatched; example?: React.ReactNode; firstRef?: string | null; firstPath?: string | null; hasJobs?: boolean; installUrl?: string | null; signedInWithVercel?: boolean }) {
+export function NowView({ firstRef = null, firstPath = null, hasJobs = false, watched = { count: 0, jobs: [], installId: null }, installUrl = null, signedInWithVercel = false, notice = null, example = null }: { watched?: FirstRunWatched; example?: React.ReactNode; firstRef?: string | null; firstPath?: string | null; hasJobs?: boolean; installUrl?: string | null; signedInWithVercel?: boolean; notice?: React.ReactNode }) {
   const params = useSearchParams();
   const router = useRouter();
   // On the very first load the tag is saved a moment after render: read it again once the signed_in touch lands.
@@ -136,6 +136,7 @@ export function NowView({ firstRef = null, firstPath = null, hasJobs = false, wa
       firstRunNote={firstRunNote}
       installUrl={installUrl}
       signedInWithVercel={signedInWithVercel}
+      notice={notice}
       example={example}
       banner={(demoted) => <AgentBanner inNow demoted={demoted} />}
     />
@@ -185,6 +186,7 @@ export function NowScreen({
   firstRunNote = null,
   installUrl = null,
   signedInWithVercel = false,
+  notice = null,
   example = null,
   banner: bannerFor,
 }: {
@@ -211,6 +213,7 @@ export function NowScreen({
   installUrl?: string | null;
   /** They signed in with Vercel (the account row). Sign-in alone makes no connection, so this asks for one. */
   signedInWithVercel?: boolean;
+  notice?: React.ReactNode;
   /** The Example row, drawn on the server (page.tsx) so the homepage record stays out of this bundle (T5b). */
   example?: React.ReactNode;
   /** The agent banner, drawn here once setup is done; while Setup shows, its action is a row in Setup. */
@@ -269,6 +272,7 @@ export function NowScreen({
   return (
     <>
       <h1 className="sr-only">Now</h1>
+      {notice}
       {showResult ? <FirstRunResult count={watched.count} jobs={watched.jobs} /> : null}
       {firstRunAction && !showResult ? (
         <p className="mb-6 text-[14px] text-fg-2">

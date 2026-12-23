@@ -9,9 +9,9 @@
  *   memory only (src/lib/providers/github-app.ts).
  */
 import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
-import { getDb, schema } from "@/db";
+import { getDb, schema, type Db } from "@/db";
 import type { Connection, ConnectionProvider } from "@/db/schema";
-import { appendAudit } from "./audit";
+import { appendAudit, auditInsert } from "./audit";
 import { decrypt, encrypt, encryptOptional } from "./crypto";
 import { refreshGoogleToken, revokeGoogleToken } from "./providers/google";
 import { GithubApiError, deleteInstallation, installationToken } from "./providers/github-app";
@@ -61,7 +61,7 @@ export async function saveConnection(input: {
   refreshToken?: string | null;
   expiresInSeconds?: number | null;
   actor: string;
-}): Promise<Connection> {
+}, tx?: Pick<Db, "insert">): Promise<Connection> {
   const sealed = encrypt(input.accessToken);
   const values = {
     userId: input.userId,
@@ -77,7 +77,7 @@ export async function saveConnection(input: {
     statusReason: null,
     revokedAt: null,
   };
-  const [row] = await getDb()
+  const [row] = await (tx ?? getDb())
     .insert(schema.connections)
     .values(values)
     .onConflictDoUpdate({
@@ -85,13 +85,15 @@ export async function saveConnection(input: {
       set: values,
     })
     .returning();
-  await appendAudit({
+  const entry = {
     actor: input.actor,
     userId: input.userId,
     action: "connection.connected",
     target: `connection:${row.id}`,
     after: { provider: row.provider, display: row.display, scopes: row.scopes, status: row.status },
-  });
+  };
+  if (tx) await auditInsert(entry, tx);
+  else await appendAudit(entry);
   return row;
 }
 

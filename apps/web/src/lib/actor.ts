@@ -25,6 +25,7 @@ export type ActorDeps = {
 };
 
 export const API_KEY_PREFIX = "sp_";
+export const MCP_KEY_PREFIX = "sp_mcp_";
 const ALL_SCOPES: ApiKeyScope[] = ["read", "write", "approve"];
 
 export function isKeyUsable(row: { revokedAt: Date | null; expiresAt: Date | null }, now = new Date()): boolean {
@@ -38,6 +39,9 @@ export function createRequireActor(deps: ActorDeps) {
       const m = /^Bearer\s+(\S+)$/i.exec(authz.trim());
       if (!m || !m[1].startsWith(API_KEY_PREFIX)) {
         throw new ApiError(401, "invalid_api_key", "Expected Authorization: Bearer sp_...");
+      }
+      if (/^sp_mcp_[A-Za-z0-9_-]{43}$/.test(m[1]) && new URL(req.url).pathname !== "/mcp") {
+        throw new ApiError(401, "invalid_api_key", "This key is only for /mcp");
       }
       const row = await deps.findApiKeyByHash(sha256Hex(m[1]));
       if (!row || !isKeyUsable(row)) throw new ApiError(401, "invalid_api_key", "Unknown, revoked or expired API key");

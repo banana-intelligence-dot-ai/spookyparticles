@@ -234,7 +234,7 @@ export function Onboarding({
 
   const confirmGithub = async () => {
     setLinking(true);
-    await authClient.linkSocial({ provider: "github", callbackURL: "/app" });
+    await authClient.linkSocial({ provider: "github", callbackURL: "/app", errorCallbackURL: "/login-message" });
     setLinking(false);
   };
 

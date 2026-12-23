@@ -1,26 +1,19 @@
 /**
  * One person, one account, many identities.
  *
- * The problem: someone connects four Google inboxes, comes back a month later,
- * signs in with whichever Google account is open, and gets a fresh empty
- * account. The fix: connecting an inbox proves control of that Google account,
- * so we also register it as a sign-in identity for the account that connected
- * it. Better Auth looks sign-ins up by (provider, provider account id), so the
- * next "Continue with Google" with that account lands in the same place.
+ * A person can add the Google login that owns a mailbox to the same Spooky
+ * account after confirming it. Better Auth looks sign-ins up by provider and
+ * provider account id, so the next "Continue with Google" opens that account.
  *
- * Only identities proven by an OAuth exchange we performed are linked. If the
- * identity already signs in to a different account, we leave it alone and
- * report it: that is the "two accounts" case, which gets a merge flow later.
+ * Only identities proven by an OAuth exchange we performed can be offered.
  */
-import { and, eq } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import { getDb, schema } from "@/db";
-import { appendAudit } from "./audit";
 import { getAuth } from "./auth";
 import { userLogin } from "./providers/github-app";
 
 export type ProvenIdentity = { provider: "google" | "github"; accountId: string; email: string | null };
 
-export type LinkResult = "linked" | "already_linked" | "belongs_to_other_account" | "invalid";
 
 /** Decode a Google id_token's payload without a network call. It came to us straight from Google's token endpoint over TLS in exchange for our code, so the claims are trusted after an audience and issuer check. */
 export function identityFromGoogleIdToken(idToken: string | undefined, clientId: string): ProvenIdentity | null {
@@ -44,36 +37,6 @@ export function identityFromGoogleIdToken(idToken: string | undefined, clientId:
   } catch {
     return null;
   }
-}
-
-export async function linkSignInIdentity(userId: string, identity: ProvenIdentity, actor: string): Promise<LinkResult> {
-  if (!identity.accountId) return "invalid";
-  const db = getDb();
-  const [existing] = await db
-    .select({ id: schema.account.id, userId: schema.account.userId })
-    .from(schema.account)
-    .where(and(eq(schema.account.providerId, identity.provider), eq(schema.account.accountId, identity.accountId)))
-    .limit(1);
-  if (existing) return existing.userId === userId ? "already_linked" : "belongs_to_other_account";
-
-  // No tokens stored: this row exists so sign-in resolves to this user. Sign-in
-  // itself always goes through the provider again.
-  await db.insert(schema.account).values({
-    id: crypto.randomUUID(),
-    userId,
-    providerId: identity.provider,
-    accountId: identity.accountId,
-    scope: "openid email",
-    label: identity.email,
-  });
-  await appendAudit({
-    actor,
-    userId,
-    action: "identity.linked",
-    target: `${identity.provider}:${identity.accountId}`,
-    after: { provider: identity.provider, email: identity.email },
-  });
-  return "linked";
 }
 
 /**

@@ -12,7 +12,7 @@ import { sweepQuietJobs } from "@/lib/checkins";
 import { sweepFallbackResults } from "@/lib/fallback";
 import { sweepFallbackWorkflows } from "@/lib/fallback-check";
 import { runDueProbes } from "@/lib/probes";
-import { executeDueDeletions, purgeExpiredUnclaimed, purgeRevokedConnectionData } from "@/lib/purge";
+import { executeDueDeletions, purgeExpiredOAuth, purgeExpiredUnclaimed, purgeRevokedConnectionData } from "@/lib/purge";
 import { json } from "@/lib/http";
 import { rereadMailDaily, resyncHostsQuietly } from "@/lib/sync";
 import { pushNoDeployFor } from "@/lib/push-no-deploy-store";
@@ -114,6 +114,7 @@ export async function GET(req: Request) {
   if (new Date().getUTCMinutes() < 5) {
     try { purged = { connections: await purgeRevokedConnectionData(Date.now()), accounts: await executeDueDeletions(Date.now()) }; }
     catch (err) { note("purge", err); }
+    try { await purgeExpiredOAuth(new Date()); } catch (err) { note("oauth purge", err); }
     try {
       const now = new Date();
       unclaimed = await purgeExpiredUnclaimed(now);

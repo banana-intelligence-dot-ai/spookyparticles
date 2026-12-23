@@ -81,6 +81,7 @@ export function SettingsView({ integrationEnabled, vercelSignInEnabled, netlifyA
     await authClient.linkSocial({
       provider: "github",
       callbackURL: "/app/settings",
+      errorCallbackURL: "/login-message",
     });
     setLinking(false);
   };

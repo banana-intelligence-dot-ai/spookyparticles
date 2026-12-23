@@ -5,7 +5,8 @@ vi.mock("next/server", () => ({ after: vi.fn() }));
 vi.mock("./analytics/server", () => ({ track: vi.fn() }));
 vi.mock("./env", () => ({ appUrl: () => "https://example.test" }));
 
-import { countExpiredUnapproved } from "./device-auth-db";
+import { PgDialect } from "drizzle-orm/pg-core";
+import { countExpiredUnapproved, writeApprovalsSql } from "./device-auth-db";
 
 describe("countExpiredUnapproved", () => {
   it("counts only pending code records, not links, rate rows, or decided codes", () => {
@@ -19,4 +20,10 @@ describe("countExpiredUnapproved", () => {
       ]),
     ).toBe(1);
   });
+});
+
+it("counts device and OAuth write approvals in one limit", () => {
+  const query = new PgDialect().sqlToQuery(writeApprovalsSql("owner", new Date("2026-12-22T00:00:00Z")));
+  expect(query.sql).toContain("action in ('device.approved', 'oauth.approved')");
+  expect(query.params).toContain(JSON.stringify({ access: "write" }));
 });

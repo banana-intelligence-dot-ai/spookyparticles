@@ -9,7 +9,7 @@
  * Plaintext never leaves this module except as the return value of decrypt().
  * Never log either side.
  */
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from "node:crypto";
+import { createCipheriv, createDecipheriv, createHash, createHmac, hkdfSync, randomBytes, timingSafeEqual } from "node:crypto";
 
 const VERSION = "v1";
 const IV_BYTES = 12;
@@ -69,6 +69,58 @@ export function decrypt(envelope: string, keyring: Keyring = keyringFromEnv()): 
   decipher.setAAD(Buffer.from(`${VERSION}.${keyId}`));
   decipher.setAuthTag(unb64u(tag));
   return Buffer.concat([decipher.update(unb64u(ct)), decipher.final()]).toString("utf8");
+}
+
+/** A separate key space for short lived browser confirmation cookies. */
+function pendingKeyring(keyring: Keyring): Keyring {
+  return purposeKeyring(keyring, "spooky:pending-login:v1");
+}
+
+function purposeKeyring(keyring: Keyring, purpose: string): Keyring {
+  const keys = new Map<string, Buffer>();
+  for (const key of keyring.keys.values()) {
+    const derived = Buffer.from(hkdfSync("sha256", key, Buffer.alloc(0), purpose, 32));
+    keys.set(keyIdFor(derived), derived);
+  }
+  const current = keyring.keys.get(keyring.currentKeyId);
+  if (!current) throw new Error("current key missing from keyring");
+  const derived = Buffer.from(hkdfSync("sha256", current, Buffer.alloc(0), purpose, 32));
+  return { currentKeyId: keyIdFor(derived), keys };
+}
+
+export function sealOAuthRequest(plaintext: string, keyring: Keyring = keyringFromEnv()): string {
+  return encrypt(plaintext, purposeKeyring(keyring, "spooky:oauth-request:v1")).ciphertext;
+}
+
+export function openOAuthRequest(envelope: string, keyring: Keyring = keyringFromEnv()): string {
+  return decrypt(envelope, purposeKeyring(keyring, "spooky:oauth-request:v1"));
+}
+
+export function oauthClientSignature(value: string, keyring: Keyring = keyringFromEnv()): string {
+  const key = keyring.keys.get(keyring.currentKeyId)!;
+  const signingKey = hkdfSync("sha256", key, Buffer.alloc(0), "spooky:oauth-client:v1", 32);
+  return createHmac("sha256", Buffer.from(signingKey)).update(value).digest("base64url");
+}
+
+export function validOAuthClientSignature(value: string, signature: string, keyring: Keyring = keyringFromEnv()): boolean {
+  for (const key of keyring.keys.values()) {
+    const candidate = oauthClientSignature(value, { currentKeyId: keyIdFor(key), keys: new Map([[keyIdFor(key), key]]) });
+    const left = Buffer.from(candidate); const right = Buffer.from(signature);
+    if (left.length === right.length && timingSafeEqual(left, right)) return true;
+  }
+  return false;
+}
+
+export function sealPendingLogin(plaintext: string, keyring: Keyring = keyringFromEnv()): string {
+  return encrypt(plaintext, pendingKeyring(keyring)).ciphertext;
+}
+
+export function openPendingLogin(envelope: string, keyring: Keyring = keyringFromEnv()): string {
+  const parts = envelope.split(".");
+  if (parts.length !== 5 || parts.slice(2).some((part) => Buffer.from(part, "base64url").toString("base64url") !== part)) {
+    throw new Error("invalid pending cookie encoding");
+  }
+  return decrypt(envelope, pendingKeyring(keyring));
 }
 
 /** Convenience for nullable columns. */

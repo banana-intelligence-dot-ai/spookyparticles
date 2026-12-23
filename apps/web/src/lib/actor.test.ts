@@ -98,4 +98,22 @@ describe("requireActor", () => {
     const actor = await createRequireActor(d)(req({ authorization: `Bearer ${KEY}` }));
     expect(actor.userId).toBe("u_key");
   });
+
+  it("confines a Claude MCP key to /mcp while ordinary keys retain every route", async () => {
+    const mcpKey = `sp_mcp_${"a".repeat(43)}`;
+    const oldKeyWithSameStart = `sp_mcp_${"b".repeat(39)}`;
+    const d = deps({ findApiKeyByHash: vi.fn(async (hash) =>
+      hash === sha256Hex(mcpKey) || hash === sha256Hex(KEY) || hash === sha256Hex(oldKeyWithSameStart)
+        ? { id: "key1", userId: "u_key", scopes: ["read" as const, "write" as const], revokedAt: null, expiresAt: null }
+        : null) });
+    const requireActor = createRequireActor(d);
+    for (const path of ["/api/mcp", "/api/v1/me", "/api/v1/open", "/api/v1/projects", "/api/v1/checkins", "/api/v1/api-keys", "/api/v1/jobs"]) {
+      const url = `https://spookyparticles.com${path}`;
+      await expectApiError(requireActor(new Request(url, { headers: { authorization: `Bearer ${mcpKey}` } })), 401, "invalid_api_key");
+      expect((await requireActor(new Request(url, { headers: { authorization: `Bearer ${KEY}` } }))).userId).toBe("u_key");
+      expect((await requireActor(new Request(url, { headers: { authorization: `Bearer ${oldKeyWithSameStart}` } }))).userId).toBe("u_key");
+    }
+    expect((await requireActor(new Request("https://spookyparticles.com/mcp", { headers: { authorization: `Bearer ${mcpKey}` } }))).userId).toBe("u_key");
+    expect((await requireActor(new Request("https://spookyparticles.com/mcp", { headers: { authorization: `Bearer ${KEY}` } }))).userId).toBe("u_key");
+  });
 });

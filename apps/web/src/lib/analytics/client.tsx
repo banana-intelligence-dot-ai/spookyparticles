@@ -64,6 +64,16 @@ function beacon(event: string, props: Record<string, string | number | boolean |
   return Promise.resolve();
 }
 
+/** Count one copy of the Claude address. Nothing about the person is sent. */
+export function countClaudeAddressCopied(): void {
+  if (typeof window === "undefined" || isNoTrack()) return;
+  try {
+    navigator.sendBeacon?.("/api/t", new Blob([JSON.stringify({ event: "claude_address_copied" })], { type: "application/json" }));
+  } catch {
+    /* never let counting break the page */
+  }
+}
+
 /** Report one of the client steps: signin_clicked, signed_in, setup_prompt_copied. Resolves once sent (with `wait`, once the server answered). */
 export function touch(event: "signin_clicked" | "signed_in" | "setup_prompt_copied" | "move_to_vercel_clicked", props: Record<string, string | number | boolean | null> = {}, wait = false): Promise<void> {
   if (typeof window === "undefined") return Promise.resolve();

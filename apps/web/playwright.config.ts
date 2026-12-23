@@ -13,6 +13,7 @@ const databaseUrl = process.env.E2E_DATABASE_URL ?? "postgres://postgres:postgre
 const appEnv: Record<string, string> = {
   CI: "true",
   SPOOKY_E2E: "1",
+  CLAUDE_SETUP_OPEN: "1",
   SPOOKY_E2E_OAUTH_URL: E2E.oauthUrl,
   SPOOKY_E2E_DB_PROXY: E2E.dbProxyUrl,
   DATABASE_URL: databaseUrl,
