@@ -33,7 +33,7 @@ curl -s -X POST https://spookyparticles.com/api/v1/checkins/unclaimed \
 ```
 
 1. Ping it once and check that it counted. `curl -fsS "PING_URL" && curl -fsS "PING_URL/status"` shows `"pings": 1`. If it does not, stop and show your person the answer.
-2. Follow the full safe-save block in the **Start** section of setup.md. Save the ping link under a name for this job, such as `SPOOKY_PING_NIGHTLY_BACKUP`, without printing it. Do not ask your person to paste it. A secret already in use keeps its name. Add the ping as the job's last step, by pull request.
+2. Follow the full safe-save block in the **Start** section of setup.md. Save the ping link under a name for this job, such as `SPOOKY_PING_NIGHTLY_BACKUP`, without printing it. Do not ask your person to paste it. A secret already in use keeps its name. Add the ping by pull request, so it runs only when the job succeeds. Step 3 of **Fix** below says how.
 3. Give your person the claim link, and tell them the check-in is live. They open it, sign in on that page and click **Claim**. Until then no alert reaches anyone, and the link stops working 72 hours after you made it. Never put the claim link in a repo, a log or a secret.
 
 The full steps are in the **Start** section of https://spookyparticles.com/setup.md.
@@ -61,7 +61,10 @@ For each schedule off Vercel that is not watched:
 
    The answer has `job.pingUrl` and a ready `curl` line.
 2. Treat the ping link like a password: anyone with it can say the job ran. Do not put it in code. For GitHub Actions, have the person store it under a name for this job, such as `SPOOKY_PING_NIGHTLY_BACKUP`, in repo Settings, Secrets and variables, Actions. Use a different name for every job. A secret already in use keeps its name. Do not print it in logs or in the pull request.
-3. On a new branch, add one line as the last step of the job, so it runs only when the job succeeds:
+3. On a new branch, add the check-in so it runs only when the job succeeds. A last line in a plain script runs even after a failure, so a broken job would look fine.
+   - **GitHub Actions:** add the `curl` line below as its own step, after the work. Do not put `if: always()` on it, or `continue-on-error` on the work. If the work uses a pipe, set `shell: bash` on that step.
+   - **A script with one command:** join them, as in `your-command && curl ...`. If the command is your own script, fix that script as below too.
+   - **A script with several steps, or a pipe:** use bash, put `set -euo pipefail` at the top and the `curl` line last. Check that no step hides its own failure, for example with `|| true`, and that no step normally exits with an error.
 
    ```bash
    curl -fsS -m 10 --retry 3 "$SPOOKY_PING_URL"

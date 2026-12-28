@@ -38,7 +38,7 @@ printf 'Authorization: Bearer %s\n' "$SPOOKY_API_KEY" | curl -s -X POST -H @- -H
   https://spookyparticles.com/api/v1/checkins
 ```
 
-Creating a job needs a key with the write scope. The create call returns a ping link. Put that link at the end of the job's script. The [REST API](/docs/api) lists keys, scopes, endpoints and errors. The [quickstart](/docs/quickstart) explains how setup gives your agent a read key and where a write key fits.
+Creating a job needs a key with the write scope. The create call returns a ping link. For a single command, join its `curl` line with `&&`. In a bash script with several steps or a pipe, put `set -euo pipefail` at the top and the `curl` line last. A last line alone runs even after a failure. The [REST API](/docs/api) lists keys, scopes, endpoints and errors. The [quickstart](/docs/quickstart) explains how setup gives your agent a read key and where a write key fits.
 
 To list both Vercel and GitHub schedules in a repository, run the [open-source schedule scanner](https://github.com/banana-intelligence-dot-ai/spookyparticles#scan-scheduled-jobs) in it:
 
